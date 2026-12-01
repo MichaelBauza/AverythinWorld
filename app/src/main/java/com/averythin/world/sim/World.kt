@@ -12,10 +12,19 @@ import kotlin.math.sin
 class Fight(val a: Int, val b: Int, var ticksLeft: Int) : Serializable {
     var damageA = 0f
     var damageB = 0f
-    companion object { private const val serialVersionUID = 1L }
+    companion object { private const val serialVersionUID = 2L }
 }
 
 class World(val seed: Long) : Serializable {
+    companion object Gen {
+        private const val serialVersionUID = 2L
+        fun create(seed: Long): World {
+            val w = World(seed)
+            w.generate()
+            return w
+        }
+    }
+
     val rng = Random(seed)
     val tiles: Array<Tile> = Array(MAP_W * MAP_H) { Tile(Terrain.GRASS) }
     val people = ArrayList<Person>()
@@ -25,9 +34,10 @@ class World(val seed: Long) : Serializable {
     val procedures = ArrayList<PlannedProcedure>()
     var tick: Long = 8L * TICKS_PER_HOUR
     var weather = Weather.CLEAR
-    var food = 14
-    var wood = 12
-    var stone = 0
+    val rooms = HashMap<Int, Room>()
+    var roomsDirty = true
+    val stock = IntArray(CarryKind.values().size)
+    var stockDirty = true
     var fireLit = true
     var fireFuelTicks = 120
     var campX = MAP_W / 2
@@ -61,6 +71,13 @@ class World(val seed: Long) : Serializable {
         }
 
     fun tile(x: Int, y: Int): Tile = tiles[idx(x, y)]
+
+    // Stock totals across every stack on the map.
+    val berries: Int get() = total(CarryKind.FOOD)
+    val meals: Int get() = total(CarryKind.MEAL)
+    val food: Int get() = berries + meals
+    val wood: Int get() = total(CarryKind.WOOD)
+    val stone: Int get() = total(CarryKind.STONE)
     fun campTile(): Int = idx(campX, campY)
     fun distToFire(x: Float, y: Float): Float = hypot(x - (campX + 0.5f), y - (campY + 0.5f))
     fun nearFire(p: Person): Boolean = fireLit && distToFire(p.x, p.y) <= FIRE_RADIUS
@@ -68,7 +85,10 @@ class World(val seed: Long) : Serializable {
     fun nameOf(id: Int): String = if (id < 0) "someone" else
         (people.firstOrNull { it.id == id } ?: dead.firstOrNull { it.id == id })?.name ?: "someone"
 
+    var logCount = 0L
+
     fun log(text: String) {
+        logCount++
         logEntries.add(LogEntry(tick, text))
         while (logEntries.size > 200) logEntries.removeAt(0)
     }
@@ -79,6 +99,7 @@ class World(val seed: Long) : Serializable {
         tick++
         for (p in ArrayList(people)) Ai.step(this, p)
         Social.updateFights(this)
+        if (roomsDirty) rebuildRooms()
         if (tick % 10 == 0L) {
             for (p in people) {
                 p.body.recompute()
@@ -117,14 +138,14 @@ class World(val seed: Long) : Serializable {
         // Campfire
         if (fireLit) {
             fireFuelTicks -= (TICKS_PER_HOUR * (if (season == Season.WINTER) 1.5f else 1f) * (if (weather == Weather.STORM) 1.5f else 1f)).toInt()
-            while (fireFuelTicks <= 0 && wood > 0) { wood--; fireFuelTicks += 150 }
+            while (fireFuelTicks <= 0 && takeNearest(campTile(), CarryKind.WOOD, 1) > 0) fireFuelTicks += 150
             if (fireFuelTicks <= 0) {
                 fireLit = false
                 log("The campfire has gone out. The camp needs wood.")
                 for (p in people) if (!p.asleep) p.remember(this, MemoryKind.FIRE_OUT)
             }
-        } else if (wood > 0) {
-            wood--; fireFuelTicks = 150; fireLit = true
+        } else if (takeNearest(campTile(), CarryKind.WOOD, 1) > 0) {
+            fireFuelTicks = 150; fireLit = true
             val lighter = people.filter { !it.asleep && !it.body.downed }.minByOrNull { distToFire(it.x, it.y) }
             log("${lighter?.name ?: "Someone"} relit the campfire.")
         }
@@ -138,6 +159,7 @@ class World(val seed: Long) : Serializable {
                 if (p.body.blood < 0.25f) p.body.die("starvation")
             }
             // Bitter cold away from the fire bites fingers and toes.
+            val indoors = tiles[p.tile].room >= 0
             if (p.need(Need.WARMTH) < 0.08f && !nearFire(p) && rng.nextFloat() < 0.15f) {
                 val part = listOf(BodyPart.LEFT_HAND, BodyPart.RIGHT_HAND, BodyPart.LEFT_FOOT, BodyPart.RIGHT_FOOT)[rng.nextInt(4)]
                 val res = p.body.hit(rng, InjuryType.FROSTBITE, 2f + rng.nextFloat() * 4f, "the cold", part)
@@ -146,10 +168,21 @@ class World(val seed: Long) : Serializable {
                 res.lostPart?.let { p.remember(this, MemoryKind.LOST_LIMB, what = "my ${it.label}") }
             }
             // Weather on the skin
-            if (weather.wet && !nearFire(p)) {
+            if (weather.wet && indoors) {
+                if (awake && rng.nextFloat() < 0.3f) p.remember(this, MemoryKind.SHELTERED)
+            } else if (weather.wet && !nearFire(p)) {
                 if (p.has(Quirk.NATURE_LOVER)) { if (awake) p.remember(this, MemoryKind.ENJOYED_RAIN) }
                 else p.remember(this, MemoryKind.SOAKED)
                 p.addNeed(Need.HYGIENE, 0.05f)
+            }
+            // How the room they're in feels.
+            val room = rooms[tiles[p.tile].room]
+            if (awake && room != null && hour % 3 == 0) {
+                when {
+                    room.tiles.size < 6 -> p.remember(this, MemoryKind.CRAMPED)
+                    room.score >= 45 -> p.remember(this, MemoryKind.NICE_ROOM, what = room.quality.lowercase(), scale = 0.6f + (room.score - 45f) / 40f)
+                    room.score < 10 -> p.remember(this, MemoryKind.AWFUL_ROOM)
+                }
             }
             if (weather == Weather.STORM && awake && p.personality.neuroticism > 0.1f && rng.nextFloat() < 0.5f)
                 p.remember(this, MemoryKind.STORM_SCARE)
@@ -168,12 +201,13 @@ class World(val seed: Long) : Serializable {
             for (r in p.relations.values) r.opinion += (r.compat - r.opinion) * 0.01f
             p.updateAmbitions(this)
             p.failedTargets.entries.removeAll { it.value < tick }
+            if (awake && p.failedTargets.size > 6) breakOutIfTrapped(p)
         }
 
         // Bushes
         for (t in tiles) if (t.feature == Feature.BUSH && t.berries == 0) {
             if (season != Season.WINTER) t.regrow -= TICKS_PER_HOUR
-            if (t.regrow <= 0) t.berries = 3 + rng.nextInt(3)
+            if (t.regrow <= 0) t.berries = 4 + rng.nextInt(3)
         }
     }
 
@@ -184,11 +218,31 @@ class World(val seed: Long) : Serializable {
             if (sprouted >= 3) return@repeat
             val x = rng.nextInt(MAP_W); val y = rng.nextInt(MAP_H)
             val t = tile(x, y)
-            if (t.terrain == Terrain.GRASS && t.feature == Feature.NONE && treesAround(x, y, 1) > 0 &&
+            if (t.terrain == Terrain.GRASS && t.feature == Feature.NONE && t.structure == null && t.blueprint == null &&
+                !t.floored && !t.stockpile && t.itemCount == 0 && t.room < 0 && treesAround(x, y, 1) > 0 &&
                 hypot((x - campX).toFloat(), (y - campY).toFloat()) > 6f && people.none { it.tileX == x && it.tileY == y }) {
                 t.feature = Feature.TREE; sprouted++
             }
         }
+    }
+
+    /** Someone walled in with no way to camp takes apart the nearest wall or door. */
+    private fun breakOutIfTrapped(p: Person) {
+        if (Pathfinder.find(this, p.tile, campTile(), true) != null) return
+        var best = -1; var bestD = Float.MAX_VALUE
+        for (y in p.tileY - 6..p.tileY + 6) for (x in p.tileX - 6..p.tileX + 6) {
+            if (!inMap(x, y) || !tile(x, y).isWallLike) continue
+            val i = idx(x, y)
+            if (Pathfinder.find(this, p.tile, i, true) == null) continue
+            val d = hypot((x - campX).toFloat(), (y - campY).toFloat())
+            if (d < bestD) { bestD = d; best = i }
+        }
+        if (best < 0) return
+        designate(best, Designation.DECONSTRUCT)
+        cancelAction(p)
+        p.order = Order(OrderType.WORK, best)
+        p.failedTargets.clear()
+        log("${p.name} was walled in and is breaking out.")
     }
 
     fun treesAround(x: Int, y: Int, r: Int): Int {
@@ -223,6 +277,8 @@ class World(val seed: Long) : Serializable {
         val exploredPct = p.exploredCount * 100 / max(1, passableCount)
         if (exploredPct < 80) opts.add((0.8f + per.openness * 2f) to Ambition(AmbitionKind.EXPLORE, null, (exploredPct + 30).coerceAtMost(90)))
         opts.add((0.8f + per.conscientiousness * 1.5f) to Ambition(AmbitionKind.PROVIDE, null, p.foodDelivered + 30))
+        if (bedOf(p).let { it < 0 || roomAt(it)?.beds != 1 })
+            opts.add((0.7f - per.extraversion * 0.8f + (if (p.has(Quirk.LONER)) 1.5f else 0f)) to Ambition(AmbitionKind.OWN_ROOM, null, 1))
         val valid = opts.filter { it.first > 0f && p.ambitions.none { a -> !a.done && a.kind == it.second.kind && a.skill == it.second.skill } }
         if (valid.isEmpty()) return null
         var r = rng.nextFloat() * valid.sumOf { it.first.toDouble() }.toFloat()
@@ -236,7 +292,11 @@ class World(val seed: Long) : Serializable {
         dead.add(p)
         fights.removeAll { it.a == p.id || it.b == p.id }
         procedures.removeAll { it.patient == p.id }
-        for (t in tiles) if (t.reservedBy == p.id) t.reservedBy = -1
+        for (t in tiles) {
+            if (t.reservedBy == p.id) t.reservedBy = -1
+            if (t.owner == p.id) t.owner = -1
+        }
+        if (p.carry != CarryKind.NONE && p.carryAmount > 0) dropNear(p.tile, p.carry, p.carryAmount, p.carryQuality)
         log("${p.name} has died (${p.body.causeOfDeath}).")
         for (o in people) {
             val r = o.relations[p.id] ?: continue
@@ -256,6 +316,7 @@ class World(val seed: Long) : Serializable {
             Designation.CHOP -> t.feature == Feature.TREE
             Designation.HARVEST -> t.feature == Feature.BUSH
             Designation.MINE -> t.feature == Feature.BOULDER
+            Designation.DECONSTRUCT -> t.structure != null || t.floored
             Designation.NONE -> true
         }
         if (ok) t.designation = d
@@ -264,7 +325,10 @@ class World(val seed: Long) : Serializable {
 
     fun orderPerson(p: Person, tile: Int) {
         val t = tiles[tile]
-        val type = if (t.feature == Feature.TREE || t.feature == Feature.BUSH || t.feature == Feature.BOULDER) OrderType.WORK else OrderType.MOVE
+        val work = t.feature == Feature.TREE || t.feature == Feature.BUSH || t.feature == Feature.BOULDER ||
+            t.blueprint != null || t.designation == Designation.DECONSTRUCT || t.structure == Structure.STOVE ||
+            (t.itemCount > 0 && !t.stockpile)
+        val type = if (work) OrderType.WORK else OrderType.MOVE
         if (type == OrderType.MOVE && !t.passable) return
         p.order = Order(type, tile)
         if (p.asleep) {
@@ -282,15 +346,6 @@ class World(val seed: Long) : Serializable {
 
     // ------------------------------------------------------------ generation
 
-    companion object {
-        private const val serialVersionUID = 1L
-
-        fun create(seed: Long): World {
-            val w = World(seed)
-            w.generate()
-            return w
-        }
-    }
 
     private fun noise(seedOff: Int, x: Float, y: Float): Float {
         fun hash(ix: Int, iy: Int): Float {
@@ -351,6 +406,13 @@ class World(val seed: Long) : Serializable {
             }
         }
         tile(campX, campY).feature = Feature.CAMPFIRE
+        // A starting storage area just south of the fire, with supplies.
+        for (yy in campY + 2..campY + 3) for (xx in campX - 2..campX + 2) if (inMap(xx, yy) && tile(xx, yy).passable) tile(xx, yy).stockpile = true
+        val spots = tiles.indices.filter { tiles[it].stockpile }
+        if (spots.size >= 2) {
+            addItemAt(spots[0], CarryKind.FOOD, 16)
+            addItemAt(spots[1], CarryKind.WOOD, 14)
+        }
         // Make sure there is food, wood and water within reach.
         placeNear(Feature.BUSH, 5, 6, 10)
         placeNear(Feature.TREE, 8, 7, 14)
@@ -359,7 +421,7 @@ class World(val seed: Long) : Serializable {
             val px = (campX + 9).coerceAtMost(MAP_W - 4); val py = campY
             for (yy in py - 2..py + 2) for (xx in px - 2..px + 2) if (inMap(xx, yy)) { tile(xx, yy).terrain = Terrain.WATER; tile(xx, yy).feature = Feature.NONE }
         }
-        for (t in tiles) if (t.feature == Feature.BUSH) t.berries = 3 + rng.nextInt(3)
+        for (t in tiles) if (t.feature == Feature.BUSH) t.berries = 4 + rng.nextInt(3)
         passableCount = tiles.count { it.passable }
 
         val names = Names.pick(rng, 6)

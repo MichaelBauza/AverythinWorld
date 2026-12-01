@@ -1,5 +1,6 @@
 package com.averythin.world.ui
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -21,33 +22,49 @@ import com.averythin.world.sim.MAP_H
 import com.averythin.world.sim.MAP_W
 import com.averythin.world.sim.Person
 import com.averythin.world.sim.Season
+import com.averythin.world.sim.Structure
 import com.averythin.world.sim.Terrain
 import com.averythin.world.sim.Weather
 import com.averythin.world.sim.World
+import com.averythin.world.sim.canPlace
+import com.averythin.world.sim.cancelBlueprint
 import com.averythin.world.sim.idx
 import com.averythin.world.sim.inMap
 import com.averythin.world.sim.ix
 import com.averythin.world.sim.iy
+import com.averythin.world.sim.placeBlueprint
+import com.averythin.world.sim.setStockpile
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 
-enum class Tool(val label: String, val hint: String) {
-    SELECT("Select", "Tap a person to select. With someone selected, tap the ground to send them, or a tree, bush or boulder to put them to work."),
-    CHOP("Chop", "Tap or drag over trees to mark them for chopping. Pinch with two fingers to move the map."),
-    HARVEST("Harvest", "Tap or drag over berry bushes to mark them for harvesting."),
-    MINE("Mine", "Tap or drag over boulders to mark them for mining."),
-    CLEAR("Clear", "Tap or drag to remove marks.")
+enum class Tool(val label: String, val icon: Icon, val hint: String) {
+    SELECT("Select", Icon.SELECT, "Tap a person to see their life. Tap anything else to learn about it."),
+    CHOP("Chop", Icon.AXE, "Drag over trees to mark them for chopping."),
+    HARVEST("Harvest", Icon.BASKET, "Drag over berry bushes to mark them for harvest."),
+    MINE("Mine", Icon.PICK, "Drag over boulders to mark them for mining."),
+    REMOVE("Remove", Icon.REMOVE, "Drag over buildings to have them taken apart."),
+    CANCEL("Cancel", Icon.CANCEL, "Drag to cancel marks and unbuilt plans."),
+    BUILD("Build", Icon.HAMMER, ""),
+    ROOM("Room", Icon.ROOM, "Drag a rectangle: walls, a door and a floor are planned for you."),
+    ZONE_ADD("Storage", Icon.ZONE, "Drag to mark a storage area. People bring goods here."),
+    ZONE_REMOVE("Unzone", Icon.ZONE_OFF, "Drag to remove storage.")
 }
 
 interface GameHost {
     val world: World
     var selectedId: Int
     var tool: Tool
+    var buildKind: Structure
+    var followId: Int
     val frameAlpha: Float
     fun onPersonTapped(p: Person?)
+    fun onTileTapped(i: Int)
+    fun onToast(text: String)
 }
 
 class GameView(context: Context, private val host: GameHost) : View(context) {
@@ -55,6 +72,8 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
     var zoom = 1f
     var camX = MAP_W / 2f
     var camY = MAP_H / 2f
+    private var velX = 0f
+    private var velY = 0f
     private val tilePx get() = baseTile * zoom
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -62,9 +81,28 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
     private val rect = RectF()
     private var orderMarkTile = -1
     private var orderMarkTime = 0L
-    private val dragMarked = HashSet<Int>()
 
-    fun centerOn(x: Float, y: Float) { camX = x; camY = y; invalidate() }
+    // Drag-to-place state
+    private var dragStart = -1
+    private var dragEnd = -1
+    private var dragging = false
+    private var multiTouch = false
+
+    fun centerOn(x: Float, y: Float) { camX = x; camY = y; velX = 0f; velY = 0f; invalidate() }
+
+    /** Called every frame: fling momentum and follow-cam. */
+    fun step(dt: Float) {
+        val f = host.world.person(host.followId)
+        if (f != null) {
+            camX += (f.x - camX) * min(1f, dt * 5f)
+            camY += (f.y - camY) * min(1f, dt * 5f)
+        } else if (abs(velX) + abs(velY) > 0.05f) {
+            camX += velX * dt; camY += velY * dt
+            val decay = 0.02f.pow(dt)
+            velX *= decay; velY *= decay
+            clampCam()
+        }
+    }
 
     // ------------------------------------------------------------------ input
 
@@ -76,29 +114,49 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             camX -= (d.focusX - lastFx) / tilePx
             camY -= (d.focusY - lastFy) / tilePx
             lastFx = d.focusX; lastFy = d.focusY
+            host.followId = -1
             clampCam(); invalidate(); return true
         }
     })
 
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
-        override fun onDown(e: MotionEvent): Boolean { dragMarked.clear(); return true }
-        override fun onSingleTapUp(e: MotionEvent): Boolean { tap(e.x, e.y); return true }
+        override fun onDown(e: MotionEvent): Boolean { velX = 0f; velY = 0f; return true }
+        override fun onSingleTapUp(e: MotionEvent): Boolean { if (host.tool == Tool.SELECT) tap(e.x, e.y); return true }
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
-            if (e2.pointerCount > 1 || scale.isInProgress) return true
-            if (host.tool == Tool.SELECT) {
-                camX += dx / tilePx; camY += dy / tilePx
-                clampCam()
-            } else {
-                val t = screenToTile(e2.x, e2.y)
-                if (t >= 0 && dragMarked.add(t)) applyTool(t, toggle = false)
-            }
-            invalidate(); return true
+            if (host.tool != Tool.SELECT || e2.pointerCount > 1 || scale.isInProgress) return true
+            camX += dx / tilePx; camY += dy / tilePx
+            host.followId = -1
+            clampCam(); invalidate(); return true
+        }
+        override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
+            if (host.tool != Tool.SELECT || e2.pointerCount > 1) return true
+            velX = -vx / tilePx; velY = -vy / tilePx
+            return true
         }
     })
 
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        scale.onTouchEvent(event)
-        gestures.onTouchEvent(event)
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        scale.onTouchEvent(e)
+        if (host.tool == Tool.SELECT) { gestures.onTouchEvent(e); return true }
+        // Tool modes: one finger places, two fingers pan and zoom.
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                multiTouch = false
+                dragStart = screenToTile(e.x, e.y); dragEnd = dragStart; dragging = dragStart >= 0
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> { multiTouch = true; dragging = false }
+            MotionEvent.ACTION_MOVE -> if (dragging && !multiTouch) {
+                val t = screenToTile(e.x, e.y)
+                if (t >= 0) dragEnd = t
+            }
+            MotionEvent.ACTION_UP -> {
+                if (dragging && !multiTouch && dragStart >= 0) commit(previewTiles())
+                dragging = false; dragStart = -1; dragEnd = -1
+            }
+            MotionEvent.ACTION_CANCEL -> { dragging = false; dragStart = -1; dragEnd = -1 }
+        }
+        invalidate()
         return true
     }
 
@@ -117,21 +175,111 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         return if (inMap(tx, ty)) idx(tx, ty) else -1
     }
 
-    private fun applyTool(t: Int, toggle: Boolean) {
-        val w = host.world
-        val want = when (host.tool) {
-            Tool.CHOP -> Designation.CHOP
-            Tool.HARVEST -> Designation.HARVEST
-            Tool.MINE -> Designation.MINE
-            else -> Designation.NONE
+    private fun lineMode() = host.tool == Tool.BUILD && (host.buildKind == Structure.WALL_WOOD || host.buildKind == Structure.WALL_STONE)
+    private fun singleMode() = host.tool == Tool.BUILD && !lineMode() && host.buildKind != Structure.FLOOR
+
+    /** The tiles the current drag covers: a straight line for walls, one tile for furniture, else a rectangle. */
+    private fun previewTiles(): List<Int> {
+        if (dragStart < 0 || dragEnd < 0) return emptyList()
+        val x0 = ix(dragStart); val y0 = iy(dragStart); val x1 = ix(dragEnd); val y1 = iy(dragEnd)
+        if (singleMode()) return listOf(dragEnd)
+        if (lineMode()) {
+            val out = ArrayList<Int>()
+            if (abs(x1 - x0) >= abs(y1 - y0)) for (x in min(x0, x1)..max(x0, x1)) out.add(idx(x, y0))
+            else for (y in min(y0, y1)..max(y0, y1)) out.add(idx(x0, y))
+            return out
         }
-        val cur = w.tiles[t].designation
-        if (toggle && cur == want && want != Designation.NONE) w.designate(t, Designation.NONE) else w.designate(t, want)
+        val out = ArrayList<Int>()
+        for (y in min(y0, y1)..max(y0, y1)) for (x in min(x0, x1)..max(x0, x1)) out.add(idx(x, y))
+        return out
+    }
+
+    private fun roomPlan(tiles: List<Int>): Map<Int, Structure> {
+        if (tiles.isEmpty()) return emptyMap()
+        val xs = tiles.map { ix(it) }; val ys = tiles.map { iy(it) }
+        val x0 = xs.min(); val x1 = xs.max(); val y0 = ys.min(); val y1 = ys.max()
+        if (x1 - x0 < 2 || y1 - y0 < 2) return emptyMap()
+        val wall = if (host.buildKind == Structure.WALL_STONE) Structure.WALL_STONE else Structure.WALL_WOOD
+        val doorX = (x0 + x1) / 2
+        val w = host.world
+        // Put the door on the side facing camp.
+        val doorY = if (w.campY < y0) y0 else y1
+        val plan = HashMap<Int, Structure>()
+        for (y in y0..y1) for (x in x0..x1) {
+            val edge = x == x0 || x == x1 || y == y0 || y == y1
+            plan[idx(x, y)] = when {
+                edge && x == doorX && y == doorY -> Structure.DOOR
+                edge -> wall
+                else -> Structure.FLOOR
+            }
+        }
+        return plan
+    }
+
+    private fun valid(i: Int): Boolean {
+        val w = host.world; val t = w.tiles[i]
+        return when (host.tool) {
+            Tool.CHOP -> t.feature == Feature.TREE
+            Tool.HARVEST -> t.feature == Feature.BUSH
+            Tool.MINE -> t.feature == Feature.BOULDER
+            Tool.REMOVE -> t.structure != null || t.floored
+            Tool.CANCEL -> t.designation != Designation.NONE || t.blueprint != null
+            Tool.ZONE_ADD -> t.terrain.passable && t.structure?.blocks != true && !t.feature.blocks
+            Tool.ZONE_REMOVE -> t.stockpile
+            Tool.BUILD -> w.canPlace(i, host.buildKind) == null
+            Tool.ROOM -> true
+            Tool.SELECT -> false
+        }
+    }
+
+    private fun commit(tiles: List<Int>) {
+        val w = host.world
+        var n = 0
+        when (host.tool) {
+            Tool.CHOP -> tiles.forEach { if (w.designate(it, Designation.CHOP) && w.tiles[it].feature == Feature.TREE) n++ }
+            Tool.HARVEST -> tiles.forEach { if (w.tiles[it].feature == Feature.BUSH && w.designate(it, Designation.HARVEST)) n++ }
+            Tool.MINE -> tiles.forEach { if (w.tiles[it].feature == Feature.BOULDER && w.designate(it, Designation.MINE)) n++ }
+            Tool.REMOVE -> tiles.forEach { if ((w.tiles[it].structure != null || w.tiles[it].floored) && w.designate(it, Designation.DECONSTRUCT)) n++ }
+            Tool.CANCEL -> tiles.forEach {
+                val t = w.tiles[it]
+                if (t.designation != Designation.NONE || t.blueprint != null) n++
+                t.designation = Designation.NONE
+                w.cancelBlueprint(it)
+            }
+            Tool.ZONE_ADD -> tiles.forEach { if (!w.tiles[it].stockpile && w.setStockpile(it, true)) n++ }
+            Tool.ZONE_REMOVE -> tiles.forEach { if (w.tiles[it].stockpile) { w.setStockpile(it, false); n++ } }
+            Tool.BUILD -> {
+                var wood = 0; var stone = 0
+                tiles.forEach { if (w.placeBlueprint(it, host.buildKind)) { n++; wood += host.buildKind.wood; stone += host.buildKind.stone } }
+                if (n > 0) host.onToast("Planned $n × ${host.buildKind.label.lowercase()}" + cost(wood, stone))
+                else if (tiles.isNotEmpty()) host.onToast(w.canPlace(tiles.last(), host.buildKind) ?: "Can't build there")
+                return
+            }
+            Tool.ROOM -> {
+                val plan = roomPlan(tiles)
+                if (plan.isEmpty()) { host.onToast("Drag a bigger rectangle (at least 3 × 3)"); return }
+                var wood = 0; var stone = 0; var skipped = 0
+                for ((i, s) in plan) {
+                    if (w.tiles[i].structure == s || (s == Structure.FLOOR && w.tiles[i].floored)) continue
+                    if (w.placeBlueprint(i, s)) { n++; wood += s.wood; stone += s.stone } else skipped++
+                }
+                host.onToast("Room planned" + cost(wood, stone) + if (skipped > 0) " · $skipped tiles blocked" else "")
+                return
+            }
+            Tool.SELECT -> {}
+        }
+        if (n == 0 && tiles.size == 1) host.onTileTapped(tiles[0])
+    }
+
+    private fun cost(wood: Int, stone: Int): String {
+        val parts = ArrayList<String>()
+        if (wood > 0) parts.add("$wood wood")
+        if (stone > 0) parts.add("$stone stone")
+        return if (parts.isEmpty()) "" else " · needs " + parts.joinToString(" + ")
     }
 
     private fun tap(x: Float, y: Float) {
         val t = screenToTile(x, y)
-        if (host.tool != Tool.SELECT) { if (t >= 0) applyTool(t, toggle = true); invalidate(); return }
         val wx = worldX(x); val wy = worldY(y)
         val hit = host.world.people.minByOrNull { hypot(it.x - wx, it.y - (wy + 0.15f)) }
         if (hit != null && hypot(hit.x - wx, hit.y - (wy + 0.15f)) < 0.75f) { host.onPersonTapped(hit); return }
@@ -139,7 +287,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         if (sel != null && t >= 0) {
             host.world.orderPerson(sel, t)
             orderMarkTile = t; orderMarkTime = SystemClock.uptimeMillis()
-        } else host.onPersonTapped(null)
+        } else if (t >= 0) host.onTileTapped(t)
         invalidate()
     }
 
@@ -148,68 +296,74 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
     private fun hash(i: Int): Int { var h = i * 0x27d4eb2d; h = h xor (h ushr 15); return h }
 
     private fun terrainColor(t: Terrain, i: Int, season: Season): Int {
-        val v = (hash(i) and 0xF) - 8
+        val v = (hash(i) and 0x7) - 4
         val base = when (t) {
             Terrain.GRASS -> when (season) {
-                Season.WINTER -> 0xFFBCC6C4.toInt()
-                Season.AUTUMN -> 0xFF7F8A3A.toInt()
-                Season.SUMMER -> 0xFF6A9A3C.toInt()
-                Season.SPRING -> 0xFF5E9440.toInt()
+                Season.WINTER -> 0xFFC3CCCB.toInt()
+                Season.AUTUMN -> 0xFF8A8F45.toInt()
+                Season.SUMMER -> 0xFF6E9E48.toInt()
+                Season.SPRING -> 0xFF63974A.toInt()
             }
-            Terrain.DIRT -> 0xFF8B6B43.toInt()
-            Terrain.SAND -> 0xFFD8C58A.toInt()
-            Terrain.WATER -> 0xFF3A6EA5.toInt()
-            Terrain.ROCKY -> 0xFF8A8A80.toInt()
+            Terrain.DIRT -> 0xFF8E7150.toInt()
+            Terrain.SAND -> 0xFFD9C893.toInt()
+            Terrain.WATER -> 0xFF3F74AD.toInt()
+            Terrain.ROCKY -> 0xFF8D8D85.toInt()
         }
-        val r = (Color.red(base) + v).coerceIn(0, 255)
-        val g = (Color.green(base) + v).coerceIn(0, 255)
-        val b = (Color.blue(base) + v).coerceIn(0, 255)
-        return Color.rgb(r, g, b)
+        return Color.rgb((Color.red(base) + v).coerceIn(0, 255), (Color.green(base) + v).coerceIn(0, 255), (Color.blue(base) + v).coerceIn(0, 255))
     }
 
     override fun onDraw(canvas: Canvas) {
         val w = host.world
         val ts = tilePx
-        canvas.drawColor(0xFF20242A.toInt())
+        canvas.drawColor(0xFF1A1E23.toInt())
         val x0 = max(0, floor(worldX(0f)).toInt()); val x1 = min(MAP_W - 1, floor(worldX(width.toFloat())).toInt())
         val y0 = max(0, floor(worldY(0f)).toInt()); val y1 = min(MAP_H - 1, floor(worldY(height.toFloat())).toInt())
         val now = SystemClock.uptimeMillis()
         val season = w.season
+        val buildView = host.tool == Tool.BUILD || host.tool == Tool.ROOM || host.tool == Tool.REMOVE
 
-        // Ground
+        // Ground and floors
         for (y in y0..y1) for (x in x0..x1) {
             val i = idx(x, y); val t = w.tiles[i]
-            paint.color = terrainColor(t.terrain, i, season)
             val l = sx(x.toFloat()); val tp = sy(y.toFloat())
+            paint.color = terrainColor(t.terrain, i, season)
             canvas.drawRect(l, tp, l + ts + 1, tp + ts + 1, paint)
             if (t.terrain == Terrain.WATER) {
-                paint.color = 0x33FFFFFF
-                val wave = sin((now / 600.0 + x * 0.7 + y * 0.4)).toFloat()
+                paint.color = 0x2EFFFFFF
+                val wave = sin((now / 650.0 + x * 0.7 + y * 0.4)).toFloat()
                 canvas.drawRect(l + ts * 0.2f, tp + ts * (0.45f + wave * 0.1f), l + ts * 0.7f, tp + ts * (0.5f + wave * 0.1f), paint)
             }
+            if (t.floored) {
+                paint.color = 0xFFC4925C.toInt(); canvas.drawRect(l, tp, l + ts + 1, tp + ts + 1, paint)
+                paint.color = 0x22000000
+                for (k in 1..2) canvas.drawRect(l, tp + ts * k / 3f, l + ts, tp + ts * k / 3f + ts * 0.03f, paint)
+            }
+            if (t.stockpile) {
+                paint.color = 0x22FFE08A
+                canvas.drawRect(l + ts * 0.04f, tp + ts * 0.04f, l + ts * 0.96f, tp + ts * 0.96f, paint)
+                paint.style = Paint.Style.STROKE; paint.strokeWidth = ts * 0.03f; paint.color = 0x55FFE08A
+                canvas.drawRect(l + ts * 0.08f, tp + ts * 0.08f, l + ts * 0.92f, tp + ts * 0.92f, paint)
+                paint.style = Paint.Style.FILL
+            }
         }
-        // Features and marks
+        // Room overlay while building
+        if (buildView) for (y in y0..y1) for (x in x0..x1) {
+            val room = w.rooms[w.tiles[idx(x, y)].room] ?: continue
+            paint.color = when (room.quality) { "Awful" -> 0x30E05A4F; "Dull" -> 0x30E8C547; "Decent" -> 0x306CCB5F; else -> 0x305FD3C4 }
+            canvas.drawRect(sx(x.toFloat()), sy(y.toFloat()), sx(x + 1f), sy(y + 1f), paint)
+        }
+
+        // Features, structures, items, marks
         for (y in y0..y1) for (x in x0..x1) {
             val i = idx(x, y); val t = w.tiles[i]
             val cx = sx(x + 0.5f); val cy = sy(y + 0.5f)
             when (t.feature) {
-                Feature.TREE -> {
-                    paint.color = 0xFF5A3A22.toInt()
-                    canvas.drawRect(cx - ts * 0.07f, cy, cx + ts * 0.07f, cy + ts * 0.42f, paint)
-                    paint.color = when (season) {
-                        Season.AUTUMN -> 0xFFB0652A.toInt()
-                        Season.WINTER -> 0xFF4E6B5C.toInt()
-                        else -> 0xFF2F5E2A.toInt()
-                    }
-                    canvas.drawCircle(cx, cy - ts * 0.05f, ts * 0.42f, paint)
-                    paint.color = 0x22FFFFFF
-                    canvas.drawCircle(cx - ts * 0.12f, cy - ts * 0.17f, ts * 0.16f, paint)
-                }
+                Feature.TREE -> drawTree(canvas, cx, cy, ts, season)
                 Feature.BUSH -> {
                     paint.color = if (season == Season.WINTER) 0xFF5D6B55.toInt() else 0xFF3E7A35.toInt()
                     canvas.drawCircle(cx, cy, ts * 0.33f, paint)
                     if (t.berries > 0) {
-                        paint.color = 0xFFD8304A.toInt()
+                        paint.color = 0xFFE04563.toInt()
                         for (k in 0 until t.berries) {
                             val a = k * 2.1f
                             canvas.drawCircle(cx + kotlin.math.cos(a) * ts * 0.17f, cy + sin(a) * ts * 0.17f, ts * 0.06f, paint)
@@ -226,17 +380,62 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                 Feature.CAMPFIRE -> drawFire(canvas, cx, cy, ts, w.fireLit, now)
                 Feature.NONE -> {}
             }
+            t.structure?.let { drawStructure(canvas, w, i, it, cx, cy, ts, now) }
+            if (t.itemCount > 0) drawStack(canvas, t.item, t.itemCount, cx, cy, ts)
+            t.blueprint?.let { bp ->
+                paint.color = 0x553FA9F5
+                rect.set(cx - ts * 0.45f, cy - ts * 0.45f, cx + ts * 0.45f, cy + ts * 0.45f)
+                canvas.drawRoundRect(rect, ts * 0.12f, ts * 0.12f, paint)
+                Icons.draw(canvas, Icon.forStructure(bp), cx, cy, ts * 0.6f, Color.WHITE)
+                paint.color = 0x553FA9F5
+                if (t.buildProgress > 0f) {
+                    paint.color = 0xFF3FA9F5.toInt()
+                    canvas.drawRect(cx - ts * 0.4f, cy + ts * 0.34f, cx - ts * 0.4f + ts * 0.8f * t.buildProgress, cy + ts * 0.42f, paint)
+                }
+            }
             if (t.designation != Designation.NONE) {
                 paint.style = Paint.Style.STROKE; paint.strokeWidth = ts * 0.06f
                 paint.color = when (t.designation) {
                     Designation.CHOP -> 0xFFFFB347.toInt()
                     Designation.HARVEST -> 0xFFFF6B8A.toInt()
+                    Designation.DECONSTRUCT -> 0xFFE05A4F.toInt()
                     else -> 0xFF9AD0FF.toInt()
                 }
-                val l = sx(x.toFloat()); val tp = sy(y.toFloat())
-                rect.set(l + ts * 0.08f, tp + ts * 0.08f, l + ts * 0.92f, tp + ts * 0.92f)
+                rect.set(cx - ts * 0.42f, cy - ts * 0.42f, cx + ts * 0.42f, cy + ts * 0.42f)
                 canvas.drawRoundRect(rect, ts * 0.15f, ts * 0.15f, paint)
                 paint.style = Paint.Style.FILL
+            }
+        }
+
+        // Room labels while building
+        if (buildView && zoom > 0.6f) for (room in w.rooms.values) {
+            val cxT = room.tiles.map { ix(it) }.average().toFloat() + 0.5f
+            val cyT = room.tiles.map { iy(it) }.average().toFloat() + 0.5f
+            text.textSize = max(context.dp(10f), ts * 0.32f)
+            text.color = 0xEEFFFFFF.toInt()
+            canvas.drawText("${room.role} · ${room.quality}", sx(cxT), sy(cyT), text)
+        }
+
+        // Drag preview
+        if (dragging && dragStart >= 0) {
+            val tiles = previewTiles()
+            if (host.tool == Tool.ROOM) {
+                for ((i, s) in roomPlan(tiles)) {
+                    val cx = sx(ix(i) + 0.5f); val cy = sy(iy(i) + 0.5f)
+                    paint.color = if (w.canPlace(i, s) == null || w.tiles[i].structure == s) 0x6640C080 else 0x66E05A4F
+                    canvas.drawRect(cx - ts / 2, cy - ts / 2, cx + ts / 2, cy + ts / 2, paint)
+                    if (!s.isFloor) Icons.draw(canvas, Icon.forStructure(s), cx, cy, ts * 0.55f, Color.WHITE)
+                }
+            } else for (i in tiles) {
+                val cx = sx(ix(i) + 0.5f); val cy = sy(iy(i) + 0.5f)
+                paint.color = if (valid(i)) 0x6640C080 else 0x40E05A4F
+                canvas.drawRect(cx - ts / 2, cy - ts / 2, cx + ts / 2, cy + ts / 2, paint)
+                if (host.tool == Tool.BUILD && valid(i)) Icons.draw(canvas, Icon.forStructure(host.buildKind), cx, cy, ts * 0.55f, Color.WHITE)
+            }
+            if (tiles.size > 1) {
+                text.textSize = context.dp(13f); text.color = Color.WHITE
+                val last = tiles.last()
+                canvas.drawText("${tiles.size}", sx(ix(last) + 0.5f), sy(iy(last) - 0.3f), text)
             }
         }
 
@@ -253,11 +452,11 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         val sel = w.person(host.selectedId)
         val path = sel?.path
         if (sel != null && path != null && sel.pathPos < path.size) {
-            paint.color = 0xAAFFE08A.toInt()
+            paint.color = 0x99FFE08A.toInt()
             var px = sx(sel.x); var py = sy(sel.y)
             for (k in sel.pathPos until path.size) {
                 val nx = sx(ix(path[k]) + 0.5f); val ny = sy(iy(path[k]) + 0.5f)
-                canvas.drawCircle(nx, ny, ts * 0.05f, paint)
+                canvas.drawCircle(nx, ny, ts * 0.045f, paint)
                 px = nx; py = ny
             }
             paint.style = Paint.Style.STROKE; paint.strokeWidth = ts * 0.04f
@@ -265,7 +464,6 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             paint.style = Paint.Style.FILL
         }
 
-        // The dead
         for (p in w.dead) {
             val cx = sx(p.x); val cy = sy(p.y)
             if (cx < -ts || cx > width + ts || cy < -ts || cy > height + ts) continue
@@ -276,12 +474,77 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             canvas.drawCircle(cx + ts * 0.32f, cy + ts * 0.02f, ts * 0.12f, paint)
         }
 
-        // People
         val alpha = host.frameAlpha
         for (p in w.people) drawPerson(canvas, w, p, alpha, p.id == host.selectedId, ts)
 
         drawLight(canvas, w)
         drawWeather(canvas, w, now)
+    }
+
+    private fun drawTree(c: Canvas, cx: Float, cy: Float, ts: Float, season: Season) {
+        paint.color = 0x33000000
+        rect.set(cx - ts * 0.38f, cy + ts * 0.18f, cx + ts * 0.38f, cy + ts * 0.42f); c.drawOval(rect, paint)
+        paint.color = 0xFF5A3A22.toInt()
+        c.drawRect(cx - ts * 0.07f, cy, cx + ts * 0.07f, cy + ts * 0.36f, paint)
+        paint.color = when (season) {
+            Season.AUTUMN -> 0xFFB86B2E.toInt()
+            Season.WINTER -> 0xFF4E6B5C.toInt()
+            else -> 0xFF2F6230.toInt()
+        }
+        c.drawCircle(cx, cy - ts * 0.06f, ts * 0.42f, paint)
+        paint.color = 0x22FFFFFF
+        c.drawCircle(cx - ts * 0.12f, cy - ts * 0.18f, ts * 0.17f, paint)
+    }
+
+    private fun wallAt(w: World, x: Int, y: Int): Boolean = inMap(x, y) && w.tile(x, y).isWallLike
+
+    private fun drawStructure(c: Canvas, w: World, i: Int, s: Structure, cx: Float, cy: Float, ts: Float, now: Long) {
+        val h = ts / 2f
+        when (s) {
+            Structure.WALL_WOOD, Structure.WALL_STONE -> {
+                val x = ix(i); val y = iy(i)
+                val base = if (s == Structure.WALL_WOOD) 0xFF8A5A33.toInt() else 0xFF8C9096.toInt()
+                val top = if (s == Structure.WALL_WOOD) 0xFFB07A45.toInt() else 0xFFB4B8BD.toInt()
+                paint.color = base; c.drawRect(cx - h, cy - h, cx + h + 0.5f, cy + h + 0.5f, paint)
+                // Lighter top face, joined to neighbouring walls.
+                paint.color = top
+                val l = if (wallAt(w, x - 1, y)) cx - h else cx - h * 0.8f
+                val r = if (wallAt(w, x + 1, y)) cx + h else cx + h * 0.8f
+                val t = if (wallAt(w, x, y - 1)) cy - h else cy - h * 0.8f
+                val b = if (wallAt(w, x, y + 1)) cy + h * 0.5f else cy + h * 0.35f
+                c.drawRect(l, t, r, b, paint)
+                if (s == Structure.WALL_STONE) {
+                    paint.color = 0x22000000
+                    c.drawRect(cx - h, cy - h * 0.1f, cx + h, cy, paint)
+                }
+            }
+            Structure.DOOR -> {
+                paint.color = 0xFF6B4A2E.toInt(); c.drawRect(cx - h, cy - h, cx + h, cy + h, paint)
+                paint.color = 0xFFB07A45.toInt(); c.drawRect(cx - h * 0.7f, cy - h * 0.8f, cx + h * 0.7f, cy + h * 0.8f, paint)
+                paint.color = 0xFFFFD166.toInt(); c.drawCircle(cx + h * 0.4f, cy, ts * 0.05f, paint)
+            }
+            Structure.BED -> {
+                val owner = w.person(w.tiles[i].owner)
+                paint.color = 0xFF6B4A2E.toInt(); rect.set(cx - h * 0.8f, cy - h * 0.95f, cx + h * 0.8f, cy + h * 0.95f); c.drawRoundRect(rect, ts * 0.08f, ts * 0.08f, paint)
+                paint.color = 0xFFF2F2F2.toInt(); rect.set(cx - h * 0.6f, cy - h * 0.8f, cx + h * 0.6f, cy - h * 0.35f); c.drawRoundRect(rect, ts * 0.06f, ts * 0.06f, paint)
+                paint.color = owner?.color ?: 0xFF5B8DD6.toInt(); rect.set(cx - h * 0.7f, cy - h * 0.25f, cx + h * 0.7f, cy + h * 0.85f); c.drawRoundRect(rect, ts * 0.06f, ts * 0.06f, paint)
+            }
+            else -> Icons.draw(c, Icon.forStructure(s), cx, cy, ts * 0.95f, Color.WHITE)
+        }
+    }
+
+    private fun drawStack(c: Canvas, k: CarryKind, n: Int, cx: Float, cy: Float, ts: Float) {
+        val icon = when (k) { CarryKind.FOOD -> Icon.BERRY; CarryKind.WOOD -> Icon.WOOD; CarryKind.STONE -> Icon.STONE; CarryKind.MEAL -> Icon.MEAL; CarryKind.NONE -> return }
+        Icons.draw(c, icon, cx, cy - ts * 0.05f, ts * 0.7f, Color.WHITE)
+        if (zoom > 0.7f) {
+            text.textSize = ts * 0.28f
+            val tw = text.measureText("$n") + ts * 0.12f
+            paint.color = 0xCC15181C.toInt()
+            rect.set(cx + ts * 0.42f - tw, cy + ts * 0.12f, cx + ts * 0.44f, cy + ts * 0.44f)
+            c.drawRoundRect(rect, ts * 0.1f, ts * 0.1f, paint)
+            text.color = Color.WHITE
+            c.drawText("$n", cx + ts * 0.43f - tw / 2f, cy + ts * 0.38f, text)
+        }
     }
 
     private fun drawFire(c: Canvas, cx: Float, cy: Float, ts: Float, lit: Boolean, now: Long) {
@@ -304,8 +567,10 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         if (cx < -ts * 2 || cx > width + ts * 2 || cy < -ts * 2 || cy > height + ts * 2) return
         val lying = p.asleep || p.body.downed
         if (selected) {
-            paint.style = Paint.Style.STROKE; paint.strokeWidth = ts * 0.06f; paint.color = Palette.ACCENT
-            c.drawCircle(cx, cy, ts * 0.48f, paint); paint.style = Paint.Style.FILL
+            paint.color = 0x40FFC857
+            c.drawCircle(cx, cy + ts * 0.1f, ts * 0.5f, paint)
+            paint.style = Paint.Style.STROKE; paint.strokeWidth = ts * 0.05f; paint.color = Palette.ACCENT
+            c.drawCircle(cx, cy + ts * 0.1f, ts * 0.5f, paint); paint.style = Paint.Style.FILL
         }
         paint.color = 0x44000000
         rect.set(cx - ts * 0.3f, cy + ts * 0.18f, cx + ts * 0.3f, cy + ts * 0.32f); c.drawOval(rect, paint)
@@ -314,37 +579,34 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             rect.set(cx - ts * 0.35f, cy - ts * 0.08f, cx + ts * 0.2f, cy + ts * 0.2f); c.drawRoundRect(rect, ts * 0.12f, ts * 0.12f, paint)
             paint.color = p.skin; c.drawCircle(cx + ts * 0.3f, cy + ts * 0.05f, ts * 0.14f, paint)
             text.textSize = ts * 0.35f
-            text.color = if (p.body.downed) Palette.BAD else Color.WHITE
+            text.color = if (p.body.downed) Palette.BAD else 0xFFB8C7FF.toInt()
             c.drawText(if (p.body.downed) "!" else "z", cx + ts * 0.35f, cy - ts * 0.2f, text)
         } else {
             paint.color = p.color
             rect.set(cx - ts * 0.22f, cy - ts * 0.12f, cx + ts * 0.22f, cy + ts * 0.28f); c.drawRoundRect(rect, ts * 0.14f, ts * 0.14f, paint)
             paint.color = p.skin; c.drawCircle(cx, cy - ts * 0.26f, ts * 0.17f, paint)
             if (p.carry != CarryKind.NONE) {
-                paint.color = when (p.carry) { CarryKind.FOOD -> 0xFFD8304A.toInt(); CarryKind.WOOD -> 0xFF8B5A2B.toInt(); else -> 0xFF9A9A9A.toInt() }
-                c.drawRect(cx + ts * 0.14f, cy - ts * 0.05f, cx + ts * 0.32f, cy + ts * 0.13f, paint)
+                val icon = when (p.carry) { CarryKind.FOOD -> Icon.BERRY; CarryKind.WOOD -> Icon.WOOD; CarryKind.STONE -> Icon.STONE; else -> Icon.MEAL }
+                Icons.draw(c, icon, cx + ts * 0.3f, cy + ts * 0.05f, ts * 0.4f, Color.WHITE)
             }
             if (p.action?.type == ActionType.FIGHT) {
                 text.textSize = ts * 0.3f; text.color = Palette.BAD
                 c.drawText("✶", cx - ts * 0.35f, cy - ts * 0.3f, text)
             }
         }
-        // Mood dot and bleeding marker
         paint.color = Palette.mood(p.mood)
-        c.drawCircle(cx + ts * 0.22f, cy - ts * 0.42f, ts * 0.07f, paint)
+        c.drawCircle(cx + ts * 0.22f, cy - ts * 0.42f, ts * 0.065f, paint)
         if (p.body.bleedingPerHour() > 0.003f) {
             paint.color = 0xFFFF2020.toInt()
-            c.drawCircle(cx - ts * 0.22f, cy - ts * 0.42f, ts * 0.07f, paint)
+            c.drawCircle(cx - ts * 0.22f, cy - ts * 0.42f, ts * 0.065f, paint)
         }
-        // Name
         if (zoom > 0.6f) {
-            text.textSize = max(context.dp(9f), ts * 0.3f)
-            text.color = 0xCC000000.toInt()
+            text.textSize = max(context.dp(9f), ts * 0.28f)
+            text.color = 0xAA000000.toInt()
             c.drawText(p.name, cx + 1, cy + ts * 0.62f + 1, text)
             text.color = if (selected) Palette.ACCENT else Color.WHITE
             c.drawText(p.name, cx, cy + ts * 0.62f, text)
         }
-        // Speech bubble
         if (p.speechUntil > w.tick && p.speech.isNotEmpty()) {
             text.textSize = max(context.dp(10f), ts * 0.32f)
             val tw = text.measureText(p.speech) + ts * 0.3f
@@ -378,7 +640,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
     private fun drawWeather(c: Canvas, w: World, now: Long) {
         when (w.weather) {
             Weather.RAIN, Weather.STORM -> {
-                paint.color = 0x66B8D0FF; paint.strokeWidth = context.dp(1.2f)
+                paint.color = 0x55B8D0FF; paint.strokeWidth = context.dp(1.2f)
                 val n = if (w.weather == Weather.STORM) 140 else 80
                 for (k in 0 until n) {
                     val h = hash(k * 7919)
@@ -387,7 +649,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                     c.drawLine(x, y, x - context.dp(3f), y + context.dp(12f), paint)
                 }
                 if (w.weather == Weather.STORM && (now / 97) % 61 == 0L) {
-                    paint.color = 0x66FFFFFF; c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+                    paint.color = 0x55FFFFFF; c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
                 }
             }
             Weather.SNOW -> {

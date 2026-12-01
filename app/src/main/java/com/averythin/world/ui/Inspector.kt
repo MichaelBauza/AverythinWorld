@@ -14,6 +14,8 @@ import com.averythin.world.sim.Person
 import com.averythin.world.sim.Procedure
 import com.averythin.world.sim.Skill
 import com.averythin.world.sim.World
+import com.averythin.world.sim.bedOf
+import com.averythin.world.sim.roomAt
 import com.averythin.world.sim.describeTrait
 import com.averythin.world.sim.signed
 import kotlin.math.abs
@@ -66,6 +68,13 @@ class Inspector(private val ctx: Context, private val onPlan: (Person, Procedure
         val doing = p.action?.type?.label ?: if (p.asleep) "Sleeping" else "Thinking"
         val carry = if (p.carryAmount > 0) " · carrying ${p.carryAmount} ${p.carry.label}" else ""
         line(into, "$doing$carry", Palette.TEXT_DIM, 12f)
+        val bed = world.bedOf(p)
+        val room = if (bed >= 0) world.roomAt(bed) else null
+        line(into, when {
+            room != null -> "Sleeps in: ${room.role.lowercase()} (${room.quality.lowercase()})"
+            bed >= 0 -> "Sleeps in: a bed under the open sky"
+            else -> "Sleeps in: no bed yet"
+        }, Palette.TEXT_DIM, 12f, 1f)
         barRow(into, "Mood", p.mood / 100f, Palette.mood(p.mood), signed(p.mood), centered = true)
         header(into, "NEEDS")
         for (n in Need.values()) barRow(into, n.label, p.need(n), Palette.level(p.need(n)), "${(p.need(n) * 100).toInt()}%")

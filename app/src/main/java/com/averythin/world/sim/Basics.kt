@@ -26,7 +26,29 @@ enum class Feature(val label: String, val blocks: Boolean) {
 }
 
 enum class Designation(val label: String) {
-    NONE(""), CHOP("Chop"), HARVEST("Harvest"), MINE("Mine")
+    NONE(""), CHOP("Chop"), HARVEST("Harvest"), MINE("Mine"), DECONSTRUCT("Remove")
+}
+
+/** Things people can build. Floors sit under other things; everything else occupies the tile. */
+enum class Structure(
+    val label: String,
+    val wood: Int,
+    val stone: Int,
+    val work: Int,
+    val blocks: Boolean,
+    val beauty: Float,
+    val isFloor: Boolean,
+    val desc: String
+) {
+    WALL_WOOD("Wood wall", 3, 0, 100, true, 0f, false, "Walls and doors enclose rooms. Rooms keep out rain and hold heat."),
+    WALL_STONE("Stone wall", 0, 4, 150, true, 0.6f, false, "Sturdier and nicer than wood."),
+    DOOR("Door", 3, 0, 90, false, 0f, false, "Lets people through a wall."),
+    FLOOR("Wood floor", 1, 0, 35, false, 0.6f, true, "Makes rooms nicer and walking faster."),
+    BED("Bed", 6, 0, 130, false, 1f, false, "A real bed. Each person claims one. Private bedrooms are best."),
+    TABLE("Table", 5, 0, 110, true, 1f, false, "People enjoy eating at a table."),
+    STOOL("Stool", 2, 0, 50, false, 0.4f, false, "A place to sit. Adds a little comfort to a room."),
+    STOVE("Stove", 2, 6, 150, true, 0f, false, "Cooks berries into meals. Needs a cook."),
+    HEARTH("Hearth", 0, 8, 150, true, 1.5f, false, "Warms the room it is in.")
 }
 
 class Tile(var terrain: Terrain) : Serializable {
@@ -35,9 +57,49 @@ class Tile(var terrain: Terrain) : Serializable {
     var regrow: Int = 0
     var designation: Designation = Designation.NONE
     var reservedBy: Int = -1
-    val passable: Boolean get() = terrain.passable && !feature.blocks
 
-    companion object { private const val serialVersionUID = 1L }
+    var structure: Structure? = null
+    var floored: Boolean = false
+    var blueprint: Structure? = null
+    var buildProgress: Float = 0f
+    var matWood: Int = 0
+    var matStone: Int = 0
+    var owner: Int = -1             // bed owner
+
+    var item: CarryKind = CarryKind.NONE
+    var itemCount: Int = 0
+    var itemQuality: Float = 0.5f   // for meals
+    var stockpile: Boolean = false
+    var room: Int = -1              // room id, -1 = outdoors
+
+    val passable: Boolean get() = terrain.passable && !feature.blocks && structure?.blocks != true
+    val isWallLike: Boolean get() = structure == Structure.WALL_WOOD || structure == Structure.WALL_STONE || structure == Structure.DOOR
+
+    companion object { private const val serialVersionUID = 2L }
+}
+
+/** An enclosed area bounded by walls and doors. Recomputed when building changes. */
+class Room(val id: Int) : Serializable {
+    val tiles = ArrayList<Int>()
+    var beds = 0
+    var tables = 0
+    var stoves = 0
+    var hearths = 0
+    var stools = 0
+    var floorShare = 0f
+    var stoneShare = 0f
+    var score = 0f
+    var role = "Room"
+
+    val quality: String get() = when {
+        score < 10 -> "Awful"
+        score < 25 -> "Dull"
+        score < 45 -> "Decent"
+        score < 65 -> "Nice"
+        else -> "Impressive"
+    }
+
+    companion object { private const val serialVersionUID = 2L }
 }
 
 enum class Season(val label: String, val baseTemp: Float) {
@@ -61,7 +123,8 @@ enum class Emotion(val label: String) {
 }
 
 enum class Skill(val label: String) {
-    FORAGING("Foraging"), WOODCUTTING("Woodcutting"), MINING("Mining"), SOCIAL("Social"), ATHLETICS("Athletics"), MEDICINE("Medicine")
+    FORAGING("Foraging"), WOODCUTTING("Woodcutting"), MINING("Mining"), CONSTRUCTION("Building"),
+    COOKING("Cooking"), SOCIAL("Social"), ATHLETICS("Athletics"), MEDICINE("Medicine")
 }
 
 /** Medical procedures. minSkill = Medicine level needed; auto = healers do it without being asked. */
@@ -82,7 +145,9 @@ enum class Passion(val label: String, val learn: Float) {
     NONE("", 0.6f), INTERESTED("Interested", 1.0f), PASSIONATE("Passionate", 1.5f)
 }
 
-enum class CarryKind(val label: String) { NONE(""), FOOD("berries"), WOOD("wood"), STONE("stone") }
+enum class CarryKind(val label: String, val stackMax: Int) {
+    NONE("", 0), FOOD("berries", 40), WOOD("wood", 50), STONE("stone", 50), MEAL("meals", 30)
+}
 
 class LogEntry(val tick: Long, val text: String) : Serializable {
     companion object { private const val serialVersionUID = 1L }

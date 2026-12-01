@@ -57,7 +57,19 @@ enum class MemoryKind(
     val opinion: Float = 0f,
     val social: Boolean = false
 ) {
-    ATE_MEAL("Ate from the camp store", "That meal hit the spot.", 4f, Emotion.JOY, 6f, 1),
+    ATE_MEAL("Ate stored berries", "Berries again. They fill you up.", 2f, Emotion.JOY, 6f, 1),
+    ATE_COOKED("Ate a cooked meal", "That stew hit the spot.", 5f, Emotion.JOY, 8f, 1),
+    ATE_FINE("Ate a fine meal", "That was a really fine meal.", 9f, Emotion.JOY, 10f, 1),
+    ATE_AT_TABLE("Ate at a table", "It's nice to sit at a table to eat.", 3f, Emotion.JOY, 8f, 1),
+    SLEPT_IN_BED("Slept in a bed", "A real bed makes all the difference.", 3f, Emotion.JOY, 14f, 1),
+    SLEPT_OWN_ROOM("Slept in my own bedroom", "I love having a room of my own.", 6f, Emotion.JOY, 16f, 1),
+    SLEPT_SHARED("Slept in a shared room", "Hard to sleep with everyone snoring.", -2f, Emotion.STRESS, 14f, 1),
+    SLEPT_FLOOR("Slept on a hard floor", "That floor was hard as rock.", -3f, Emotion.SADNESS, 14f, 1),
+    NICE_ROOM("Spent time in a {what} room", "This room is {what}. I like it here.", 3f, Emotion.JOY, 6f, 1),
+    AWFUL_ROOM("Spent time in an awful room", "This room is depressing.", -3f, Emotion.SADNESS, 6f, 1),
+    CRAMPED("Felt cramped indoors", "This room is so cramped.", -3f, Emotion.STRESS, 6f, 1),
+    BUILT_SOMETHING("Built a {what}", "I built that {what} with my own hands.", 3f, Emotion.JOY, 12f, 2),
+    SHELTERED("Stayed dry indoors", "Listen to that rain. Glad I'm inside.", 2f, Emotion.JOY, 4f, 1),
     ATE_RAW("Ate berries off the bush", "Berries again. Better than nothing.", 1f, Emotion.JOY, 4f, 1),
     SLEPT_GROUND("Slept on the bare ground", "My back aches from sleeping on the ground.", -6f, Emotion.SADNESS, 14f, 1),
     SLEPT_BY_FIRE("Slept by the warm fire", "I slept well by the fire.", 3f, Emotion.JOY, 12f, 1),
@@ -97,6 +109,7 @@ enum class MemoryKind(
     HEARD_BAD("Heard bad things about {who}", "I've heard things about {who}.", 0f, Emotion.ANGER, 24f, 3, -6f, true),
     NEW_FRIEND("Became friends with {who}", "I'm glad {who} and I are friends.", 6f, Emotion.JOY, 48f, 2, 0f, true),
     NEW_RIVAL("Fell out with {who}", "I can't stand {who}.", -5f, Emotion.ANGER, 48f, 2, 0f, true),
+    SLEPT_BESIDE("Slept beside {who}", "I love waking up next to {who}.", 4f, Emotion.JOY, 16f, 1, 2f, true),
 
     HURT("Got hurt: {what}", "It hurts. I {what}.", -8f, Emotion.FEAR, 24f, 3),
     LOST_LIMB("Lost {what}", "I'll never get {what} back.", -25f, Emotion.SADNESS, 240f, 3),
@@ -174,7 +187,8 @@ enum class AmbitionKind(val label: String) {
     FIND_LOVE("Find love"),
     BE_LIKED("Be well liked"),
     EXPLORE("Explore the land"),
-    PROVIDE("Provide for the camp")
+    PROVIDE("Provide for the camp"),
+    OWN_ROOM("A room of one's own")
 }
 
 class Ambition(val kind: AmbitionKind, val skill: Skill?, val target: Int) : Serializable {
@@ -188,6 +202,7 @@ class Ambition(val kind: AmbitionKind, val skill: Skill?, val target: Int) : Ser
         AmbitionKind.BE_LIKED -> "Be liked by everyone (average opinion $target+)"
         AmbitionKind.EXPLORE -> "See $target% of the land"
         AmbitionKind.PROVIDE -> "Bring $target berries to camp"
+        AmbitionKind.OWN_ROOM -> "Have a bedroom of my own"
     }
 
     companion object { private const val serialVersionUID = 1L }

@@ -72,10 +72,10 @@ object Medicine {
             }
         } else {
             val target = part ?: patient.body.injuries.maxByOrNull { it.severity }?.part ?: BodyPart.TORSO
-            val mild = proc == Procedure.TEND || rng.nextFloat() < 0.5f
+            val mild = proc == Procedure.TEND || proc == Procedure.STITCH || rng.nextFloat() < 0.5f
             if (mild) {
                 // Didn't help much.
-                if (proc == Procedure.TEND) patient.body.tend(q * 0.4f)
+                if (proc == Procedure.TEND || proc == Procedure.STITCH) patient.body.tend(q * 0.4f)
                 world.log("${doc.name} fumbled: $what on ${patient.name}.")
             } else {
                 val res = patient.body.botch(rng, target, "a botched ${proc.label.lowercase()}")

@@ -25,7 +25,11 @@ enum class ActionType(val label: String, val skill: Skill?) {
     FIGHT("Fighting", Skill.ATHLETICS),
     TREAT("Treating a patient", Skill.MEDICINE),
     BEING_TREATED("Being treated", null),
-    DOWNED("Collapsed", null)
+    DOWNED("Collapsed", null),
+    BUILD("Building", Skill.CONSTRUCTION),
+    DECONSTRUCT("Taking apart", Skill.CONSTRUCTION),
+    HAUL("Hauling", null),
+    COOK("Cooking", Skill.COOKING)
 }
 
 class Action(
@@ -39,14 +43,16 @@ class Action(
     var timer = 0
     var duration = 0
     var dest = -1          // tile we are walking to
+    var aux = -1           // secondary tile (a stack to fetch from, a table seat, a storage spot)
+    var auxF = 0f
 
-    companion object { private const val serialVersionUID = 1L }
+    companion object { private const val serialVersionUID = 2L }
 }
 
 enum class OrderType { MOVE, WORK }
 
 class Order(val type: OrderType, val tile: Int) : Serializable {
-    companion object { private const val serialVersionUID = 1L }
+    companion object { private const val serialVersionUID = 2L }
 }
 
 class Person(
@@ -82,6 +88,7 @@ class Person(
     var pathPos = 0
     var carry = CarryKind.NONE
     var carryAmount = 0
+    var carryQuality = 0.5f
     var asleep = false
     var sleptByFire = false
     var sulking = false
@@ -279,6 +286,11 @@ class Person(
                 }
                 AmbitionKind.EXPLORE -> exploredCount * 100f / world.passableCount / a.target
                 AmbitionKind.PROVIDE -> foodDelivered.toFloat() / a.target
+                AmbitionKind.OWN_ROOM -> {
+                    val bed = world.bedOf(this)
+                    val room = if (bed >= 0) world.roomAt(bed) else null
+                    when { room != null && room.beds == 1 -> 1f; room != null -> 0.6f; bed >= 0 -> 0.3f; else -> 0f }
+                }
             }.coerceIn(0f, 1f)
             if (a.progress >= 1f) {
                 a.done = true
@@ -312,6 +324,8 @@ class Person(
         if (need(Need.FUN) < 0.45f) out.add((1 - need(Need.FUN)) to
             if (personality.openness > 0.2f) "Wants to see somewhere new" else "Wants to relax")
         if (need(Need.HYGIENE) < 0.35f) out.add((1 - need(Need.HYGIENE)) to "Wants to wash")
+        if (world.bedOf(this) < 0) out.add(0.3f to "Wants a bed of their own")
+        if (world.meals == 0 && world.tiles.any { it.structure == Structure.STOVE }) out.add(0.25f to "Wants a cooked meal")
         val crush = relations.values.filter { !it.partner && it.label() == "Crush" }.maxByOrNull { it.opinion }
         if (crush != null && partnerId() < 0) out.add(0.4f to "Wants to be closer to ${world.nameOf(crush.other)}")
         for (s in Skill.values()) if (skill(s).passion == Passion.PASSIONATE && s != Skill.ATHLETICS && s != Skill.SOCIAL)
@@ -362,7 +376,7 @@ class Person(
     }
 
     companion object {
-        private const val serialVersionUID = 1L
+        private const val serialVersionUID = 2L
         fun verbFor(s: Skill): String = when (s) {
             Skill.FORAGING -> "foraging"
             Skill.WOODCUTTING -> "cutting wood"
@@ -370,6 +384,8 @@ class Person(
             Skill.SOCIAL -> "talking with people"
             Skill.ATHLETICS -> "moving around"
             Skill.MEDICINE -> "healing people"
+            Skill.CONSTRUCTION -> "building things"
+            Skill.COOKING -> "cooking"
         }
     }
 }

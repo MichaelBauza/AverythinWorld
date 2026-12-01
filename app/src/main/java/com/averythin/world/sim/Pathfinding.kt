@@ -75,8 +75,12 @@ object Pathfinder {
     }
 }
 
-fun Tile.terrainCost(): Float = when (terrain) {
-    Terrain.SAND -> 1.3f
-    Terrain.ROCKY -> 1.2f
-    else -> if (feature == Feature.BUSH) 1.5f else 1f
+fun Tile.terrainCost(): Float = when {
+    structure == Structure.DOOR -> 1.4f
+    floored -> 0.8f
+    terrain == Terrain.SAND -> 1.3f
+    terrain == Terrain.ROCKY -> 1.2f
+    feature == Feature.BUSH -> 1.5f
+    structure == Structure.BED || structure == Structure.STOOL -> 1.3f
+    else -> 1f
 }

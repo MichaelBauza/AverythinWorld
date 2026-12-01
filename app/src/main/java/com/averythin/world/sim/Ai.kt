@@ -52,7 +52,7 @@ object Ai {
     private fun needsTick(world: World, p: Person) {
         val per = p.personality
         val resting = p.asleep || p.body.downed
-        val working = p.action?.type?.let { it == ActionType.HARVEST || it == ActionType.CHOP || it == ActionType.MINE } == true
+        val working = p.action?.type?.let { it.skill != null && it != ActionType.SOCIALIZE && it != ActionType.FIGHT } == true
 
         var hunger = if (p.has(Quirk.GLUTTON)) 1f / 1300f else 1f / 1700f
         if (resting) hunger *= 0.6f
@@ -68,14 +68,15 @@ object Ai {
         if (resting) social *= 0.3f
         p.addNeed(Need.SOCIAL, -social)
 
-        var boredom = 1f / 800f
+        var boredom = 1f / 1300f
         if (p.has(Quirk.IDLER)) boredom *= 1.3f
         if (resting) boredom *= 0.3f
         p.addNeed(Need.FUN, -boredom)
 
-        var felt = world.temperature
+        val indoors = world.tiles[p.tile].room >= 0
+        var felt = world.tempAt(p.tile)
         if (world.fireLit) felt += 24f * clamp(1f - (world.distToFire(p.x, p.y) - 1f) / (FIRE_RADIUS + 1f), 0f, 1f)
-        if (world.weather.wet && !world.nearFire(p)) felt -= 2f
+        if (world.weather.wet && !world.nearFire(p) && !indoors) felt -= 2f
         val target = clamp((felt + 2f) / 18f, 0f, 1f)
         p.setNeed(Need.WARMTH, p.need(Need.WARMTH) + (target - p.need(Need.WARMTH)) / 150f)
 
@@ -94,9 +95,23 @@ object Ai {
             p.need(Need.WARMTH) < 0.1f || p.body.pain > 0.5f
         if (wake) {
             p.asleep = false
-            p.remember(world, if (p.sleptByFire) MemoryKind.SLEPT_BY_FIRE else MemoryKind.SLEPT_GROUND)
+            sleepMemories(world, p)
             p.action = null
         }
+    }
+
+    private fun sleepMemories(world: World, p: Person) {
+        val t = world.tiles[p.tile]
+        val room = world.roomAt(p.tile)
+        if (t.structure == Structure.BED) {
+            p.remember(world, MemoryKind.SLEPT_IN_BED)
+            if (room != null && room.role == "Bedroom") p.remember(world, MemoryKind.SLEPT_OWN_ROOM, scale = 0.7f + room.score / 60f)
+            else if (room != null && room.beds >= 2 && p.personality.extraversion < 0.4f && !p.has(Quirk.CHATTERBOX))
+                p.remember(world, MemoryKind.SLEPT_SHARED, scale = if (p.has(Quirk.LONER)) 2f else 1f)
+            val partner = world.person(p.partnerId())
+            if (partner != null && Social.dist(p, partner) < 4f) p.remember(world, MemoryKind.SLEPT_BESIDE, partner.id)
+        } else if (room != null) p.remember(world, MemoryKind.SLEPT_FLOOR)
+        else p.remember(world, if (p.sleptByFire) MemoryKind.SLEPT_BY_FIRE else MemoryKind.SLEPT_GROUND)
     }
 
     private fun shouldReconsider(world: World, p: Person, a: Action): Boolean {
@@ -107,7 +122,8 @@ object Ai {
         if (urgent && phase && a.type !in setOf(ActionType.EAT_BUSH, ActionType.EAT_STORE, ActionType.SLEEP, ActionType.TREAT)) return true
         if ((world.tick + p.id) % 30 == 0L && a.type != ActionType.TREAT && a.type != ActionType.EAT_STORE &&
             a.type != ActionType.EAT_BUSH && Medicine.canDo(p, Procedure.TEND) && emergency(world, p) != null) return true
-        if (p.sulking && a.type in setOf(ActionType.HARVEST, ActionType.CHOP, ActionType.MINE)) return true
+        if (p.sulking && a.type in setOf(ActionType.HARVEST, ActionType.CHOP, ActionType.MINE, ActionType.BUILD,
+                ActionType.DECONSTRUCT, ActionType.HAUL, ActionType.COOK)) return true
         return false
     }
 
@@ -145,7 +161,7 @@ object Ai {
         val f = p.need(Need.FUN); val w = p.need(Need.WARMTH); val hy = p.need(Need.HYGIENE)
         fun sq(v: Float) = v * v
 
-        if (p.carry != CarryKind.NONE) opts.add(Option(95f, "deliver") { Action(ActionType.DELIVER, world.campTile()) })
+        if (p.carry != CarryKind.NONE) opts.add(Option(95f, "deliver") { Action(ActionType.DELIVER) })
 
         if (h < 0.6f) {
             val sc = sq(1 - h) * 110f * (if (p.has(Quirk.GLUTTON)) 1.15f else 1f) + (if (h < 0.15f) 60f else 0f)
@@ -173,6 +189,9 @@ object Ai {
         if (world.fireLit) {
             val sc = sq(1 - f) * 55f + sq(1 - w) * 100f + (if (world.hour in 18..21) 12f else 0f)
             opts.add(Option(sc, "fire") { Action(ActionType.RELAX_FIRE, fireSpot(world, p)) })
+        } else {
+            val sc = sq(1 - f) * 50f + (if (world.hour in 18..21) 10f else 0f)
+            opts.add(Option(sc, "relax") { Action(ActionType.RELAX_FIRE, relaxSpot(world, p)) })
         }
 
         run {
@@ -213,12 +232,21 @@ object Ai {
         return when (o.type) {
             OrderType.MOVE -> Action(ActionType.GO_TO, o.tile, ordered = true)
             OrderType.WORK -> {
-                val type = when (t.feature) {
-                    Feature.TREE -> ActionType.CHOP
-                    Feature.BUSH -> ActionType.HARVEST
-                    Feature.BOULDER -> ActionType.MINE
+                val type = when {
+                    t.blueprint != null -> ActionType.BUILD
+                    t.designation == Designation.DECONSTRUCT -> ActionType.DECONSTRUCT
+                    t.feature == Feature.TREE -> ActionType.CHOP
+                    t.feature == Feature.BUSH -> ActionType.HARVEST
+                    t.feature == Feature.BOULDER -> ActionType.MINE
+                    t.structure == Structure.STOVE -> ActionType.COOK
+                    t.itemCount > 0 && !t.stockpile -> ActionType.HAUL
                     else -> return null
                 }
+                if (type == ActionType.BUILD) {
+                    val (mw, ms) = world.materialsMissing(o.tile)
+                    if (mw > world.wood || ms > world.stone) { p.say(world, "No materials"); world.log("Not enough materials to build that."); return null }
+                }
+                if (type == ActionType.COOK && world.berries < 1) { p.say(world, "No berries"); return null }
                 if (t.reservedBy >= 0 && t.reservedBy != p.id) world.person(t.reservedBy)?.let { world.cancelAction(it) }
                 t.reservedBy = p.id
                 Action(type, o.tile, ordered = true)
@@ -234,7 +262,10 @@ object Ai {
     }
 
     private fun eatAction(world: World, p: Person): Action? {
-        if (world.food > 0) return Action(ActionType.EAT_STORE, world.campTile())
+        val meal = world.nearestStack(p.tile, CarryKind.MEAL)
+        if (meal >= 0 && !p.failedTargets.containsKey(meal)) return Action(ActionType.EAT_STORE, meal)
+        val ber = world.nearestStack(p.tile, CarryKind.FOOD)
+        if (ber >= 0 && !p.failedTargets.containsKey(ber)) return Action(ActionType.EAT_STORE, ber)
         var best = -1; var bestD = Float.MAX_VALUE
         for (i in world.tiles.indices) {
             val t = world.tiles[i]
@@ -278,10 +309,28 @@ object Ai {
         return p.tile
     }
 
-    private fun sleepSpot(world: World, p: Person): Int =
-        if (world.fireLit && world.distToFire(p.x, p.y) < 30f) freeSpotAround(world, world.campX, world.campY, 1.4f, 3.6f, p) else p.tile
+    private fun sleepSpot(world: World, p: Person): Int {
+        val bed = world.claimBed(p)
+        if (bed >= 0 && world.dist(bed, p.tile) < 45f && !p.failedTargets.containsKey(bed)) return bed
+        return if (world.fireLit && world.distToFire(p.x, p.y) < 30f) freeSpotAround(world, world.campX, world.campY, 1.4f, 3.6f, p) else p.tile
+    }
 
     private fun fireSpot(world: World, p: Person): Int = freeSpotAround(world, world.campX, world.campY, 1.4f, 3.2f, p)
+
+    /** Somewhere pleasant to unwind when there's no fire: a stool, a nice room, or near camp. */
+    private fun relaxSpot(world: World, p: Person): Int {
+        var best = -1; var bestS = -Float.MAX_VALUE
+        for (i in world.tiles.indices) {
+            val t = world.tiles[i]
+            if (!t.passable || world.people.any { it !== p && it.action?.target == i }) continue
+            val room = world.roomAt(i)
+            var s = (if (t.structure == Structure.STOOL) 15f else 0f) + (room?.score ?: -100f)
+            if (s < -50f) continue
+            s -= world.dist(i, p.tile) * 0.3f
+            if (s > bestS) { bestS = s; best = i }
+        }
+        return if (best >= 0) best else freeSpotAround(world, world.campX, world.campY, 1.4f, 4f, p)
+    }
 
     private fun randomNear(world: World, cx: Int, cy: Int, rMin: Int, rMax: Int): Int {
         repeat(40) {
@@ -322,36 +371,65 @@ object Ai {
         val per = p.personality
         val ppl = world.people.size
         val autoFood = world.food < ppl * 3
-        val autoWood = world.wood < (if (world.season == Season.AUTUMN || world.season == Season.WINTER) 16 else 8)
+        val woodWanted = world.tiles.sumOf { t -> t.blueprint?.let { maxOf(0, it.wood - t.matWood) } ?: 0 }
+        val autoWood = world.wood < (if (world.season == Season.AUTUMN || world.season == Season.WINTER) 16 else 8) + minOf(woodWanted, 30)
+        val needMeals = world.meals < ppl * 2 && world.berries >= 3
+        val woodAvail = world.wood - (if (world.season == Season.WINTER || world.season == Season.AUTUMN) 8 else 5)
+        val stoneAvail = world.stone
+        fun sq(v: Float) = v * v
+        val storable = BooleanArray(CarryKind.values().size)
+        for (k in CarryKind.values()) storable[k.ordinal] = k != CarryKind.NONE &&
+            world.tiles.indices.any { world.tiles[it].stockpile && world.canHold(it, k) }
         var bestScore = -Float.MAX_VALUE; var best: Action? = null
         for (i in world.tiles.indices) {
             val t = world.tiles[i]
-            if (t.feature == Feature.NONE || t.feature == Feature.CAMPFIRE) continue
             if (t.reservedBy >= 0 && t.reservedBy != p.id) continue
             if (p.failedTargets.containsKey(i)) continue
             val dCamp = hypot((ix(i) - world.campX).toFloat(), (iy(i) - world.campY).toFloat())
             val type: ActionType = when {
+                t.blueprint != null -> {
+                    val (mw, ms) = world.materialsMissing(i)
+                    if (mw <= woodAvail && ms <= stoneAvail) ActionType.BUILD else continue
+                }
+                t.designation == Designation.DECONSTRUCT && (t.structure != null || t.floored) -> ActionType.DECONSTRUCT
+                t.structure == Structure.STOVE && needMeals -> ActionType.COOK
                 t.feature == Feature.TREE && (t.designation == Designation.CHOP || (autoWood && dCamp < (if (world.fireLit) 20f else 32f))) -> ActionType.CHOP
                 t.feature == Feature.BUSH && t.berries > 0 && (t.designation == Designation.HARVEST || (autoFood && dCamp < 22f)) -> ActionType.HARVEST
                 t.feature == Feature.BOULDER && t.designation == Designation.MINE -> ActionType.MINE
+                t.itemCount > 0 && !t.stockpile && t.blueprint == null && storable[t.item.ordinal] -> ActionType.HAUL
                 else -> continue
             }
-            val skill = type.skill!!
-            val st = p.skill(skill)
-            var sc = 32f + 22f * per.conscientiousness + p.mood / 10f
+            var sc = 32f + 22f * per.conscientiousness + p.mood / 10f - sq(1 - p.need(Need.FUN)) * 25f - sq(1 - p.need(Need.SOCIAL)) * 15f
             if (p.has(Quirk.WORKHORSE)) sc += 15f
             if (p.has(Quirk.IDLER)) sc -= 15f
             if (world.isNight && !p.has(Quirk.NIGHT_OWL)) sc -= 25f
             if (t.designation != Designation.NONE) sc += 10f
-            if (type == ActionType.HARVEST && world.food < ppl) sc += 20f
-            if (type == ActionType.CHOP && !world.fireLit) sc += 30f + 40f * (1f - p.need(Need.WARMTH))
-            if (type == ActionType.CHOP && world.wood < 4) sc += 15f
-            sc += when (st.passion) { Passion.PASSIONATE -> 8f; Passion.INTERESTED -> 4f; Passion.NONE -> 0f }
-            sc += st.level * 0.6f
-            val amb = p.activeAmbition(AmbitionKind.MASTER_SKILL)
-            if (amb != null && amb.skill == skill) sc += 15f
-            if (type == ActionType.HARVEST && p.activeAmbition(AmbitionKind.PROVIDE) != null) sc += 15f
-            if (p.need(Need.FUN) < 0.3f && st.passion == Passion.NONE) sc -= 10f
+            val skill = type.skill
+            if (skill != null) {
+                val st = p.skill(skill)
+                sc += when (st.passion) { Passion.PASSIONATE -> 8f; Passion.INTERESTED -> 4f; Passion.NONE -> 0f }
+                sc += st.level * 0.6f
+                val amb = p.activeAmbition(AmbitionKind.MASTER_SKILL)
+                if (amb != null && amb.skill == skill) sc += 15f
+                if (p.need(Need.FUN) < 0.3f && st.passion == Passion.NONE) sc -= 10f
+            }
+            when (type) {
+                ActionType.HARVEST -> {
+                    if (world.food < ppl) sc += 20f
+                    if (p.activeAmbition(AmbitionKind.PROVIDE) != null) sc += 15f
+                }
+                ActionType.CHOP -> {
+                    if (!world.fireLit) sc += 30f + 40f * (1f - p.need(Need.WARMTH))
+                    if (world.wood < 4) sc += 15f
+                }
+                ActionType.BUILD -> {
+                    sc += 6f
+                    if (p.activeAmbition(AmbitionKind.OWN_ROOM) != null && t.blueprint == Structure.BED) sc += 10f
+                }
+                ActionType.COOK -> sc += if (world.meals == 0) 15f else 5f
+                ActionType.HAUL -> sc -= 12f
+                else -> {}
+            }
             val d = hypot(ix(i) + 0.5f - p.x, iy(i) + 0.5f - p.y)
             sc -= d * 0.35f
             if (sc > bestScore) { bestScore = sc; best = Action(type, i) }
@@ -423,18 +501,7 @@ object Ai {
                     p.action = null
                 }
             }
-            ActionType.EAT_STORE -> {
-                if (a.stage == 0) { if (walkTo(world, p, a, a.target, true)) { a.stage = 1; a.duration = 25 } }
-                else if (++a.timer >= a.duration) {
-                    if (world.food > 0) {
-                        world.food--
-                        p.addNeed(Need.HUNGER, 0.55f)
-                        p.remember(world, MemoryKind.ATE_MEAL)
-                        if (p.has(Quirk.GLUTTON) && world.food > 0 && p.need(Need.HUNGER) < 0.7f) { world.food--; p.addNeed(Need.HUNGER, 0.4f) }
-                    }
-                    p.action = null
-                }
-            }
+            ActionType.EAT_STORE -> eat(world, p, a)
             ActionType.EAT_BUSH -> {
                 val t = world.tiles[a.target]
                 if (t.feature != Feature.BUSH || t.berries <= 0) { world.cancelAction(p); return }
@@ -449,10 +516,12 @@ object Ai {
                 }
             }
             ActionType.RELAX_FIRE -> {
-                if (!world.fireLit) { p.action = null; return }
                 if (a.stage == 0) { if (walkTo(world, p, a, a.target, false)) { a.stage = 1; a.duration = 90 + world.rng.nextInt(60) } }
                 else {
-                    p.addNeed(Need.FUN, 1f / 280f)
+                    val t = world.tiles[p.tile]
+                    val bonus = (if (world.nearFire(p)) 1f else 0.6f) + (if (t.structure == Structure.STOOL) 0.25f else 0f) +
+                        ((world.roomAt(p.tile)?.score ?: 0f) / 200f)
+                    p.addNeed(Need.FUN, bonus / 280f)
                     if (++a.timer >= a.duration) p.action = null
                 }
             }
@@ -476,25 +545,25 @@ object Ai {
                 walkTo(world, p, a, t.tile, true)
             }
             ActionType.HARVEST, ActionType.CHOP, ActionType.MINE -> work(world, p, a)
-            ActionType.DELIVER -> {
-                if (walkTo(world, p, a, a.target, true)) {
-                    when (p.carry) {
-                        CarryKind.FOOD -> { world.food += p.carryAmount; p.foodDelivered += p.carryAmount }
-                        CarryKind.WOOD -> world.wood += p.carryAmount
-                        CarryKind.STONE -> world.stone += p.carryAmount
-                        CarryKind.NONE -> {}
-                    }
-                    p.carry = CarryKind.NONE; p.carryAmount = 0
-                    p.action = null
-                }
-            }
+            ActionType.DELIVER -> deliver(world, p, a)
+            ActionType.HAUL -> haul(world, p, a)
+            ActionType.BUILD -> build(world, p, a)
+            ActionType.DECONSTRUCT -> takeApart(world, p, a)
+            ActionType.COOK -> cook(world, p, a)
             ActionType.TREAT -> treat(world, p, a)
             ActionType.FIGHT, ActionType.BEING_TREATED, ActionType.DOWNED -> {}
         }
     }
 
-    private fun workDuration(p: Person, type: ActionType): Int {
-        val base = when (type) { ActionType.HARVEST -> 50f; ActionType.CHOP -> 140f; else -> 180f }
+    private fun workDuration(p: Person, type: ActionType, s: Structure? = null): Int {
+        val base = when (type) {
+            ActionType.HARVEST -> 50f
+            ActionType.CHOP -> 140f
+            ActionType.BUILD -> (s?.work ?: 100).toFloat()
+            ActionType.DECONSTRUCT -> 60f
+            ActionType.COOK -> 70f
+            else -> 180f
+        }
         val skill = type.skill!!
         var d = base / (1f + 0.08f * p.skill(skill).level)
         if (p.has(Quirk.WORKHORSE)) d *= 0.8f
@@ -532,7 +601,7 @@ object Ai {
                 t.berries = 0; t.regrow = 3 * TICKS_PER_DAY
             }
             ActionType.CHOP -> {
-                p.carry = CarryKind.WOOD; p.carryAmount = 5 + lvl / 4
+                p.carry = CarryKind.WOOD; p.carryAmount = 7 + lvl / 3
                 t.feature = Feature.NONE
                 accidentOnFinish(world, p, a.type)
             }
@@ -545,6 +614,169 @@ object Ai {
         t.designation = Designation.NONE
         if (st.passion == Passion.PASSIONATE || p.has(Quirk.WORKHORSE)) p.remember(world, MemoryKind.GOOD_WORK)
         world.cancelAction(p)
+    }
+
+    private fun dropCarry(world: World, p: Person) {
+        if (p.carry != CarryKind.NONE && p.carryAmount > 0) world.dropNear(p.tile, p.carry, p.carryAmount, p.carryQuality)
+        p.carry = CarryKind.NONE; p.carryAmount = 0
+    }
+
+    private fun eat(world: World, p: Person, a: Action) {
+        when (a.stage) {
+            0 -> {
+                val t = world.tiles[a.target]
+                if (t.itemCount <= 0 || (t.item != CarryKind.FOOD && t.item != CarryKind.MEAL)) { world.cancelAction(p); return }
+                if (!walkTo(world, p, a, a.target, false)) return
+                val kind = t.item
+                a.auxF = t.itemQuality
+                if (world.takeItemAt(a.target, kind, 1) == 0) { world.cancelAction(p); return }
+                a.timer = if (kind == CarryKind.MEAL) 1 else 0     // remembers what they're holding
+                a.aux = world.tableSeat(p.tile, 14f, p)
+                if (a.aux >= 0 && Pathfinder.find(world, p.tile, a.aux, false) == null) a.aux = -1
+                p.path = null
+                a.stage = 1
+            }
+            1 -> {
+                if (a.aux < 0 || walkTo(world, p, a, a.aux, false)) { a.stage = 2; a.duration = 25 + a.timer * 1000 }
+            }
+            else -> {
+                val meal = a.duration >= 1000
+                val left = (a.duration % 1000) - 1
+                a.duration = 1000 * (if (meal) 1 else 0) + left
+                if (left > 0) return
+                if (meal) {
+                    p.addNeed(Need.HUNGER, 0.8f)
+                    p.remember(world, if (a.auxF > 0.7f) MemoryKind.ATE_FINE else MemoryKind.ATE_COOKED)
+                } else {
+                    p.addNeed(Need.HUNGER, 0.5f)
+                    p.remember(world, MemoryKind.ATE_MEAL)
+                }
+                if (a.aux >= 0 && world.neighbours(p.tile).any { world.tiles[it].structure == Structure.TABLE }) p.remember(world, MemoryKind.ATE_AT_TABLE)
+                p.action = null
+            }
+        }
+    }
+
+    private fun deliver(world: World, p: Person, a: Action) {
+        if (p.carry == CarryKind.NONE || p.carryAmount <= 0) { p.carry = CarryKind.NONE; p.carryAmount = 0; p.action = null; return }
+        if (a.aux == -1) a.aux = world.storageSpot(p.tile, p.carry).let { if (it < 0) -2 else it }
+        val toCamp = a.aux < 0
+        val goal = if (toCamp) world.campTile() else a.aux
+        if (!walkTo(world, p, a, goal, toCamp)) return
+        val before = p.carryAmount
+        val left = if (toCamp) { world.dropNear(p.tile, p.carry, p.carryAmount, p.carryQuality); 0 }
+            else world.addItemAt(goal, p.carry, p.carryAmount, p.carryQuality)
+        if (p.carry == CarryKind.FOOD) p.foodDelivered += before - left
+        p.carryAmount = left
+        if (left <= 0) { p.carry = CarryKind.NONE; p.action = null } else { a.aux = -1; p.path = null }
+    }
+
+    private fun haul(world: World, p: Person, a: Action) {
+        val t = world.tiles[a.target]
+        if (t.itemCount <= 0 || t.stockpile) { world.cancelAction(p); return }
+        if (p.carry != CarryKind.NONE) { dropCarry(world, p); return }
+        if (!walkTo(world, p, a, a.target, false)) return
+        val k = t.item; val q = t.itemQuality
+        val got = world.takeItemAt(a.target, k, k.stackMax)
+        p.carry = k; p.carryAmount = got; p.carryQuality = q
+        world.cancelAction(p)
+    }
+
+    private fun build(world: World, p: Person, a: Action) {
+        val i = a.target
+        val t = world.tiles[i]
+        val s = t.blueprint
+        if (s == null) { world.cancelAction(p); return }
+        t.reservedBy = p.id
+        val (mw, ms) = world.materialsMissing(i)
+        val kind = if (mw > 0) CarryKind.WOOD else CarryKind.STONE
+        val need = if (mw > 0) mw else ms
+        when (a.stage) {
+            0 -> {
+                if (need <= 0) { a.stage = 3; return }
+                if (p.carry == kind && p.carryAmount > 0) { a.stage = 2; return }
+                if (p.carry != CarryKind.NONE) { dropCarry(world, p); return }
+                val src = world.nearestStack(p.tile, kind)
+                if (src < 0) {
+                    p.failedTargets[i] = world.tick + 2 * TICKS_PER_HOUR
+                    if (a.ordered) p.say(world, "No ${kind.label}")
+                    world.cancelAction(p); return
+                }
+                a.aux = src; a.stage = 1
+            }
+            1 -> {
+                if (!walkTo(world, p, a, a.aux, false)) return
+                val got = world.takeItemAt(a.aux, kind, min(need, 25))
+                if (got > 0) { p.carry = kind; p.carryAmount = got; a.stage = 2 } else a.stage = 0
+            }
+            2 -> {
+                if (!walkTo(world, p, a, i, true)) return
+                if (p.carry == CarryKind.WOOD) { val put = min(p.carryAmount, mw); t.matWood += put; p.carryAmount -= put }
+                else if (p.carry == CarryKind.STONE) { val put = min(p.carryAmount, ms); t.matStone += put; p.carryAmount -= put }
+                if (p.carryAmount <= 0) { p.carry = CarryKind.NONE; p.carryAmount = 0 } else dropCarry(world, p)
+                a.stage = 0
+            }
+            else -> {
+                if (need > 0) { a.stage = 0; return }
+                if (!walkTo(world, p, a, i, true)) return
+                if (a.duration == 0) a.duration = workDuration(p, ActionType.BUILD, s)
+                p.gainXp(world, Skill.CONSTRUCTION, 1f)
+                if (p.skill(Skill.CONSTRUCTION).passion == Passion.PASSIONATE) p.addNeed(Need.FUN, 1f / 600f)
+                accidentDuringWork(world, p, ActionType.BUILD)
+                if (p.body.dead || p.body.downed) return
+                t.buildProgress += 1f / a.duration
+                if (t.buildProgress >= 1f) {
+                    world.completeBlueprint(i)
+                    if (!s.isFloor && s != Structure.WALL_WOOD && s != Structure.WALL_STONE) p.remember(world, MemoryKind.BUILT_SOMETHING, what = s.label.lowercase())
+                    if (s == Structure.BED || s == Structure.STOVE || s == Structure.HEARTH || s == Structure.TABLE) world.log("${p.name} built a ${s.label.lowercase()}.")
+                    world.cancelAction(p)
+                }
+            }
+        }
+    }
+
+    private fun takeApart(world: World, p: Person, a: Action) {
+        val t = world.tiles[a.target]
+        if (t.designation != Designation.DECONSTRUCT || (t.structure == null && !t.floored)) { t.designation = Designation.NONE; world.cancelAction(p); return }
+        if (a.stage == 0) { if (walkTo(world, p, a, a.target, true)) { a.stage = 1; a.duration = workDuration(p, ActionType.DECONSTRUCT) }; return }
+        p.gainXp(world, Skill.CONSTRUCTION, 0.6f)
+        if (++a.timer < a.duration) return
+        world.deconstruct(a.target)
+        world.cancelAction(p)
+    }
+
+    private fun cook(world: World, p: Person, a: Action) {
+        val stove = world.tiles[a.target]
+        if (stove.structure != Structure.STOVE) { world.cancelAction(p); return }
+        stove.reservedBy = p.id
+        when (a.stage) {
+            0 -> {
+                if (p.carry == CarryKind.FOOD && p.carryAmount >= 1) { a.stage = 2; return }
+                if (p.carry != CarryKind.NONE) { dropCarry(world, p); return }
+                val src = world.nearestStack(p.tile, CarryKind.FOOD)
+                if (src < 0) { world.cancelAction(p); return }
+                a.aux = src; a.stage = 1
+            }
+            1 -> {
+                if (!walkTo(world, p, a, a.aux, false)) return
+                val got = world.takeItemAt(a.aux, CarryKind.FOOD, 3)
+                if (got > 0) { p.carry = CarryKind.FOOD; p.carryAmount = got; a.stage = 2 } else a.stage = 0
+            }
+            2 -> if (walkTo(world, p, a, a.target, true)) { a.stage = 3; a.duration = workDuration(p, ActionType.COOK) }
+            else -> {
+                p.gainXp(world, Skill.COOKING, 1f)
+                if (p.skill(Skill.COOKING).passion == Passion.PASSIONATE) p.addNeed(Need.FUN, 1f / 500f)
+                accidentDuringWork(world, p, ActionType.COOK)
+                if (p.body.dead || p.body.downed) return
+                if (++a.timer < a.duration) return
+                val lvl = p.skill(Skill.COOKING).level
+                val made = max(1, p.carryAmount * 2 / 3 + lvl / 6)
+                p.carryQuality = clamp(0.3f + 0.035f * lvl + world.rng.nextFloat() * 0.25f, 0.05f, 1f)
+                p.carry = CarryKind.MEAL; p.carryAmount = made
+                if (p.skill(Skill.COOKING).passion == Passion.PASSIONATE) p.remember(world, MemoryKind.GOOD_WORK)
+                world.cancelAction(p)
+            }
+        }
     }
 
     private fun treat(world: World, doc: Person, a: Action) {
@@ -700,6 +932,13 @@ object Ai {
                     if (eye) (if (rng.nextBoolean()) BodyPart.LEFT_EYE else BodyPart.RIGHT_EYE) else null,
                     if (eye) "got rock chips in the eye" else "was hit by flying rock chips")
             }
+            ActionType.BUILD -> {
+                if (rng.nextFloat() < 0.15f) hurt(world, p, InjuryType.BRUISE, 5f + rng.nextFloat() * 7f, "a fall while building", null, "fell while building")
+                else hurt(world, p, InjuryType.BRUISE, 2f + rng.nextFloat() * 4f, "a stray hammer blow",
+                    if (rng.nextBoolean()) BodyPart.LEFT_HAND else BodyPart.RIGHT_HAND, "hit their hand with a hammer")
+            }
+            ActionType.COOK -> hurt(world, p, InjuryType.BURN, 1.5f + rng.nextFloat() * 4f, "the stove",
+                if (rng.nextBoolean()) BodyPart.LEFT_HAND else BodyPart.RIGHT_HAND, "got burned at the stove")
             else -> hurt(world, p, InjuryType.CUT, 0.5f + rng.nextFloat() * 1.5f, "thorns", if (rng.nextBoolean()) BodyPart.LEFT_HAND else BodyPart.RIGHT_HAND, "was scratched by thorns")
         }
     }
