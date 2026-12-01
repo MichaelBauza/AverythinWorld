@@ -75,7 +75,7 @@ class Tile(var terrain: Terrain) : Serializable {
     val passable: Boolean get() = terrain.passable && !feature.blocks && structure?.blocks != true
     val isWallLike: Boolean get() = structure == Structure.WALL_WOOD || structure == Structure.WALL_STONE || structure == Structure.DOOR
 
-    companion object { private const val serialVersionUID = 2L }
+    companion object { private const val serialVersionUID = 3L }
 }
 
 /** An enclosed area bounded by walls and doors. Recomputed when building changes. */
@@ -149,9 +149,14 @@ enum class CarryKind(val label: String, val stackMax: Int) {
     NONE("", 0), FOOD("berries", 40), WOOD("wood", 50), STONE("stone", 50), MEAL("meals", 30)
 }
 
-class LogEntry(val tick: Long, val text: String) : Serializable {
-    companion object { private const val serialVersionUID = 1L }
+enum class LogKind { GENERAL, COMBAT, TALK, BODY, SOCIAL, WORK, WORLD }
+
+class LogEntry(val tick: Long, val text: String, val kind: LogKind = LogKind.GENERAL) : Serializable {
+    companion object { private const val serialVersionUID = 3L }
 }
+
+/** Short-lived text over the map (combat hits, misses, injuries). Not saved. */
+class Floater(val x: Float, val y: Float, val text: String, val color: Int, val until: Long)
 
 fun clamp(v: Float, lo: Float, hi: Float): Float = if (v < lo) lo else if (v > hi) hi else v
 fun idx(x: Int, y: Int): Int = y * MAP_W + x

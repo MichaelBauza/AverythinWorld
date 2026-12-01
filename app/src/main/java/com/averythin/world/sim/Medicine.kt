@@ -64,7 +64,8 @@ object Medicine {
                 if (proc == Procedure.SURGERY || (proc == Procedure.STITCH && patient.body.blood < 0.55f)) {
                     patient.remember(world, MemoryKind.SAVED_BY, doc.id)
                     doc.remember(world, MemoryKind.SAVED_LIFE, patient.id)
-                    world.log("${doc.name} saved ${patient.name}'s life ($what).")
+                    world.log("${doc.name} saved ${patient.name}'s life ($what).", LogKind.BODY)
+                    world.chronicle("${doc.name} saved ${patient.name}'s life with ${what.substringBefore(" (")}.", 2, listOf(doc, patient))
                 } else {
                     patient.remember(world, MemoryKind.TENDED_BY, doc.id)
                     if (!proc.auto) world.log("${doc.name} succeeded: $what on ${patient.name}.")
@@ -79,7 +80,10 @@ object Medicine {
                 world.log("${doc.name} fumbled: $what on ${patient.name}.")
             } else {
                 val res = patient.body.botch(rng, target, "a botched ${proc.label.lowercase()}")
-                world.log("${doc.name} botched $what on ${patient.name}: ${patient.name} ${res.text}.")
+                val pp = if (patient.female) "her" else "his"
+                world.log("${doc.name} botched $what on ${patient.name}: ${patient.name} ${res.text.replace("their", pp)}." +
+                    if (lvl < proc.minSkill + 2) " ${doc.name} was out of ${if (doc.female) "her" else "his"} depth (Medicine $lvl)." else "", LogKind.BODY)
+                world.chronicle("${doc.name} botched ${what.substringBefore(" (")} on ${patient.name}, who ${res.text.replace("their", pp)}.", 2, listOf(doc, patient))
                 if (!self) patient.remember(world, MemoryKind.BOTCHED_BY, doc.id)
                 if (patient.body.dead && !self) doc.remember(world, MemoryKind.LOST_PATIENT, patient.id)
             }

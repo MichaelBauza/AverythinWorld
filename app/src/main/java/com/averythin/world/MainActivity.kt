@@ -15,6 +15,7 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.averythin.world.sim.LogKind
 import com.averythin.world.sim.Need
 import com.averythin.world.sim.Person
 import com.averythin.world.sim.SaveGame
@@ -24,6 +25,7 @@ import com.averythin.world.sim.World
 import com.averythin.world.sim.timeString
 import com.averythin.world.ui.AvatarView
 import com.averythin.world.ui.BarView
+import com.averythin.world.ui.ChroniclePanel
 import com.averythin.world.ui.GameHost
 import com.averythin.world.ui.GameView
 import com.averythin.world.ui.HudView
@@ -49,6 +51,7 @@ import java.io.File
 class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
 
     override lateinit var world: World
+    override var ready = false
     override var selectedId = -1
     override var tool = Tool.SELECT
     override var buildKind = Structure.WALL_WOOD
@@ -82,8 +85,8 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     private lateinit var tabRow: LinearLayout
     private lateinit var content: TouchAwareLayout
     private lateinit var contentScroll: ScrollView
-    private lateinit var logBox: LinearLayout
-    private lateinit var logText: TextView
+    private lateinit var chronicle: ChroniclePanel
+    private lateinit var newWorldCard: LinearLayout
     private lateinit var dockButtons: Map<Tray, IconButton>
     private lateinit var dockSelect: IconButton
     private lateinit var guide: LinearLayout
@@ -100,10 +103,10 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     private var lastSave = 0L
     private var seenLog = 0L
     private var alertSig = ""
-    private var newWorldArmed = 0L
+    private var historyYears = 150
     private val handler = Handler(Looper.getMainLooper())
 
-    private val saveFile by lazy { File(filesDir, "world2.sav") }
+    private val saveFile by lazy { File(filesDir, "world3.sav") }
     private val prefs by lazy { getSharedPreferences("averythin", Context.MODE_PRIVATE) }
 
     companion object { const val TICKS_PER_SECOND = 10f }
@@ -112,12 +115,59 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         super.onCreate(savedInstanceState)
         window.statusBarColor = 0xFF14171B.toInt()
         window.navigationBarColor = 0xFF14171B.toInt()
-        world = SaveGame.load(saveFile) ?: World.create(System.currentTimeMillis())
-        seenLog = world.logCount
         inspector = Inspector(this) { p, proc, part -> world.planProcedure(p, proc, part); lastBuiltFor = "" }
         buildUi()
-        game.centerOn(world.campX + 0.5f, world.campY + 0.5f)
-        if (!prefs.getBoolean("guide_v2", false)) showGuide(0)
+        val saved = SaveGame.load(saveFile)
+        if (saved != null) installWorld(saved, false) else showNewWorld()
+    }
+
+    private fun installWorld(w: World, fresh: Boolean) {
+        world = w
+        ready = true
+        seenLog = w.logCount
+        selectedId = -1; followId = -1
+        hud.bind(w); portraits.bind(w); portraits.selectedId = -1
+        sheet.visibility = View.GONE
+        game.centerOn(w.campX + 0.5f, w.campY + 0.5f)
+        newWorldCard.visibility = View.GONE
+        if (fresh) {
+            val col = w.realm.colony(w.realm.playerColony)
+            val origin = w.realm.colony(col?.parent ?: -1)
+            toast("Year ${w.year}: ${w.people.size} settlers${origin?.let { " from ${it.name}" } ?: ""} found ${col?.name} in ${w.home.name}.", Palette.ACCENT)
+            save()
+        }
+        if (!prefs.getBoolean("guide_v3", false)) showGuide(0)
+    }
+
+    private fun showNewWorld() {
+        chronicle.root.visibility = View.GONE
+        newWorldCard.removeAllViews()
+        newWorldCard.visibility = View.VISIBLE
+        newWorldCard.addView(label("A new world", 20f, Palette.TEXT, true))
+        newWorldCard.addView(label("Before your settlers arrive, the world lives through its own history: colonies rise and fall, families grow, wars are fought. Your people will come from it, with real pasts.", 13.5f, Palette.TEXT_DIM),
+            lp(MATCH, WRAP).apply { topMargin = dpi(8f) })
+        newWorldCard.addView(label("How many years of history?", 13f, Palette.TEXT, true), lp(MATCH, WRAP).apply { topMargin = dpi(12f) })
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun refreshChips() {
+            row.removeAllViews()
+            for (y in listOf(50, 150, 300, 500)) row.addView(chip("$y", y == historyYears) { historyYears = y; refreshChips() }, lp(WRAP, WRAP).apply { rightMargin = dpi(8f) })
+        }
+        refreshChips()
+        newWorldCard.addView(row, lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
+        val status = label("", 12.5f, Palette.TEXT_DIM)
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
+        if (ready) actions.addView(chip("Keep current world") { newWorldCard.visibility = View.GONE }, lp(WRAP, WRAP).apply { rightMargin = dpi(8f) })
+        actions.addView(chip("Create world", true) {
+            actions.visibility = View.GONE; row.visibility = View.GONE
+            status.text = "Simulating $historyYears years of history…"
+            val years = historyYears
+            Thread {
+                val w = World.create(System.currentTimeMillis(), years)
+                handler.post { installWorld(w, true) }
+            }.start()
+        })
+        newWorldCard.addView(status, lp(MATCH, WRAP).apply { topMargin = dpi(10f) })
+        newWorldCard.addView(actions, lp(MATCH, WRAP).apply { topMargin = dpi(10f) })
     }
 
     // ================================================================== layout
@@ -138,11 +188,11 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
 
         // ---------- top: time, people, speed, alerts, toasts
         val top = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(8f), dpi(8f), dpi(8f), 0) }
-        hud = HudView(this).also { it.bind(world) }
+        hud = HudView(this)
         top.addView(hud, lp(MATCH, WRAP))
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP }
         val pScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-        portraits = PortraitStrip(this) { p -> select(p); game.centerOn(p.x, p.y) }.also { it.bind(world) }
+        portraits = PortraitStrip(this) { p -> select(p); game.centerOn(p.x, p.y) }
         pScroll.addView(portraits)
         row.addView(pScroll, lp(0, WRAP, 1f))
         speedCtl = SpeedControl(this) { s -> speed = s }
@@ -164,11 +214,13 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         bottom.addView(trayBox, spaced(8f))
         buildSheet()
         bottom.addView(sheet, spaced(8f))
-        buildLog()
-        bottom.addView(logBox, spaced(8f))
+        chronicle = ChroniclePanel(this, { world }, { chronicle.root.visibility = View.GONE; if (selectedId >= 0) sheet.visibility = View.VISIBLE }, { showNewWorld() })
+        bottom.addView(chronicle.root, spaced(8f))
         bottom.addView(buildDock(), lp(WRAP, WRAP).apply { gravity = Gravity.CENTER_HORIZONTAL })
         root.addView(bottom, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
 
+        newWorldCard = card(20f).apply { visibility = View.GONE }
+        root.addView(newWorldCard, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER).apply { setMargins(dpi(20f), 0, dpi(20f), 0) })
         guide = card(20f).apply { visibility = View.GONE }
         root.addView(guide, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER).apply { setMargins(dpi(24f), 0, dpi(24f), 0) })
 
@@ -190,7 +242,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         val storage = IconButton(this, Icon.ZONE, "Storage").apply { setOnClickListener { openTray(if (tray == Tray.STORAGE) Tray.NONE else Tray.STORAGE) } }
         dock.addView(orders); dock.addView(build); dock.addView(storage)
         dockButtons = mapOf(Tray.ORDERS to orders, Tray.BUILD to build, Tray.STORAGE to storage)
-        dock.addView(IconButton(this, Icon.LOG, "Events").apply { setOnClickListener { toggleLog() } })
+        dock.addView(IconButton(this, Icon.LOG, "Chronicle").apply { setOnClickListener { toggleLog() } })
         return dock
     }
 
@@ -212,7 +264,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     private fun openTray(t: Tray) {
         tray = t
         tileCard.visibility = View.GONE
-        logBox.visibility = View.GONE
+        chronicle.root.visibility = View.GONE
         tool = when (t) {
             Tray.NONE -> Tool.SELECT
             Tray.ORDERS -> Tool.CHOP
@@ -346,43 +398,17 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         }
     }
 
-    private fun buildLog() {
-        logBox = card().apply { visibility = View.GONE }
-        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(label("Events", 17f, Palette.TEXT, true), lp(0, WRAP, 1f))
-        lateinit var newBtn: TextView
-        newBtn = chip("New world") {
-            val now = SystemClock.uptimeMillis()
-            if (now - newWorldArmed < 3000) {
-                world = World.create(System.currentTimeMillis())
-                seenLog = world.logCount
-                select(null); logBox.visibility = View.GONE
-                hud.bind(world); portraits.bind(world)
-                game.centerOn(world.campX + 0.5f, world.campY + 0.5f)
-                newWorldArmed = 0; newBtn.text = "New world"
-            } else { newWorldArmed = now; newBtn.text = "Tap again to confirm" }
-        }
-        head.addView(newBtn, lp(WRAP, WRAP).apply { rightMargin = dpi(6f) })
-        head.addView(IconButton(this, Icon.CLOSE, "", false, 34f).apply { setOnClickListener { logBox.visibility = View.GONE } })
-        logBox.addView(head, lp(MATCH, WRAP))
-        val sc = ScrollView(this)
-        logText = label("", 13f)
-        sc.addView(logText)
-        logBox.addView(sc, lp(MATCH, (resources.displayMetrics.heightPixels * 0.42f).toInt()).apply { topMargin = dpi(8f) })
-    }
-
     private fun toggleLog() {
-        val show = logBox.visibility != View.VISIBLE
-        if (show) { openTray(Tray.NONE); sheet.visibility = View.GONE; tileCard.visibility = View.GONE }
-        logBox.visibility = if (show) View.VISIBLE else View.GONE
-        if (!show && selectedId >= 0) sheet.visibility = View.VISIBLE
-        refreshLog()
+        val show = chronicle.root.visibility != View.VISIBLE
+        if (show) { openTray(Tray.NONE); sheet.visibility = View.GONE; tileCard.visibility = View.GONE; chronicle.show() }
+        else { chronicle.root.visibility = View.GONE; if (selectedId >= 0) sheet.visibility = View.VISIBLE }
     }
 
     // ================================================================== guide
 
     private val guideSteps = listOf(
-        "Welcome to Averythin World" to "Six settlers have made camp. Each one has their own needs, feelings, memories, friends and dreams. You guide them; they decide how to live.",
+        "Welcome to Averythin World" to "Your settlers have left their old home to make a new one. Each has a real past from this world's history, plus needs, feelings, memories, friends and dreams. You guide them; they decide how to live.",
+        "The world remembers" to "Everything that happens is written into history: fights blow by blow, injuries and their causes, loves, deaths. Open the Chronicle to read it, see the map, and learn about other colonies, which live on without you.",
         "Meet your people" to "Tap a portrait at the top, or a person on the map, to see what they think and feel. Tap their card for health, mind, skills, relationships and memories.",
         "Give them direction" to "With someone selected, tap a tree, bush, boulder or building plan to send them there. Or open Work and mark jobs that anyone can pick up.",
         "Build a home" to "Open Build and drag out a Room. Then add beds, a table and a stove. Rooms keep out the rain and hold heat, and nice rooms lift spirits.",
@@ -390,7 +416,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     )
 
     private fun showGuide(step: Int) {
-        if (step >= guideSteps.size) { guide.visibility = View.GONE; prefs.edit().putBoolean("guide_v2", true).apply(); return }
+        if (step >= guideSteps.size) { guide.visibility = View.GONE; prefs.edit().putBoolean("guide_v3", true).apply(); return }
         guide.removeAllViews()
         guide.visibility = View.VISIBLE
         guide.addView(label("${step + 1} / ${guideSteps.size}", 11f, Palette.ACCENT, true))
@@ -422,7 +448,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
             tileCard.addView(row, lp(MATCH, WRAP).apply { topMargin = dpi(10f) })
         }
         tileCard.visibility = View.VISIBLE
-        logBox.visibility = View.GONE
+        chronicle.root.visibility = View.GONE
     }
 
     override fun onToast(text: String) = toast(text, Palette.ACCENT)
@@ -449,7 +475,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         if (p == null) { sheet.visibility = View.GONE; followId = -1; return }
         if (tray != Tray.NONE) openTray(Tray.NONE)
         tileCard.visibility = View.GONE
-        logBox.visibility = View.GONE
+        chronicle.root.visibility = View.GONE
         sheet.visibility = View.VISIBLE
         sheetFollow.active = followId == selectedId; sheetFollow.invalidate()
         lastBuiltFor = ""
@@ -472,10 +498,11 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         save()
     }
 
-    private fun save() { try { SaveGame.save(world, saveFile) } catch (_: Exception) { } }
+    private fun save() { if (!ready) return; try { SaveGame.save(world, saveFile) } catch (_: Exception) { } }
 
     override fun doFrame(frameTimeNanos: Long) {
         if (!running) return
+        if (!ready) { lastFrame = frameTimeNanos; Choreographer.getInstance().postFrameCallback(this); return }
         val dt = ((frameTimeNanos - lastFrame) / 1e9f).coerceIn(0f, 0.25f)
         lastFrame = frameTimeNanos
         if (speed > 0) {
@@ -503,7 +530,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         refreshAlerts()
         refreshToasts()
         refreshSheet(false)
-        if (logBox.visibility == View.VISIBLE) refreshLog()
+        chronicle.refresh(false)
     }
 
     private fun refreshToasts() {
@@ -513,6 +540,8 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         for (e in world.logEntries.takeLast(fresh).takeLast(2)) {
             val t = e.text
             if (t.startsWith("The weather turns") && !t.contains("storm") && !t.contains("snow")) continue
+            if (e.kind == LogKind.TALK && !t.contains("learned from")) continue
+            if (e.kind == LogKind.COMBAT && !(t.contains(" attacks ") || t.contains("better of") || t.contains("breaks up") || t.contains("collapses"))) continue
             val bad = listOf("died", "collapsed", "fighting", "insulted", "botched", "gone out", "refused", "sulking", "broke", "lost",
                 "frostbite", "crushed", "cut ", "fell", "burned").any { t.contains(it) }
             val good = listOf("friends", "love", "achieved", "built", "saved", "learned", "reached", "dream").any { t.contains(it) }
@@ -571,18 +600,13 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         inspector.build(content, world, p, tab)
     }
 
-    private fun refreshLog() {
-        logText.text = world.logEntries.asReversed().take(150).joinToString("\n") {
-            "Day ${it.tick / TICKS_PER_DAY + 1} ${timeString(it.tick)}  ${it.text}"
-        }
-    }
-
     @Deprecated("Deprecated in Java")
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
         when {
             guide.visibility == View.VISIBLE -> showGuide(guideSteps.size)
-            logBox.visibility == View.VISIBLE -> toggleLog()
+            newWorldCard.visibility == View.VISIBLE && ready -> newWorldCard.visibility = View.GONE
+            chronicle.root.visibility == View.VISIBLE -> toggleLog()
             tileCard.visibility == View.VISIBLE -> tileCard.visibility = View.GONE
             tray != Tray.NONE -> openTray(Tray.NONE)
             sheetOpen -> setSheetOpen(false)

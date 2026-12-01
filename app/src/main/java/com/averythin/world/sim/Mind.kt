@@ -109,6 +109,10 @@ enum class MemoryKind(
     HEARD_BAD("Heard bad things about {who}", "I've heard things about {who}.", 0f, Emotion.ANGER, 24f, 3, -6f, true),
     NEW_FRIEND("Became friends with {who}", "I'm glad {who} and I are friends.", 6f, Emotion.JOY, 48f, 2, 0f, true),
     NEW_RIVAL("Fell out with {who}", "I can't stand {who}.", -5f, Emotion.ANGER, 48f, 2, 0f, true),
+    OPENED_UP("{who} opened up to me", "{who} trusted me with something personal.", 3f, Emotion.JOY, 24f, 2, 5f, true),
+    SHARED_PAST("Reminisced with {who}", "{who} and I go way back.", 4f, Emotion.JOY, 24f, 2, 4f, true),
+    SAD_MEMORY("Remembered {what}", "I still think about {what}.", -3f, Emotion.SADNESS, 8f, 2),
+    GRIM_NEWS("Learned that {what}", "I can't believe {what}.", -12f, Emotion.SADNESS, 96f, 2),
     SLEPT_BESIDE("Slept beside {who}", "I love waking up next to {who}.", 4f, Emotion.JOY, 16f, 1, 2f, true),
 
     HURT("Got hurt: {what}", "It hurts. I {what}.", -8f, Emotion.FEAR, 24f, 3),
@@ -160,11 +164,14 @@ class Relation(
     val compat: Float
 ) : Serializable {
     var partner = false
+    var kin = ""            // "sister", "husband"… from their shared history
     var friendFlag = false
     var rivalFlag = false
     var flirts = 0
 
-    fun label(): String = when {
+    fun label(): String = if (kin.isNotEmpty()) kin.replaceFirstChar { it.uppercase() } + baseLabel().let { if (it == "Acquaintance" || it == "Stranger" || it == "Partner") "" else " · $it" } else baseLabel()
+
+    fun baseLabel(): String = when {
         partner -> "Partner"
         opinion >= 60 && familiarity >= 0.4f -> "Close friend"
         opinion >= 25 && familiarity >= 0.2f -> "Friend"

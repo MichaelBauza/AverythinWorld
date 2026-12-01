@@ -9,20 +9,47 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sin
 
-class Fight(val a: Int, val b: Int, var ticksLeft: Int) : Serializable {
+class Fight(val a: Int, val b: Int, var ticksLeft: Int, val reason: String = "") : Serializable {
     var damageA = 0f
     var damageB = 0f
+    val lines = ArrayList<String>()
+    val wounds = ArrayList<String>()
     companion object { private const val serialVersionUID = 2L }
 }
 
 class World(val seed: Long) : Serializable {
     companion object Gen {
-        private const val serialVersionUID = 2L
-        fun create(seed: Long): World {
+        private const val serialVersionUID = 3L
+        /** Simulate [historyYears] of world history, then found the player's colony with people from it. */
+        fun create(seed: Long, historyYears: Int = 150): World {
             val w = World(seed)
+            w.realm.simulate(historyYears.coerceAtLeast(20))
             w.generate()
             return w
         }
+    }
+
+    val realm = Realm(seed)
+    @Transient private var floaterList: ArrayList<Floater>? = null
+    val floaters: ArrayList<Floater> get() = floaterList ?: ArrayList<Floater>().also { floaterList = it }
+
+    fun floater(x: Float, y: Float, text: String, color: Int) {
+        floaters.add(Floater(x, y, text, color, tick + 30))
+        if (floaters.size > 40) floaters.removeAt(0)
+    }
+
+    val home: Region get() = realm.regions[realm.homeRegion]
+    val dayOfYear: Int get() = ((tick / TICKS_PER_DAY) % DAYS_PER_YEAR).toInt()
+
+    /** Write something that happened into the world's history; actors and witnesses remember it. */
+    fun chronicle(text: String, importance: Int, actors: List<Person>, witnessRadius: Float = 10f): HEvent {
+        val figs = actors.mapNotNull { it.figureId.takeIf { f -> f >= 0 } }.toIntArray()
+        val e = realm.record(year, dayOfYear, HType.LIVE, figs.getOrElse(0) { -1 }, figs.getOrElse(1) { -1 },
+            colony = realm.playerColony, note = text, importance = importance, figuresInvolved = figs)
+        for (p in people) {
+            if (p in actors || (!p.asleep && !p.body.downed && actors.any { a -> hypot(a.x - p.x, a.y - p.y) < witnessRadius })) p.knows.add(e.id)
+        }
+        return e
     }
 
     val rng = Random(seed)
@@ -52,11 +79,14 @@ class World(val seed: Long) : Serializable {
     val hour: Int get() = ((tick % TICKS_PER_DAY) / TICKS_PER_HOUR).toInt()
     val hourF: Float get() = (tick % TICKS_PER_DAY).toFloat() / TICKS_PER_HOUR
     val season: Season get() = Season.values()[((day - 1) / DAYS_PER_SEASON) % 4]
-    val year: Int get() = (day - 1) / (DAYS_PER_SEASON * 4) + 1
+    val year: Int get() = realm.historyYears + (day - 1) / DAYS_PER_YEAR
     val isNight: Boolean get() = hour < 6 || hour >= 21
 
     val temperature: Float
-        get() = season.baseTemp + 6f * sin(((hourF - 9f) / 24f) * 2f * PI.toFloat()) + weather.tempMod
+        get() = season.baseTemp + climate + 6f * sin(((hourF - 9f) / 24f) * 2f * PI.toFloat()) + weather.tempMod
+
+    /** Regional climate: biome plus latitude (the north of the world is colder). */
+    val climate: Float get() = if (realm.homeRegion < 0) 0f else home.biome.tempOffset + (home.y.toFloat() / (realm.h - 1) - 0.5f) * 10f
 
     /** 0 = full night, 1 = full day. */
     val daylight: Float
@@ -87,10 +117,10 @@ class World(val seed: Long) : Serializable {
 
     var logCount = 0L
 
-    fun log(text: String) {
+    fun log(text: String, kind: LogKind = LogKind.GENERAL) {
         logCount++
-        logEntries.add(LogEntry(tick, text))
-        while (logEntries.size > 200) logEntries.removeAt(0)
+        logEntries.add(LogEntry(tick, text, kind))
+        while (logEntries.size > 400) logEntries.removeAt(0)
     }
 
     // ------------------------------------------------------------ main loop
@@ -212,6 +242,13 @@ class World(val seed: Long) : Serializable {
     }
 
     private fun daily() {
+        // The rest of the world lives on: each new year, every other colony has its year too.
+        if (year > realm.year) {
+            val before = realm.events.size
+            realm.advance(year)
+            val big = realm.events.subList(before, realm.events.size).filter { it.importance >= 3 }
+            log("A new year begins: year $year." + if (big.isNotEmpty()) " Far away, ${big.size} notable things happened this past year." else "", LogKind.WORLD)
+        }
         // A few new trees sprout next to old ones.
         var sprouted = 0
         repeat(60) {
@@ -242,8 +279,11 @@ class World(val seed: Long) : Serializable {
         cancelAction(p)
         p.order = Order(OrderType.WORK, best)
         p.failedTargets.clear()
-        log("${p.name} was walled in and is breaking out.")
+        log("${p.name} was walled in and is breaking out.", LogKind.WORK)
+        chronicle("${p.name} found ${if (p.female) "herself" else "himself"} walled in and broke out.", 1, listOf(p))
     }
+
+    private fun world_recent(p: Person): Boolean = p.lastHurtBy >= 0 && tick - p.lastHurtTick < 2 * TICKS_PER_DAY
 
     fun treesAround(x: Int, y: Int, r: Int): Int {
         var n = 0
@@ -297,7 +337,14 @@ class World(val seed: Long) : Serializable {
             if (t.owner == p.id) t.owner = -1
         }
         if (p.carry != CarryKind.NONE && p.carryAmount > 0) dropNear(p.tile, p.carry, p.carryAmount, p.carryQuality)
-        log("${p.name} has died (${p.body.causeOfDeath}).")
+        log("${p.name} has died (${p.body.causeOfDeath}).", LogKind.BODY)
+        val killer = if (world_recent(p)) person(p.lastHurtBy) else null
+        realm.fig(p.figureId)?.let { f ->
+            f.died = year; f.deathCause = "of ${p.body.causeOfDeath}"; f.killer = killer?.figureId ?: -1
+            realm.colony(f.colony)?.members?.remove(f.id)
+            val e = realm.record(year, dayOfYear, HType.DIED, f.id, killer?.figureId ?: -1, colony = f.colony, note = "of ${p.body.causeOfDeath}", importance = 3)
+            for (o in people) o.knows.add(e.id)
+        }
         for (o in people) {
             val r = o.relations[p.id] ?: continue
             if (r.partner) { o.remember(this, MemoryKind.DEATH_PARTNER, p.id); r.partner = false }
@@ -368,24 +415,26 @@ class World(val seed: Long) : Serializable {
     }
 
     private fun generate() {
+        Settlers.found(this)
+        val b = home.biome
         for (y in 0 until MAP_H) for (x in 0 until MAP_W) {
             val h = fbm(1, x.toFloat(), y.toFloat())
             val m = fbm(99, x.toFloat(), y.toFloat())
             val t = tile(x, y)
             t.terrain = when {
-                h < 0.30f -> Terrain.WATER
+                h < 0.30f + (b.wet - 1f) * 0.04f -> Terrain.WATER
                 h < 0.34f -> Terrain.SAND
-                h > 0.70f -> Terrain.ROCKY
+                h > 0.70f - (b.rocks - 1f) * 0.06f -> Terrain.ROCKY
                 m < 0.35f -> Terrain.DIRT
                 else -> Terrain.GRASS
             }
             when (t.terrain) {
                 Terrain.ROCKY -> if (rng.nextFloat() < 0.22f) t.feature = Feature.BOULDER
                 Terrain.GRASS -> {
-                    if (m > 0.56f && rng.nextFloat() < 0.45f) t.feature = Feature.TREE
-                    else if (rng.nextFloat() < 0.035f) t.feature = Feature.BUSH
+                    if (m > 0.62f - b.trees * 0.06f && rng.nextFloat() < (0.45f * b.trees).coerceAtMost(0.85f)) t.feature = Feature.TREE
+                    else if (rng.nextFloat() < 0.035f * (0.4f + b.fertility)) t.feature = Feature.BUSH
                 }
-                Terrain.DIRT -> if (rng.nextFloat() < 0.04f) t.feature = Feature.TREE
+                Terrain.DIRT -> if (rng.nextFloat() < 0.04f * b.trees) t.feature = Feature.TREE
                 else -> {}
             }
         }
@@ -424,21 +473,16 @@ class World(val seed: Long) : Serializable {
         for (t in tiles) if (t.feature == Feature.BUSH) t.berries = 4 + rng.nextInt(3)
         passableCount = tiles.count { it.passable }
 
-        val names = Names.pick(rng, 6)
-        for ((i, n) in names.withIndex()) {
-            val angle = i / 6f * 2f * PI.toFloat()
+        val founders = realm.colony(realm.playerColony)!!.members.mapNotNull { realm.fig(it) }
+        for ((i, f) in founders.withIndex()) {
+            val angle = i / founders.size.toFloat() * 2f * PI.toFloat()
             var sx = campX + (2.5f * kotlin.math.cos(angle)).toInt()
             var sy = campY + (2.5f * sin(angle)).toInt()
             if (!tile(sx, sy).passable) { sx = campX + 1; sy = campY + 1 }
-            people.add(Names.makePerson(this, nextId++, n.first, n.second, sx + 0.5f, sy + 0.5f))
+            people.add(Names.fromFigure(this, nextId++, f, sx + 0.5f, sy + 0.5f))
         }
-        // Someone in the group knows how to patch people up.
-        if (people.maxOf { it.skill(Skill.MEDICINE).level } < 3) {
-            val healer = people[rng.nextInt(people.size)]
-            val old = healer.skill(Skill.MEDICINE)
-            healer.skills[Skill.MEDICINE.ordinal] = SkillState(3 + rng.nextInt(3), 0f, old.talent, Passion.INTERESTED)
-        }
-        for (a in people) for (b in people) if (a !== b) a.relations[b.id] = Social.newRelation(this, a, b)
+        for (a in people) for (o in people) if (a !== o) a.relations[o.id] = Social.newRelation(this, a, o)
+        Settlers.bond(this)
         for (p in people) {
             Ai.markExplored(this, p)
             p.exploredThisHour = 0
@@ -447,7 +491,9 @@ class World(val seed: Long) : Serializable {
             p.updateFeelings(this)
             p.updateThought(this)
         }
-        log("Six settlers make camp. Day 1 of ${season.label}, year 1.")
+        val col = realm.colony(realm.playerColony)!!
+        val origin = realm.colony(col.parent)
+        log("${people.size} settlers${origin?.let { " from ${it.name}" } ?: ""} make camp in ${home.name}. ${season.label} of year $year.", LogKind.WORLD)
     }
 
     private fun placeNear(f: Feature, count: Int, minR: Int, maxR: Int) {

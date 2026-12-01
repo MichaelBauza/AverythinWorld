@@ -76,7 +76,7 @@ class Injury(val part: BodyPart, val type: InjuryType, var severity: Float, val 
 
     fun describe(): String = when (type) {
         InjuryType.FRACTURE -> "Broken ${part.boneName()}"
-        InjuryType.STUMP -> "Stump where the ${part.label} was"
+        InjuryType.STUMP -> "Stump on the ${part.label}"
         InjuryType.STAB -> if (part.internal) "Punctured ${part.label}" else "Puncture wound, ${part.label}"
         else -> "${type.label}, ${part.label}"
     }
@@ -169,7 +169,7 @@ class Body : Serializable {
         injuries.add(Injury(part, type, dmg, cause))
         val lost = checkPart(part, cause)
         val text = when {
-            dead -> "was killed (${part.label})"
+            dead -> "was killed"
             lost != null -> "lost ${possessive(lost)}"
             type == InjuryType.STAB && part.internal -> "had ${possessive(part)} punctured"
             else -> "${verb(type)} ${possessive(part)}"
@@ -200,7 +200,7 @@ class Body : Serializable {
     /** Destroy the part if its hp is gone. Returns the part if a limb was severed. */
     private fun checkPart(p: BodyPart, cause: String): BodyPart? {
         if (hp(p) > 0f) return null
-        if (p.vital) { die("${p.label} destroyed by $cause"); return null }
+        if (p.vital) { die("a destroyed ${p.label}, from $cause"); return null }
         if (p == BodyPart.LEFT_LUNG || p == BodyPart.RIGHT_LUNG) {
             missing.add(p)
             injuries.removeAll { it.part == p }

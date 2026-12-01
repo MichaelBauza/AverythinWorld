@@ -886,68 +886,108 @@ object Ai {
     private val limbs = listOf(BodyPart.LEFT_ARM, BodyPart.RIGHT_ARM, BodyPart.LEFT_HAND, BodyPart.RIGHT_HAND,
         BodyPart.LEFT_LEG, BodyPart.RIGHT_LEG, BodyPart.LEFT_FOOT, BodyPart.RIGHT_FOOT)
 
-    private fun hurt(world: World, p: Person, kind: InjuryType, dmg: Float, cause: String, part: BodyPart?, story: String) {
+    private fun pos(p: Person) = if (p.female) "her" else "his"
+    private fun subj(p: Person) = if (p.female) "She" else "He"
+
+    /** How experience shaped an accident, in words. Empty for the competent. */
+    private fun experience(p: Person, s: Skill): String {
+        val lvl = p.skill(s).level
+        return when {
+            lvl <= 1 -> "${subj(p)} had hardly any experience with ${s.label.lowercase()} (${s.label} $lvl)."
+            lvl <= 3 -> "${subj(p)} is still learning ${s.label.lowercase()} (${s.label} $lvl)."
+            lvl >= 10 -> "It happens even to the best (${s.label} $lvl)."
+            else -> ""
+        }
+    }
+
+    /** Skill makes accidents much rarer: a beginner is about ten times as likely as a master to get hurt. */
+    private fun skillRisk(p: Person, s: Skill): Float = max(0.2f, 2.2f - 0.2f * p.skill(s).level)
+
+    /**
+     * Hurt [p] and record why. [cause] goes on the injury itself ("an axe slip while chopping"),
+     * [story] is the sentence for the log ("slipped with the axe while chopping a tree"), [why] adds context.
+     */
+    private fun hurt(world: World, p: Person, kind: InjuryType, dmg: Float, cause: String, part: BodyPart?, story: String, why: String = "") {
         val res = p.body.hit(world.rng, kind, dmg, cause, part)
         p.say(world, "Ow!", 20)
+        val result = res.text.replace("their", pos(p))
+        world.floater(p.x, p.y - 0.6f, result.replaceFirstChar { it.uppercase() }.take(28), 0xFFFF7A6B.toInt())
+        val line = "${p.name} $story and $result." + (if (why.isNotEmpty()) " $why" else "")
         if (res.severe || p.body.dead) {
             p.remember(world, MemoryKind.HURT, what = res.text.replace("their", "my"))
-            world.log("${p.name} $story and ${res.text}.")
-        }
+            world.log(line, LogKind.BODY)
+            world.chronicle(line, 2, listOf(p))
+        } else world.log(line, LogKind.BODY)
         res.lostPart?.let { p.remember(world, MemoryKind.LOST_LIMB, what = "my ${it.label}") }
         p.body.recompute()
     }
 
     private fun fall(world: World, p: Person) {
         val rng = world.rng
+        val t = world.tiles[p.tile]
+        val why = ArrayList<String>()
+        if (t.terrain == Terrain.ROCKY) why.add("on rocky ground")
+        if (world.daylight < 0.3f && !world.nearFire(p)) why.add("in the dark")
+        if (p.body.sight < 0.6f) why.add("half blind")
+        if (p.body.moving < 0.7f) why.add("on an injured leg")
+        if (p.body.pain > 0.3f) why.add("while in pain")
+        if (world.weather.wet) why.add("on wet ground")
+        val how = if (why.isEmpty()) "tripping" else "tripping " + why.joinToString(" ")
         val r = rng.nextFloat()
         when {
-            r < 0.70f -> hurt(world, p, InjuryType.BRUISE, 1.5f + rng.nextFloat() * 3.5f, "a fall", null, "fell")
-            r < 0.92f -> hurt(world, p, InjuryType.BRUISE, 6f + rng.nextFloat() * 7f, "a bad fall", limbs[rng.nextInt(limbs.size)], "fell badly")
-            r < 0.98f -> hurt(world, p, InjuryType.BRUISE, 5f + rng.nextFloat() * 6f, "a fall", BodyPart.HEAD, "fell and hit their head")
-            else -> hurt(world, p, InjuryType.CRUSH, 12f + rng.nextFloat() * 6f, "a terrible fall",
-                if (rng.nextBoolean()) BodyPart.LEFT_LEG else BodyPart.RIGHT_LEG, "took a terrible fall")
+            r < 0.70f -> hurt(world, p, InjuryType.BRUISE, 1.5f + rng.nextFloat() * 3.5f, how, null, "tripped${if (why.isEmpty()) "" else " " + why.joinToString(" ")}")
+            r < 0.92f -> hurt(world, p, InjuryType.BRUISE, 6f + rng.nextFloat() * 7f, "a bad fall, $how", limbs[rng.nextInt(limbs.size)], "fell badly${if (why.isEmpty()) "" else " " + why.joinToString(" ")}")
+            r < 0.98f -> hurt(world, p, InjuryType.BRUISE, 5f + rng.nextFloat() * 6f, "a fall, $how", BodyPart.HEAD, "fell${if (why.isEmpty()) "" else " " + why.joinToString(" ")}, hitting ${pos(p)} head,")
+            else -> hurt(world, p, InjuryType.CRUSH, 12f + rng.nextFloat() * 6f, "a terrible fall, $how",
+                if (rng.nextBoolean()) BodyPart.LEFT_LEG else BodyPart.RIGHT_LEG, "took a terrible fall${if (why.isEmpty()) "" else " " + why.joinToString(" ")}")
         }
     }
 
     private fun accidentDuringWork(world: World, p: Person, type: ActionType) {
         val rng = world.rng
-        val lvl = p.skill(type.skill!!).level
-        var chance = 0.00015f * max(0.2f, 1f - 0.04f * lvl) * (2f - p.body.sight) * (1f + (1f - p.body.manipulation))
+        val skill = type.skill!!
+        var chance = 0.0001f * skillRisk(p, skill) * (2f - p.body.sight) * (1f + (1f - p.body.manipulation))
         if (world.daylight < 0.3f) chance *= 1.5f
         if (p.body.pain > 0.3f) chance *= 1.5f
         if (rng.nextFloat() >= chance) return
+        val xp = experience(p, skill)
+        val dark = if (world.daylight < 0.3f) " in poor light" else ""
         when (type) {
             ActionType.CHOP -> {
                 if (rng.nextFloat() < 0.04f) {
-                    hurt(world, p, InjuryType.CUT, 15f + rng.nextFloat() * 6f, "an axe slip",
-                        if (rng.nextBoolean()) BodyPart.LEFT_HAND else BodyPart.RIGHT_HAND, "slipped with the axe")
+                    hurt(world, p, InjuryType.CUT, 15f + rng.nextFloat() * 6f, "an axe slip while chopping$dark",
+                        if (rng.nextBoolean()) BodyPart.LEFT_HAND else BodyPart.RIGHT_HAND, "brought the axe down on ${pos(p)} own hand while chopping$dark", xp)
                 } else {
                     val part = listOf(BodyPart.LEFT_HAND, BodyPart.RIGHT_HAND, BodyPart.LEFT_FOOT, BodyPart.RIGHT_FOOT, BodyPart.LEFT_LEG, BodyPart.RIGHT_LEG)[rng.nextInt(6)]
-                    hurt(world, p, InjuryType.CUT, 3f + rng.nextFloat() * 7f, "an axe slip", part, "slipped with the axe")
+                    hurt(world, p, InjuryType.CUT, 3f + rng.nextFloat() * 7f, "an axe glancing off the trunk$dark", part, "let the axe glance off the trunk$dark", xp)
                 }
             }
             ActionType.MINE -> {
                 val eye = rng.nextFloat() < 0.15f
-                hurt(world, p, InjuryType.CUT, 2f + rng.nextFloat() * 4f, "flying rock chips",
+                hurt(world, p, InjuryType.CUT, 2f + rng.nextFloat() * 4f, "rock chips flying from a careless strike",
                     if (eye) (if (rng.nextBoolean()) BodyPart.LEFT_EYE else BodyPart.RIGHT_EYE) else null,
-                    if (eye) "got rock chips in the eye" else "was hit by flying rock chips")
+                    if (eye) "struck the boulder at a bad angle and caught a chip in the eye" else "struck the boulder at a bad angle and was hit by flying chips", xp)
             }
             ActionType.BUILD -> {
-                if (rng.nextFloat() < 0.15f) hurt(world, p, InjuryType.BRUISE, 5f + rng.nextFloat() * 7f, "a fall while building", null, "fell while building")
-                else hurt(world, p, InjuryType.BRUISE, 2f + rng.nextFloat() * 4f, "a stray hammer blow",
-                    if (rng.nextBoolean()) BodyPart.LEFT_HAND else BodyPart.RIGHT_HAND, "hit their hand with a hammer")
+                if (rng.nextFloat() < 0.15f) hurt(world, p, InjuryType.BRUISE, 5f + rng.nextFloat() * 7f, "a fall from a half-built wall", null, "lost ${pos(p)} footing on a half-built wall and fell", xp)
+                else hurt(world, p, InjuryType.BRUISE, 2f + rng.nextFloat() * 4f, "a missed hammer stroke",
+                    if (rng.nextBoolean()) BodyPart.LEFT_HAND else BodyPart.RIGHT_HAND, "missed the peg and hit ${pos(p)} own hand with the hammer", xp)
             }
-            ActionType.COOK -> hurt(world, p, InjuryType.BURN, 1.5f + rng.nextFloat() * 4f, "the stove",
-                if (rng.nextBoolean()) BodyPart.LEFT_HAND else BodyPart.RIGHT_HAND, "got burned at the stove")
-            else -> hurt(world, p, InjuryType.CUT, 0.5f + rng.nextFloat() * 1.5f, "thorns", if (rng.nextBoolean()) BodyPart.LEFT_HAND else BodyPart.RIGHT_HAND, "was scratched by thorns")
+            ActionType.COOK -> hurt(world, p, InjuryType.BURN, 1.5f + rng.nextFloat() * 4f, "touching the hot stove",
+                if (rng.nextBoolean()) BodyPart.LEFT_HAND else BodyPart.RIGHT_HAND, "grabbed the hot pot without a cloth", xp)
+            else -> hurt(world, p, InjuryType.CUT, 0.5f + rng.nextFloat() * 1.5f, "thorns while picking berries",
+                if (rng.nextBoolean()) BodyPart.LEFT_HAND else BodyPart.RIGHT_HAND, "reached into the thorny bush carelessly", xp)
         }
     }
 
     private fun accidentOnFinish(world: World, p: Person, type: ActionType) {
         val rng = world.rng
-        val lvl = p.skill(type.skill!!).level
-        if (rng.nextFloat() >= 0.015f * max(0.2f, 1f - 0.05f * lvl)) return
-        if (type == ActionType.CHOP) hurt(world, p, InjuryType.CRUSH, 8f + rng.nextFloat() * 14f, "a falling tree", null, "was caught by the falling tree")
-        else hurt(world, p, InjuryType.CRUSH, 10f + rng.nextFloat() * 8f, "a rolling boulder", limbs[rng.nextInt(limbs.size)], "was crushed by a rolling boulder")
+        val skill = type.skill!!
+        if (rng.nextFloat() >= 0.015f * skillRisk(p, skill)) return
+        val xp = experience(p, skill)
+        if (type == ActionType.CHOP) hurt(world, p, InjuryType.CRUSH, 8f + rng.nextFloat() * 14f, "a tree falling the wrong way", null,
+            "misjudged which way the tree would fall and was caught under it", xp)
+        else hurt(world, p, InjuryType.CRUSH, 10f + rng.nextFloat() * 8f, "a boulder rolling loose", limbs[rng.nextInt(limbs.size)],
+            "split the boulder without bracing it, and it rolled onto ${if (p.female) "her" else "him"}", xp)
     }
 }

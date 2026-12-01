@@ -107,7 +107,10 @@ object Social {
         when (kind) {
             Kind.CHAT -> {
                 a.say(world, "…"); b.say(world, "…")
-                if (success) { a.remember(world, MemoryKind.NICE_CHAT, b.id); b.remember(world, MemoryKind.NICE_CHAT, a.id) }
+                if (success) {
+                    a.remember(world, MemoryKind.NICE_CHAT, b.id); b.remember(world, MemoryKind.NICE_CHAT, a.id)
+                    Talk.converse(world, a, b, false)
+                }
             }
             Kind.JOKE -> {
                 a.say(world, "Ha!")
@@ -116,7 +119,10 @@ object Social {
             }
             Kind.DEEP_TALK -> {
                 a.say(world, "…"); b.say(world, "…")
-                if (success) { a.remember(world, MemoryKind.DEEP_TALK, b.id); b.remember(world, MemoryKind.DEEP_TALK, a.id) }
+                if (success) {
+                    a.remember(world, MemoryKind.DEEP_TALK, b.id); b.remember(world, MemoryKind.DEEP_TALK, a.id)
+                    Talk.converse(world, a, b, true)
+                }
                 else a.remember(world, MemoryKind.REBUFFED, b.id)
             }
             Kind.TIPS -> {
@@ -151,7 +157,8 @@ object Social {
                     if (!rab.partner && rab.flirts >= 3 && rab.opinion > 55 && rba.opinion > 55 && rab.familiarity > 0.45f) {
                         rab.partner = true; rba.partner = true
                         a.remember(world, MemoryKind.FELL_IN_LOVE, b.id); b.remember(world, MemoryKind.FELL_IN_LOVE, a.id)
-                        world.log("${a.name} and ${b.name} have fallen in love!")
+                        world.log("${a.name} and ${b.name} have fallen in love!", LogKind.SOCIAL)
+                        world.chronicle("${a.name} and ${b.name} fell in love.", 2, listOf(a, b), 4f)
                     }
                 } else if (!rab.partner) {
                     a.remember(world, MemoryKind.REJECTED, b.id)
@@ -191,17 +198,27 @@ object Social {
         val hate = (a.relations[b.id]?.opinion ?: 0f) < -30 || (b.relations[a.id]?.opinion ?: 0f) < -30
         val p = 0.22f * max(aggrA, aggrB) * (if (hate) 1.6f else 0.6f)
         if (world.rng.nextFloat() < p && !a.body.downed && !b.body.downed &&
-            world.tick - a.lastFightTick > 2 * TICKS_PER_DAY && world.tick - b.lastFightTick > 2 * TICKS_PER_DAY) startFight(world, a, b)
+            world.tick - a.lastFightTick > 2 * TICKS_PER_DAY && world.tick - b.lastFightTick > 2 * TICKS_PER_DAY) {
+            // Whoever is angrier throws the first punch.
+            val (first, second) = if (aggrA >= aggrB) a to b else b to a
+            val why = when {
+                hate -> "over the bad blood between them"
+                first.memories.any { it.kind == MemoryKind.INSULTED && it.about == second.id && world.tick - it.tick < TICKS_PER_DAY } -> "after ${second.name} insulted ${first.name}"
+                else -> "after an argument turned ugly"
+            }
+            startFight(world, first, second, why)
+        }
     }
 
-    fun startFight(world: World, a: Person, b: Person) {
+    fun startFight(world: World, a: Person, b: Person, reason: String = "") {
         if (world.fights.any { it.a == a.id || it.b == a.id || it.a == b.id || it.b == b.id }) return
         world.cancelAction(a); world.cancelAction(b)
         a.action = Action(ActionType.FIGHT, person = b.id)
         b.action = Action(ActionType.FIGHT, person = a.id)
-        world.fights.add(Fight(a.id, b.id, 25 + world.rng.nextInt(30)))
+        world.fights.add(Fight(a.id, b.id, 25 + world.rng.nextInt(30), reason))
         a.lastFightTick = world.tick; b.lastFightTick = world.tick
-        world.log("${a.name} and ${b.name} are fighting!")
+        world.log("${a.name} attacks ${b.name} $reason!", LogKind.COMBAT)
+        world.floater(a.x, a.y - 0.8f, "Fight!", 0xFFFF7A6B.toInt())
         for (o in world.people) if (o !== a && o !== b && !o.asleep && dist(o, a) < 8f) o.remember(world, MemoryKind.SAW_FIGHT)
     }
 
@@ -214,8 +231,8 @@ object Social {
             if (a == null || b == null) { it.remove(); continue }
             f.ticksLeft--
             if (world.tick % 4 == 0L) {
-                blow(world, a, b, f, true)
-                if (!b.body.downed && !b.body.dead) blow(world, b, a, f, false)
+                f.damageB += Combat.attack(world, a, b, f)
+                if (!b.body.downed && !b.body.dead) f.damageA += Combat.attack(world, b, a, f)
             }
             // A kind or calm bystander may break it up.
             val breaker = world.people.firstOrNull { o ->
@@ -225,36 +242,21 @@ object Social {
             val brokenUp = breaker != null && rng.nextFloat() < 0.03f
             if (f.ticksLeft <= 0 || a.body.downed || b.body.downed || a.body.dead || b.body.dead || brokenUp) {
                 it.remove()
-                if (brokenUp) world.log("${breaker!!.name} broke up the fight.")
+                if (brokenUp) world.log("${breaker!!.name} steps in and breaks up the fight.", LogKind.COMBAT)
                 val loser = if (f.damageA > f.damageB) a else b
                 val winner = if (loser === a) b else a
+                val hurt = if (f.wounds.isEmpty()) "" else "; " + f.wounds.joinToString("; ")
+                world.chronicle("${a.name} fought ${b.name} ${f.reason}. ${winner.name} got the better of it" +
+                    (if (brokenUp) " before ${breaker!!.name} broke it up" else "") + hurt + ".", 2, listOf(a, b))
                 loser.remember(world, MemoryKind.BEATEN_BY, winner.id)
                 winner.remember(world, MemoryKind.WON_FIGHT, loser.id)
                 winner.remember(world, MemoryKind.FOUGHT, loser.id)
-                if (!loser.body.dead) world.log("${winner.name} got the better of ${loser.name}.")
+                if (!loser.body.dead) world.log("${winner.name} got the better of ${loser.name}.", LogKind.COMBAT)
                 if (a.action?.type == ActionType.FIGHT) a.action = null
                 if (b.action?.type == ActionType.FIGHT) b.action = null
                 a.gainXp(world, Skill.ATHLETICS, 20f); b.gainXp(world, Skill.ATHLETICS, 20f)
             }
         }
-    }
-
-    private fun blow(world: World, att: Person, def: Person, f: Fight, attIsA: Boolean) {
-        val rng = world.rng
-        if (att.body.downed) return
-        val hitChance = clamp(0.5f + 0.025f * (att.skill(Skill.ATHLETICS).level - def.skill(Skill.ATHLETICS).level) +
-            0.2f * (att.body.sight - 1f) + 0.2f * (1f - def.body.moving), 0.15f, 0.85f)
-        if (rng.nextFloat() > hitChance) return
-        val power = (2f + rng.nextFloat() * 4f) * (1f + 0.04f * att.skill(Skill.ATHLETICS).level) * (0.3f + 0.7f * att.body.manipulation)
-        val kind = if (rng.nextFloat() < 0.12f) InjuryType.CUT else InjuryType.BRUISE
-        val res = def.body.hit(rng, kind, power, "a fight with ${att.name}")
-        if (attIsA) f.damageB += power else f.damageA += power
-        if (res.severe) {
-            def.remember(world, MemoryKind.HURT, what = res.text)
-            world.log("${def.name} ${res.text} in the fight with ${att.name}.")
-            res.lostPart?.let { def.remember(world, MemoryKind.LOST_LIMB, what = "my ${it.label}") }
-        }
-        def.say(world, "Oof!", 10)
     }
 
     /** Detect new friendships and rivalries for the log. */
@@ -264,7 +266,8 @@ object Social {
         if (!r.friendFlag && r.isFriend && back.isFriend) {
             r.friendFlag = true; back.friendFlag = true
             a.remember(world, MemoryKind.NEW_FRIEND, b.id); b.remember(world, MemoryKind.NEW_FRIEND, a.id)
-            world.log("${a.name} and ${b.name} are now friends.")
+            world.log("${a.name} and ${b.name} are now friends.", LogKind.SOCIAL)
+            world.chronicle("${a.name} and ${b.name} became friends.", 1, listOf(a, b), 4f)
         } else if (r.friendFlag && r.opinion < 10) r.friendFlag = false
         if (!r.rivalFlag && r.isRival) {
             r.rivalFlag = true

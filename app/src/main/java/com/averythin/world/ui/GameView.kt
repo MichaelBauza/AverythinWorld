@@ -56,6 +56,7 @@ enum class Tool(val label: String, val icon: Icon, val hint: String) {
 }
 
 interface GameHost {
+    val ready: Boolean
     val world: World
     var selectedId: Int
     var tool: Tool
@@ -92,6 +93,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
 
     /** Called every frame: fling momentum and follow-cam. */
     fun step(dt: Float) {
+        if (!host.ready) return
         val f = host.world.person(host.followId)
         if (f != null) {
             camX += (f.x - camX) * min(1f, dt * 5f)
@@ -137,6 +139,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (!host.ready) return true
         scale.onTouchEvent(e)
         if (host.tool == Tool.SELECT) { gestures.onTouchEvent(e); return true }
         // Tool modes: one finger places, two fingers pan and zoom.
@@ -313,6 +316,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (!host.ready) { canvas.drawColor(0xFF1A1E23.toInt()); return }
         val w = host.world
         val ts = tilePx
         canvas.drawColor(0xFF1A1E23.toInt())
@@ -479,6 +483,23 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
 
         drawLight(canvas, w)
         drawWeather(canvas, w, now)
+        drawFloaters(canvas, w, ts)
+    }
+
+    /** Combat and injury text that rises and fades over the map. */
+    private fun drawFloaters(c: Canvas, w: World, ts: Float) {
+        val list = w.floaters
+        list.removeAll { it.until <= w.tick }
+        text.textSize = max(context.dp(11f), ts * 0.34f)
+        for (f in list) {
+            val left = (f.until - w.tick).toFloat() / 30f
+            val x = sx(f.x); val y = sy(f.y - (1f - left) * 0.8f)
+            val a = (255 * left.coerceIn(0f, 1f)).toInt()
+            text.color = Color.argb(a, 0, 0, 0)
+            c.drawText(f.text, x + 1.5f, y + 1.5f, text)
+            text.color = Color.argb(a, Color.red(f.color), Color.green(f.color), Color.blue(f.color))
+            c.drawText(f.text, x, y, text)
+        }
     }
 
     private fun drawTree(c: Canvas, cx: Float, cy: Float, ts: Float, season: Season) {

@@ -22,7 +22,7 @@ import kotlin.math.abs
 
 enum class Tab(val label: String) {
     OVERVIEW("Overview"), HEALTH("Health"), MIND("Mind"), SKILLS("Skills"),
-    PEOPLE("People"), MEMORIES("Memories"), DESIRES("Desires")
+    PEOPLE("People"), PAST("Past"), MEMORIES("Memories"), DESIRES("Desires")
 }
 
 /** Fills [into] with the content of one inspector tab. */
@@ -58,6 +58,7 @@ class Inspector(private val ctx: Context, private val onPlan: (Person, Procedure
             Tab.MIND -> mind(into, p)
             Tab.SKILLS -> skills(into, p)
             Tab.PEOPLE -> people(into, world, p)
+            Tab.PAST -> past(into, world, p)
             Tab.MEMORIES -> memories(into, world, p)
             Tab.DESIRES -> desires(into, world, p)
         }
@@ -68,6 +69,9 @@ class Inspector(private val ctx: Context, private val onPlan: (Person, Procedure
         val doing = p.action?.type?.label ?: if (p.asleep) "Sleeping" else "Thinking"
         val carry = if (p.carryAmount > 0) " · carrying ${p.carryAmount} ${p.carry.label}" else ""
         line(into, "$doing$carry", Palette.TEXT_DIM, 12f)
+        world.realm.fig(p.figureId)?.let { f ->
+            line(into, "${f.name} · once a ${f.occupation.label} of ${world.realm.colonyName(world.realm.events.firstOrNull { it.type == com.averythin.world.sim.HType.FOUNDED && it.colony == world.realm.playerColony }?.colony2 ?: -1)}", Palette.TEXT_DIM, 12f, 1f)
+        }
         val bed = world.bedOf(p)
         val room = if (bed >= 0) world.roomAt(bed) else null
         line(into, when {
@@ -193,6 +197,43 @@ class Inspector(private val ctx: Context, private val onPlan: (Person, Procedure
             barRow(into, "Opinion", r.opinion / 100f, Palette.mood(r.opinion), signed(r.opinion), centered = true)
             barRow(into, "Knows", r.familiarity, 0xFF8EC5FF.toInt(), "${(r.familiarity * 100).toInt()}%")
             if (back != null) line(into, "${other.name} thinks of ${p.name}: ${back.label().lowercase()} (${signed(back.opinion)})", Palette.TEXT_DIM, 11f, 2f)
+        }
+    }
+
+    private fun past(into: LinearLayout, world: World, p: Person) {
+        val rm = world.realm
+        val f = rm.fig(p.figureId)
+        if (f == null) { line(into, "Nothing is known of ${p.name}'s past.", Palette.TEXT_DIM); return }
+        line(into, f.name, Palette.TEXT, 16f).setTypeface(null, Typeface.BOLD)
+        val born = rm.events.firstOrNull { it.type == com.averythin.world.sim.HType.BORN && it.a == f.id }
+        line(into, if (born != null) "Born in year ${f.born}, ${rm.colonyName(born.colony)}." else "Born around year ${f.born}, before records began.", Palette.TEXT_DIM, 12f)
+        line(into, "Worked as a ${f.occupation.label} before coming here.", Palette.TEXT_DIM, 12f, 1f)
+        line(into, "Knows ${p.knows.size} stories of the world and its people.", Palette.TEXT_DIM, 12f, 1f)
+
+        header(into, "FAMILY")
+        val kin = rm.kinIds(f).mapNotNull { rm.fig(it) } +
+            listOfNotNull(rm.fig(f.mother), rm.fig(f.father)).flatMap { par -> listOfNotNull(rm.fig(par.mother), rm.fig(par.father)) }
+        if (kin.isEmpty()) line(into, "No family on record.", Palette.TEXT_DIM)
+        for (k in kin.distinctBy { it.id }) {
+            val word = rm.kinWord(f, k) ?: continue
+            val here = world.people.any { it.figureId == k.id }
+            val status = when {
+                here -> "here with ${if (p.female) "her" else "him"}"
+                k.alive -> "alive, aged ${k.age(world.year)}, in ${rm.colonyName(k.colony)}"
+                else -> "died in year ${k.died} ${k.deathCause}" + (rm.fig(k.killer)?.let { " at the hands of ${it.name}" } ?: "")
+            }
+            line(into, "${word.replaceFirstChar { it.uppercase() }}: ${k.name} — $status", if (k.alive) Palette.TEXT else Palette.TEXT_DIM, 13f, 4f)
+        }
+
+        header(into, "LIFE")
+        val events = f.events.map { rm.events[it] }.sortedWith(compareBy({ it.year }, { it.day }))
+        for (e in events.takeLast(40)) {
+            line(into, "Year ${e.year}", Palette.ACCENT, 11f, 6f)
+            line(into, rm.describe(e), Palette.TEXT, 13f, 0f)
+        }
+        if (p.talks.isNotEmpty()) {
+            header(into, "RECENT CONVERSATIONS")
+            for (t in p.talks.asReversed().take(12)) line(into, t, 0xFFB9D7FF.toInt(), 12.5f, 4f)
         }
     }
 

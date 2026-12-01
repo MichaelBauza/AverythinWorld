@@ -100,6 +100,14 @@ class Person(
     var speechUntil = 0L
     var nextAmbitionTick = 0L
     var failedTargets = HashMap<Int, Long>()
+    var lastName = ""
+    var figureId = -1
+    val knows = HashSet<Int>()          // history events this person knows about
+    val talks = ArrayList<String>()     // recent conversations, newest last
+    var lastHurtBy = -1
+    var lastHurtTick = -100000L
+
+    val fullName: String get() = if (lastName.isEmpty()) name else "$name $lastName"
 
     val tileX: Int get() = x.toInt().coerceIn(0, MAP_W - 1)
     val tileY: Int get() = y.toInt().coerceIn(0, MAP_H - 1)
@@ -233,7 +241,8 @@ class Person(
             if (mood < threshold) lowMoodTicks += 10 else lowMoodTicks = max(0, lowMoodTicks - 20)
             if (lowMoodTicks > 120) {
                 sulking = true
-                world.log("$name has had enough and is sulking.")
+                world.log("$name has had enough and is sulking.", LogKind.SOCIAL)
+                world.chronicle("$name, worn down by misery, withdrew from everyone for a while.", 1, listOf(this), 6f)
                 world.cancelAction(this)
             }
         } else if (mood > -25f) {
@@ -265,7 +274,8 @@ class Person(
                 world.log("$name learned the basics of ${s.label.lowercase()}.")
             } else {
                 remember(world, MemoryKind.LEVEL_UP, what = s.label.lowercase())
-                if (st.level % 2 == 0 || st.level >= 8) world.log("$name reached ${s.label} ${st.level}.")
+                if (st.level % 2 == 0 || st.level >= 8) world.log("$name reached ${s.label} ${st.level}.", LogKind.WORK)
+                if (st.level == 10) world.chronicle("$name mastered ${s.label.lowercase()}.", 2, listOf(this), 6f)
             }
         }
     }
@@ -295,7 +305,8 @@ class Person(
             if (a.progress >= 1f) {
                 a.done = true
                 remember(world, MemoryKind.AMBITION_DONE, what = a.describe().lowercase())
-                world.log("$name achieved a life goal: ${a.describe().lowercase()}!")
+                world.log("$name achieved a life goal: ${a.describe().lowercase()}!", LogKind.SOCIAL)
+                world.chronicle("$name achieved a life goal: ${a.describe().replaceFirstChar { it.lowercase() }}.", 2, listOf(this), 6f)
                 nextAmbitionTick = world.tick + TICKS_PER_DAY
             }
         }
@@ -375,8 +386,13 @@ class Person(
         speechUntil = world.tick + ticks
     }
 
+    fun addTalk(line: String) {
+        talks.add(line)
+        while (talks.size > 40) talks.removeAt(0)
+    }
+
     companion object {
-        private const val serialVersionUID = 2L
+        private const val serialVersionUID = 3L
         fun verbFor(s: Skill): String = when (s) {
             Skill.FORAGING -> "foraging"
             Skill.WOODCUTTING -> "cutting wood"
