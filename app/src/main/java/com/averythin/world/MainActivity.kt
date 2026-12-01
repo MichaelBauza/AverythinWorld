@@ -142,6 +142,8 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         tabScroll.addView(tabRow)
         inspectorBox.addView(tabScroll, lp(MATCH, WRAP))
         contentScroll = ScrollView(this)
+        // Don't rebuild the tab while the player is scrolling it.
+        contentScroll.setOnTouchListener { _, _ -> content.lastTouch = SystemClock.uptimeMillis(); false }
         content = TouchAwareLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dpi(8f)) }
         contentScroll.addView(content)
         val h = (resources.displayMetrics.heightPixels * 0.40f).toInt()
