@@ -1,0 +1,275 @@
+package com.averythin.world.sim
+
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.max
+
+object Social {
+
+    fun newRelation(world: World, a: Person, b: Person): Relation {
+        val pa = a.personality; val pb = b.personality
+        var compat = 6f * (pb.agreeableness) - 7f * abs(pa.openness - pb.openness) - 4f * abs(pa.extraversion - pb.extraversion) + 4f
+        if (b.has(Quirk.ABRASIVE) && !a.has(Quirk.THICK_SKINNED)) compat -= 8f
+        if (b.has(Quirk.KIND)) compat += 6f
+        if (b.has(Quirk.SUNNY)) compat += 3f
+        if (b.has(Quirk.GLOOMY)) compat -= 2f
+        // Chemistry is symmetric: derive it from both ids.
+        val lo = minOf(a.id, b.id); val hi = maxOf(a.id, b.id)
+        val r = java.util.Random(world.seed * 31 + lo * 977 + hi * 131)
+        var chem = r.nextFloat()
+        if (a.has(Quirk.ROMANTIC)) chem = (chem + 0.25f).coerceAtMost(1f)
+        val opinion = compat + world.rng.nextGaussian().toFloat() * 6f
+        return Relation(b.id, clamp(opinion, -100f, 100f), 0.05f + world.rng.nextFloat() * 0.2f, chem, compat)
+    }
+
+    fun dist(a: Person, b: Person) = hypot(a.x - b.x, a.y - b.y)
+
+    private fun canTalk(p: Person) = !p.asleep && !p.body.downed && p.action?.type != ActionType.FIGHT &&
+        p.action?.type != ActionType.BEING_TREATED && p.action?.type != ActionType.TREAT
+
+    /** Every 10 ticks: people near each other get to know each other; campfire chatter. */
+    fun ambient(world: World) {
+        val ps = world.people
+        for (a in ps) {
+            if (a.socialCooldown > 0) a.socialCooldown -= 10
+            if (!canTalk(a)) continue
+            for (b in ps) {
+                if (a === b || !canTalk(b)) continue
+                val d = dist(a, b)
+                if (d < 3.5f) {
+                    val r = a.relations[b.id] ?: continue
+                    r.familiarity = clamp(r.familiarity + 0.0003f, 0f, 1f)
+                    a.addNeed(Need.SOCIAL, 0.004f)
+                }
+            }
+            // Spontaneous talk when relaxing near others.
+            val relaxing = a.action?.type == ActionType.RELAX_FIRE || a.action?.type == ActionType.IDLE
+            if (relaxing && a.socialCooldown <= 0 && world.rng.nextFloat() < 0.08f + 0.05f * a.personality.extraversion) {
+                val b = ps.filter { it !== a && canTalk(it) && dist(a, it) < 3f && (a.relations[it.id]?.opinion ?: 0f) > -40f }
+                    .maxByOrNull { (a.relations[it.id]?.opinion ?: 0f) + world.rng.nextFloat() * 60f }
+                if (b != null) interact(world, a, b)
+            }
+        }
+    }
+
+    private fun <T> List<T>.randomOrNullR(world: World): T? = if (isEmpty()) null else this[world.rng.nextInt(size)]
+
+    enum class Kind { CHAT, JOKE, DEEP_TALK, TIPS, COMPLIMENT, COMFORT, GOSSIP, INSULT, ARGUE, FLIRT }
+
+    /** One social interaction initiated by [a] toward [b]. */
+    fun interact(world: World, a: Person, b: Person) {
+        val rng = world.rng
+        val rab = a.relations[b.id] ?: return
+        val rba = b.relations[a.id] ?: return
+        val pa = a.personality
+        val anger = a.emotions[Emotion.ANGER.ordinal]
+        val opts = ArrayList<Pair<Float, Kind>>()
+        opts.add(10f to Kind.CHAT)
+        opts.add(max(0.5f, 4f + 4f * pa.extraversion) to Kind.JOKE)
+        if (rab.familiarity > 0.3f && rab.opinion > 0) opts.add((4f + 4f * pa.openness) to Kind.DEEP_TALK)
+        val tipSkill = Skill.values().filter { it != Skill.SOCIAL && a.skill(it).level >= b.skill(it).level + 3 }.randomOrNullR(world)
+        if (tipSkill != null) opts.add((3f + 2f * pa.agreeableness) to Kind.TIPS)
+        if (rab.opinion > 0) opts.add(max(0.3f, 2f + 4f * pa.agreeableness + (if (a.has(Quirk.KIND)) 5f else 0f)) to Kind.COMPLIMENT)
+        if (b.emotions[Emotion.SADNESS.ordinal] > 15f && rab.opinion > -10 && (a.has(Quirk.KIND) || pa.agreeableness > 0.2f))
+            opts.add(10f to Kind.COMFORT)
+        if (world.people.size > 2 && a.relations.values.any { it.other != b.id && abs(it.opinion) > 30 })
+            opts.add(4f to Kind.GOSSIP)
+        var insultW = 0f
+        if (a.has(Quirk.ABRASIVE)) insultW += 3f
+        if (rab.opinion < -30) insultW += 2f
+        if (rab.opinion < 0) insultW += max(0f, -pa.agreeableness) * 1f
+        insultW *= 1f + anger / 20f
+        if (a.has(Quirk.KIND)) insultW = 0f
+        if (insultW > 0) opts.add(insultW to Kind.INSULT)
+        if (rab.opinion < -20 && anger > 10) opts.add(4f to Kind.ARGUE)
+        val partnerId = a.partnerId()
+        if (a.age >= 18 && b.age >= 18 && rab.chemistry > 0.55f && rab.opinion > 35 && rab.familiarity > 0.25f &&
+            (partnerId < 0 || partnerId == b.id))
+            opts.add((5f + (if (a.has(Quirk.ROMANTIC)) 5f else 0f)) to Kind.FLIRT)
+
+        var roll = rng.nextFloat() * opts.sumOf { it.first.toDouble() }.toFloat()
+        var kind = Kind.CHAT
+        for (o in opts) { roll -= o.first; if (roll <= 0f) { kind = o.second; break } }
+
+        // Will it land well?
+        val chance = clamp(0.55f + 0.03f * a.skill(Skill.SOCIAL).level + 0.003f * rba.opinion +
+            0.1f * b.personality.agreeableness + b.mood / 400f, 0.1f, 0.95f)
+        val success = rng.nextFloat() < chance
+
+        rab.familiarity = clamp(rab.familiarity + 0.025f, 0f, 1f)
+        rba.familiarity = clamp(rba.familiarity + 0.025f, 0f, 1f)
+        a.addNeed(Need.SOCIAL, 0.22f); b.addNeed(Need.SOCIAL, 0.18f)
+        a.addNeed(Need.FUN, 0.04f); b.addNeed(Need.FUN, 0.03f)
+        a.gainXp(world, Skill.SOCIAL, 12f); b.gainXp(world, Skill.SOCIAL, 6f)
+        a.socialCooldown = 90 + rng.nextInt(90)
+        b.socialCooldown = 60 + rng.nextInt(60)
+
+        when (kind) {
+            Kind.CHAT -> {
+                a.say(world, "…"); b.say(world, "…")
+                if (success) { a.remember(world, MemoryKind.NICE_CHAT, b.id); b.remember(world, MemoryKind.NICE_CHAT, a.id) }
+            }
+            Kind.JOKE -> {
+                a.say(world, "Ha!")
+                if (success) { b.say(world, "Haha!"); b.remember(world, MemoryKind.LAUGHED, a.id); a.remember(world, MemoryKind.NICE_CHAT, b.id) }
+                else a.remember(world, MemoryKind.JOKE_FLOPPED, b.id)
+            }
+            Kind.DEEP_TALK -> {
+                a.say(world, "…"); b.say(world, "…")
+                if (success) { a.remember(world, MemoryKind.DEEP_TALK, b.id); b.remember(world, MemoryKind.DEEP_TALK, a.id) }
+                else a.remember(world, MemoryKind.REBUFFED, b.id)
+            }
+            Kind.TIPS -> {
+                val s = tipSkill ?: Skill.FORAGING
+                a.say(world, "Try this")
+                b.gainXp(world, s, 40f + 8f * a.skill(s).level)
+                b.remember(world, MemoryKind.GOT_TIPS, a.id); a.remember(world, MemoryKind.GAVE_TIPS, b.id)
+            }
+            Kind.COMPLIMENT -> {
+                a.say(world, "Nice!")
+                if (success) b.remember(world, MemoryKind.COMPLIMENTED, a.id) else a.remember(world, MemoryKind.REBUFFED, b.id)
+            }
+            Kind.COMFORT -> {
+                a.say(world, "There, there")
+                if (success) b.remember(world, MemoryKind.COMFORTED, a.id) else a.remember(world, MemoryKind.REBUFFED, b.id)
+            }
+            Kind.GOSSIP -> gossip(world, a, b)
+            Kind.INSULT -> {
+                a.say(world, "Hmph!")
+                b.remember(world, MemoryKind.INSULTED, a.id)
+                world.log("${a.name} insulted ${b.name}.")
+                if (b.emotions[Emotion.ANGER.ordinal] > 12f || b.has(Quirk.ABRASIVE) || rng.nextFloat() < 0.25f) argue(world, a, b)
+            }
+            Kind.ARGUE -> argue(world, a, b)
+            Kind.FLIRT -> {
+                a.say(world, "♥")
+                val receptive = rba.opinion > 30 && rba.chemistry > 0.45f && (b.partnerId() < 0 || b.partnerId() == a.id)
+                if (receptive && success) {
+                    b.say(world, "♥")
+                    a.remember(world, MemoryKind.FLIRTED, b.id); b.remember(world, MemoryKind.FLIRTED, a.id)
+                    rab.flirts++; rba.flirts++
+                    if (!rab.partner && rab.flirts >= 3 && rab.opinion > 55 && rba.opinion > 55 && rab.familiarity > 0.45f) {
+                        rab.partner = true; rba.partner = true
+                        a.remember(world, MemoryKind.FELL_IN_LOVE, b.id); b.remember(world, MemoryKind.FELL_IN_LOVE, a.id)
+                        world.log("${a.name} and ${b.name} have fallen in love!")
+                    }
+                } else if (!rab.partner) {
+                    a.remember(world, MemoryKind.REJECTED, b.id)
+                    rab.flirts = 0
+                    world.log("${b.name} turned down ${a.name}'s advances.")
+                }
+            }
+        }
+        checkBond(world, a, b)
+        checkBond(world, b, a)
+    }
+
+    private fun gossip(world: World, a: Person, b: Person) {
+        val rng = world.rng
+        val pool = a.relations.values.filter { it.other != b.id && world.person(it.other) != null && abs(it.opinion) > 30 }
+        if (pool.isEmpty()) return
+        val subject = when {
+            a.has(Quirk.KIND) -> pool.maxByOrNull { it.opinion }!!
+            a.has(Quirk.ABRASIVE) -> pool.minByOrNull { it.opinion }!!
+            else -> pool[rng.nextInt(pool.size)]
+        }
+        if (a.has(Quirk.KIND) && subject.opinion < 0) return
+        a.say(world, "Psst…")
+        val trust = clamp((b.relations[a.id]!!.opinion + 50f) / 100f, 0.1f, 1f)
+        val strength = abs(subject.opinion) / 60f * trust * (0.6f + rng.nextFloat() * 0.8f)
+        val kind = if (subject.opinion > 0) MemoryKind.HEARD_PRAISE else MemoryKind.HEARD_BAD
+        b.remember(world, kind, subject.other, scale = strength)
+    }
+
+    private fun argue(world: World, a: Person, b: Person) {
+        a.say(world, "!"); b.say(world, "!")
+        a.remember(world, MemoryKind.ARGUED, b.id); b.remember(world, MemoryKind.ARGUED, a.id)
+        world.log("${a.name} and ${b.name} are arguing.")
+        // Arguments can turn into fist fights.
+        val aggrA = (1f - a.personality.agreeableness) / 2f + a.emotions[Emotion.ANGER.ordinal] / 40f + (if (a.has(Quirk.ABRASIVE)) 0.2f else 0f)
+        val aggrB = (1f - b.personality.agreeableness) / 2f + b.emotions[Emotion.ANGER.ordinal] / 40f + (if (b.has(Quirk.ABRASIVE)) 0.2f else 0f)
+        val hate = (a.relations[b.id]?.opinion ?: 0f) < -30 || (b.relations[a.id]?.opinion ?: 0f) < -30
+        val p = 0.22f * max(aggrA, aggrB) * (if (hate) 1.6f else 0.6f)
+        if (world.rng.nextFloat() < p && !a.body.downed && !b.body.downed &&
+            world.tick - a.lastFightTick > 2 * TICKS_PER_DAY && world.tick - b.lastFightTick > 2 * TICKS_PER_DAY) startFight(world, a, b)
+    }
+
+    fun startFight(world: World, a: Person, b: Person) {
+        if (world.fights.any { it.a == a.id || it.b == a.id || it.a == b.id || it.b == b.id }) return
+        world.cancelAction(a); world.cancelAction(b)
+        a.action = Action(ActionType.FIGHT, person = b.id)
+        b.action = Action(ActionType.FIGHT, person = a.id)
+        world.fights.add(Fight(a.id, b.id, 25 + world.rng.nextInt(30)))
+        a.lastFightTick = world.tick; b.lastFightTick = world.tick
+        world.log("${a.name} and ${b.name} are fighting!")
+        for (o in world.people) if (o !== a && o !== b && !o.asleep && dist(o, a) < 8f) o.remember(world, MemoryKind.SAW_FIGHT)
+    }
+
+    fun updateFights(world: World) {
+        val rng = world.rng
+        val it = world.fights.iterator()
+        while (it.hasNext()) {
+            val f = it.next()
+            val a = world.person(f.a); val b = world.person(f.b)
+            if (a == null || b == null) { it.remove(); continue }
+            f.ticksLeft--
+            if (world.tick % 4 == 0L) {
+                blow(world, a, b, f, true)
+                if (!b.body.downed && !b.body.dead) blow(world, b, a, f, false)
+            }
+            // A kind or calm bystander may break it up.
+            val breaker = world.people.firstOrNull { o ->
+                o !== a && o !== b && !o.asleep && !o.body.downed && dist(o, a) < 6f &&
+                    (o.has(Quirk.KIND) || o.personality.agreeableness > 0.4f)
+            }
+            val brokenUp = breaker != null && rng.nextFloat() < 0.03f
+            if (f.ticksLeft <= 0 || a.body.downed || b.body.downed || a.body.dead || b.body.dead || brokenUp) {
+                it.remove()
+                if (brokenUp) world.log("${breaker!!.name} broke up the fight.")
+                val loser = if (f.damageA > f.damageB) a else b
+                val winner = if (loser === a) b else a
+                loser.remember(world, MemoryKind.BEATEN_BY, winner.id)
+                winner.remember(world, MemoryKind.WON_FIGHT, loser.id)
+                winner.remember(world, MemoryKind.FOUGHT, loser.id)
+                if (!loser.body.dead) world.log("${winner.name} got the better of ${loser.name}.")
+                if (a.action?.type == ActionType.FIGHT) a.action = null
+                if (b.action?.type == ActionType.FIGHT) b.action = null
+                a.gainXp(world, Skill.ATHLETICS, 20f); b.gainXp(world, Skill.ATHLETICS, 20f)
+            }
+        }
+    }
+
+    private fun blow(world: World, att: Person, def: Person, f: Fight, attIsA: Boolean) {
+        val rng = world.rng
+        if (att.body.downed) return
+        val hitChance = clamp(0.5f + 0.025f * (att.skill(Skill.ATHLETICS).level - def.skill(Skill.ATHLETICS).level) +
+            0.2f * (att.body.sight - 1f) + 0.2f * (1f - def.body.moving), 0.15f, 0.85f)
+        if (rng.nextFloat() > hitChance) return
+        val power = (2f + rng.nextFloat() * 4f) * (1f + 0.04f * att.skill(Skill.ATHLETICS).level) * (0.3f + 0.7f * att.body.manipulation)
+        val kind = if (rng.nextFloat() < 0.12f) InjuryType.CUT else InjuryType.BRUISE
+        val res = def.body.hit(rng, kind, power, "a fight with ${att.name}")
+        if (attIsA) f.damageB += power else f.damageA += power
+        if (res.severe) {
+            def.remember(world, MemoryKind.HURT, what = res.text)
+            world.log("${def.name} ${res.text} in the fight with ${att.name}.")
+            res.lostPart?.let { def.remember(world, MemoryKind.LOST_LIMB, what = "my ${it.label}") }
+        }
+        def.say(world, "Oof!", 10)
+    }
+
+    /** Detect new friendships and rivalries for the log. */
+    private fun checkBond(world: World, a: Person, b: Person) {
+        val r = a.relations[b.id] ?: return
+        val back = b.relations[a.id] ?: return
+        if (!r.friendFlag && r.isFriend && back.isFriend) {
+            r.friendFlag = true; back.friendFlag = true
+            a.remember(world, MemoryKind.NEW_FRIEND, b.id); b.remember(world, MemoryKind.NEW_FRIEND, a.id)
+            world.log("${a.name} and ${b.name} are now friends.")
+        } else if (r.friendFlag && r.opinion < 10) r.friendFlag = false
+        if (!r.rivalFlag && r.isRival) {
+            r.rivalFlag = true
+            a.remember(world, MemoryKind.NEW_RIVAL, b.id)
+            world.log("${a.name} can't stand ${b.name} any more.")
+        } else if (r.rivalFlag && r.opinion > -5) r.rivalFlag = false
+    }
+}

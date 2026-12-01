@@ -1,0 +1,216 @@
+package com.averythin.world.ui
+
+import android.content.Context
+import android.graphics.Typeface
+import android.view.Gravity
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.averythin.world.sim.Emotion
+import com.averythin.world.sim.InjuryType
+import com.averythin.world.sim.Medicine
+import com.averythin.world.sim.Need
+import com.averythin.world.sim.Passion
+import com.averythin.world.sim.Person
+import com.averythin.world.sim.Procedure
+import com.averythin.world.sim.Skill
+import com.averythin.world.sim.World
+import com.averythin.world.sim.describeTrait
+import com.averythin.world.sim.signed
+import kotlin.math.abs
+
+enum class Tab(val label: String) {
+    OVERVIEW("Overview"), HEALTH("Health"), MIND("Mind"), SKILLS("Skills"),
+    PEOPLE("People"), MEMORIES("Memories"), DESIRES("Desires")
+}
+
+/** Fills [into] with the content of one inspector tab. */
+class Inspector(private val ctx: Context, private val onPlan: (Person, Procedure, com.averythin.world.sim.BodyPart?) -> Unit) {
+
+    private fun LinearLayout.add(v: android.view.View, top: Float = 0f) {
+        val p = lp(MATCH, WRAP)
+        p.topMargin = ctx.dpi(top)
+        addView(v, p)
+    }
+
+    private fun header(into: LinearLayout, t: String) = into.add(ctx.label(t, 12f, Palette.ACCENT, true), 10f)
+
+    private fun barRow(into: LinearLayout, name: String, value: Float, color: Int, right: String = "", centered: Boolean = false) {
+        val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        row.addView(ctx.label(name, 13f), lp(ctx.dpi(92f), WRAP))
+        row.addView(BarView(ctx, value, color, centered), lp(0, WRAP, 1f))
+        row.addView(ctx.label(right, 12f, Palette.TEXT_DIM).apply { gravity = Gravity.END }, lp(ctx.dpi(48f), WRAP))
+        into.add(row, 5f)
+    }
+
+    private fun line(into: LinearLayout, t: String, color: Int = Palette.TEXT, size: Float = 13f, top: Float = 3f): TextView {
+        val v = ctx.label(t, size, color)
+        into.add(v, top)
+        return v
+    }
+
+    fun build(into: LinearLayout, world: World, p: Person, tab: Tab) {
+        into.removeAllViews()
+        when (tab) {
+            Tab.OVERVIEW -> overview(into, world, p)
+            Tab.HEALTH -> health(into, world, p)
+            Tab.MIND -> mind(into, p)
+            Tab.SKILLS -> skills(into, p)
+            Tab.PEOPLE -> people(into, world, p)
+            Tab.MEMORIES -> memories(into, world, p)
+            Tab.DESIRES -> desires(into, world, p)
+        }
+    }
+
+    private fun overview(into: LinearLayout, world: World, p: Person) {
+        line(into, "“${p.thought}”", Palette.TEXT, 14f).apply { setTypeface(typeface, Typeface.ITALIC) }
+        val doing = p.action?.type?.label ?: if (p.asleep) "Sleeping" else "Thinking"
+        val carry = if (p.carryAmount > 0) " · carrying ${p.carryAmount} ${p.carry.label}" else ""
+        line(into, "$doing$carry", Palette.TEXT_DIM, 12f)
+        barRow(into, "Mood", p.mood / 100f, Palette.mood(p.mood), signed(p.mood), centered = true)
+        header(into, "NEEDS")
+        for (n in Need.values()) barRow(into, n.label, p.need(n), Palette.level(p.need(n)), "${(p.need(n) * 100).toInt()}%")
+        header(into, "FEELINGS")
+        for (e in Emotion.values()) {
+            val v = p.emotions[e.ordinal]
+            val c = when (e) { Emotion.JOY -> Palette.GOOD; Emotion.SADNESS -> 0xFF6FA8DC.toInt(); Emotion.ANGER -> Palette.BAD; Emotion.FEAR -> 0xFFB48EDB.toInt(); Emotion.STRESS -> Palette.OK }
+            barRow(into, e.label, v / 40f, c, v.toInt().toString())
+        }
+        val b = p.body
+        if (b.injuries.isNotEmpty() || b.missing.isNotEmpty()) {
+            header(into, "BODY")
+            line(into, "Pain ${(b.pain * 100).toInt()}% · Blood ${(b.blood * 100).toInt()}% · see Health tab", if (b.pain > 0.3f || b.blood < 0.7f) Palette.BAD else Palette.TEXT_DIM, 12f)
+        }
+    }
+
+    private fun health(into: LinearLayout, world: World, p: Person) {
+        val b = p.body
+        val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(BodyView(ctx, b), lp(WRAP, WRAP))
+        val caps = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(ctx.dpi(10f), 0, 0, 0) }
+        fun cap(name: String, v: Float) {
+            caps.addView(ctx.label("$name ${(v * 100).toInt()}%", 12f, Palette.TEXT), lp(MATCH, WRAP))
+            caps.addView(BarView(ctx, v, Palette.level(v)), lp(MATCH, WRAP).apply { bottomMargin = ctx.dpi(6f) })
+        }
+        cap("Consciousness", b.consciousness)
+        cap("Moving", b.moving)
+        cap("Hands", b.manipulation)
+        cap("Sight", b.sight)
+        cap("Breathing", b.breathing)
+        cap("Blood", b.blood)
+        caps.addView(ctx.label("Pain ${(b.pain * 100).toInt()}%", 12f, if (b.pain > 0.3f) Palette.BAD else Palette.TEXT), lp(MATCH, WRAP))
+        val bleed = b.bleedingPerHour()
+        if (bleed > 0.001f) caps.addView(ctx.label("Bleeding ${"%.1f".format(bleed * 100)}% blood / hour", 12f, Palette.BAD), lp(MATCH, WRAP))
+        row.addView(caps, lp(0, WRAP, 1f))
+        into.add(row)
+
+        header(into, "INJURIES")
+        if (b.injuries.isEmpty()) line(into, "None. Healthy.", Palette.TEXT_DIM)
+        for (inj in b.injuries.sortedByDescending { it.severity }) {
+            val tags = ArrayList<String>()
+            if (inj.bleedsNow) tags.add("bleeding")
+            if (inj.stitched) tags.add("stitched") else if (inj.tended) tags.add("bandaged")
+            if (inj.type == InjuryType.FRACTURE) tags.add(if (inj.boneSet) "set" else "not set")
+            val sev = when { inj.severity > 12 -> "severe"; inj.severity > 5 -> "moderate"; else -> "minor" }
+            line(into, "• ${inj.describe()} — $sev${if (tags.isEmpty()) "" else " (" + tags.joinToString() + ")"}",
+                if (inj.bleedsNow || inj.severity > 12) Palette.BAD else Palette.TEXT, 13f)
+            line(into, "   from ${inj.cause}", Palette.TEXT_DIM, 11f, 0f)
+        }
+        if (b.missing.isNotEmpty()) {
+            header(into, "MISSING")
+            line(into, b.missing.joinToString { it.label }, Palette.BAD)
+        }
+        if (b.scars.isNotEmpty()) {
+            header(into, "SCARS")
+            line(into, b.scars.joinToString(" · "), Palette.TEXT_DIM, 12f)
+        }
+
+        header(into, "TREATMENT")
+        val healers = world.people.filter { it !== p && it.skill(Skill.MEDICINE).level > 0 }.sortedByDescending { it.skill(Skill.MEDICINE).level }
+        line(into, if (healers.isEmpty()) "No one here has medical skill." else
+            "Healers: " + healers.take(3).joinToString { "${it.name} (${it.skill(Skill.MEDICINE).level})" }, Palette.TEXT_DIM, 12f)
+        val planned = world.procedures.filter { it.patient == p.id }
+        for (pl in planned) line(into, "Planned: ${pl.procedure.label}${pl.part?.let { " — ${it.label}" } ?: ""}" +
+            (world.person(pl.doctor)?.let { " (${it.name} is on it)" } ?: " (waiting for a healer)"), Palette.ACCENT, 12f)
+        val opts = Medicine.options(p).filter { o -> planned.none { it.procedure == o.first && it.part == o.second } }
+        if (opts.isEmpty() && planned.isEmpty()) line(into, "Nothing needs doing.", Palette.TEXT_DIM, 12f)
+        for ((proc, part) in opts) {
+            val best = world.people.filter { it !== p && it.skill(Skill.MEDICINE).level >= proc.minSkill }.maxByOrNull { it.skill(Skill.MEDICINE).level }
+            val label = "${proc.label}${part?.let { " — ${it.label}" } ?: ""}"
+            val sub = if (best == null) "needs Medicine ${proc.minSkill}+" else "best: ${best.name}"
+            val btn = ctx.chip("$label  ·  $sub") { onPlan(p, proc, part) }
+            btn.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            into.add(btn, 6f)
+        }
+        line(into, "Healers bandage, stitch and set bones on their own. Surgery and amputation wait for your go-ahead.", Palette.TEXT_DIM, 11f, 8f)
+    }
+
+    private fun mind(into: LinearLayout, p: Person) {
+        val per = p.personality
+        line(into, "${p.age} years old · ${if (p.female) "woman" else "man"}", Palette.TEXT_DIM, 12f)
+        header(into, "PERSONALITY")
+        barRow(into, "Curious", per.openness, 0xFF8EC5FF.toInt(), describeTrait(per.openness, "cautious", "curious").take(12), true)
+        barRow(into, "Diligent", per.conscientiousness, 0xFF8EC5FF.toInt(), describeTrait(per.conscientiousness, "careless", "diligent").take(12), true)
+        barRow(into, "Outgoing", per.extraversion, 0xFF8EC5FF.toInt(), describeTrait(per.extraversion, "reserved", "outgoing").take(12), true)
+        barRow(into, "Warm", per.agreeableness, 0xFF8EC5FF.toInt(), describeTrait(per.agreeableness, "cold", "warm").take(12), true)
+        barRow(into, "Nervous", per.neuroticism, 0xFF8EC5FF.toInt(), describeTrait(per.neuroticism, "steady", "nervous").take(12), true)
+        header(into, "QUIRKS")
+        for (q in per.quirks) {
+            line(into, q.label, Palette.TEXT, 14f).setTypeface(null, Typeface.BOLD)
+            line(into, q.desc, Palette.TEXT_DIM, 12f, 0f)
+        }
+        if (p.sulking) { header(into, "STATE"); line(into, "Sulking: ignores work and orders until their mood recovers.", Palette.BAD) }
+    }
+
+    private fun skills(into: LinearLayout, p: Person) {
+        for (s in Skill.values()) {
+            val st = p.skill(s)
+            val tag = buildString {
+                if (st.passion != Passion.NONE) append(if (st.passion == Passion.PASSIONATE) " ♥♥" else " ♥")
+                if (st.talent > 1.25f) append(" · natural talent")
+            }
+            line(into, "${s.label}  ${st.level}$tag", Palette.TEXT, 14f, 8f)
+            into.add(BarView(ctx, st.progress(), if (st.passion == Passion.PASSIONATE) Palette.ACCENT else 0xFF8EC5FF.toInt()), 3f)
+        }
+        line(into, "♥ interested · ♥♥ passionate. People learn by doing, by watching someone better nearby, and from tips in conversation.", Palette.TEXT_DIM, 11f, 10f)
+    }
+
+    private fun people(into: LinearLayout, world: World, p: Person) {
+        val rels = p.relations.values.sortedByDescending { it.opinion + if (it.partner) 200 else 0 }
+        if (rels.isEmpty()) line(into, "No one else is here.", Palette.TEXT_DIM)
+        for (r in rels) {
+            val other = world.person(r.other) ?: continue
+            val back = other.relations[p.id]
+            line(into, "${other.name} — ${r.label()}", Palette.TEXT, 14f, 8f).setTypeface(null, Typeface.BOLD)
+            barRow(into, "Opinion", r.opinion / 100f, Palette.mood(r.opinion), signed(r.opinion), centered = true)
+            barRow(into, "Knows", r.familiarity, 0xFF8EC5FF.toInt(), "${(r.familiarity * 100).toInt()}%")
+            if (back != null) line(into, "${other.name} thinks of ${p.name}: ${back.label().lowercase()} (${signed(back.opinion)})", Palette.TEXT_DIM, 11f, 2f)
+        }
+    }
+
+    private fun memories(into: LinearLayout, world: World, p: Person) {
+        val ms = p.memories.sortedByDescending { abs(it.current(world.tick)) }
+        if (ms.isEmpty()) line(into, "Nothing on their mind.", Palette.TEXT_DIM)
+        for (m in ms.take(40)) {
+            val v = m.current(world.tick)
+            val ago = (world.tick - m.tick) / 60
+            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            row.addView(ctx.label(p.memoryText(world, m), 13f), lp(0, WRAP, 1f))
+            row.addView(ctx.label(signed(v), 13f, if (v >= 0) Palette.GOOD else Palette.BAD, true).apply { gravity = Gravity.END }, lp(ctx.dpi(40f), WRAP))
+            into.add(row, 6f)
+            line(into, if (ago < 1) "just now" else if (ago < 48) "${ago}h ago" else "${ago / 24} days ago", Palette.TEXT_DIM, 11f, 0f)
+        }
+    }
+
+    private fun desires(into: LinearLayout, world: World, p: Person) {
+        header(into, "RIGHT NOW")
+        val wants = p.wants(world)
+        if (wants.isEmpty()) line(into, "Content for now.", Palette.TEXT_DIM)
+        for (w in wants.take(6)) line(into, "• $w")
+        header(into, "LIFE GOALS")
+        for (a in p.ambitions.sortedBy { it.done }) {
+            line(into, (if (a.done) "✓ " else "") + a.describe(), if (a.done) Palette.GOOD else Palette.TEXT, 14f, 8f)
+            if (!a.done) barRow(into, a.kind.label, a.progress, Palette.ACCENT, "${(a.progress * 100).toInt()}%")
+        }
+        if (p.ambitions.isEmpty()) line(into, "Still figuring out what they want from life.", Palette.TEXT_DIM)
+    }
+}

@@ -1,0 +1,410 @@
+package com.averythin.world.sim
+
+import java.io.Serializable
+import java.util.Random
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.sin
+
+class Fight(val a: Int, val b: Int, var ticksLeft: Int) : Serializable {
+    var damageA = 0f
+    var damageB = 0f
+    companion object { private const val serialVersionUID = 1L }
+}
+
+class World(val seed: Long) : Serializable {
+    val rng = Random(seed)
+    val tiles: Array<Tile> = Array(MAP_W * MAP_H) { Tile(Terrain.GRASS) }
+    val people = ArrayList<Person>()
+    val dead = ArrayList<Person>()
+    val logEntries = ArrayList<LogEntry>()
+    val fights = ArrayList<Fight>()
+    val procedures = ArrayList<PlannedProcedure>()
+    var tick: Long = 8L * TICKS_PER_HOUR
+    var weather = Weather.CLEAR
+    var food = 14
+    var wood = 12
+    var stone = 0
+    var fireLit = true
+    var fireFuelTicks = 120
+    var campX = MAP_W / 2
+    var campY = MAP_H / 2
+    var passableCount = 1
+    var snowSeenThisWinter = false
+    var nextId = 0
+
+    // ------------------------------------------------------------ time
+
+    val day: Int get() = (tick / TICKS_PER_DAY).toInt() + 1
+    val hour: Int get() = ((tick % TICKS_PER_DAY) / TICKS_PER_HOUR).toInt()
+    val hourF: Float get() = (tick % TICKS_PER_DAY).toFloat() / TICKS_PER_HOUR
+    val season: Season get() = Season.values()[((day - 1) / DAYS_PER_SEASON) % 4]
+    val year: Int get() = (day - 1) / (DAYS_PER_SEASON * 4) + 1
+    val isNight: Boolean get() = hour < 6 || hour >= 21
+
+    val temperature: Float
+        get() = season.baseTemp + 6f * sin(((hourF - 9f) / 24f) * 2f * PI.toFloat()) + weather.tempMod
+
+    /** 0 = full night, 1 = full day. */
+    val daylight: Float
+        get() {
+            val h = hourF
+            return when {
+                h < 5f || h >= 22f -> 0f
+                h < 7f -> (h - 5f) / 2f
+                h >= 19f -> 1f - (h - 19f) / 3f
+                else -> 1f
+            }
+        }
+
+    fun tile(x: Int, y: Int): Tile = tiles[idx(x, y)]
+    fun campTile(): Int = idx(campX, campY)
+    fun distToFire(x: Float, y: Float): Float = hypot(x - (campX + 0.5f), y - (campY + 0.5f))
+    fun nearFire(p: Person): Boolean = fireLit && distToFire(p.x, p.y) <= FIRE_RADIUS
+    fun person(id: Int): Person? = people.firstOrNull { it.id == id }
+    fun nameOf(id: Int): String = if (id < 0) "someone" else
+        (people.firstOrNull { it.id == id } ?: dead.firstOrNull { it.id == id })?.name ?: "someone"
+
+    fun log(text: String) {
+        logEntries.add(LogEntry(tick, text))
+        while (logEntries.size > 200) logEntries.removeAt(0)
+    }
+
+    // ------------------------------------------------------------ main loop
+
+    fun update() {
+        tick++
+        for (p in ArrayList(people)) Ai.step(this, p)
+        Social.updateFights(this)
+        if (tick % 10 == 0L) {
+            for (p in people) {
+                p.body.recompute()
+                p.updateFeelings(this)
+            }
+            Social.ambient(this)
+        }
+        if (tick % 30 == 0L) for (p in people) p.updateThought(this)
+        if (tick % TICKS_PER_HOUR == 0L) hourly()
+        if (tick % TICKS_PER_DAY == 0L) daily()
+        val deaths = people.filter { it.body.dead }
+        for (d in deaths) handleDeath(d)
+    }
+
+    private fun hourly() {
+        // Weather
+        if (rng.nextFloat() < 0.09f) {
+            val opts = when (season) {
+                Season.SPRING -> listOf(Weather.CLEAR, Weather.CLEAR, Weather.CLOUDY, Weather.RAIN, Weather.RAIN, Weather.STORM)
+                Season.SUMMER -> listOf(Weather.CLEAR, Weather.CLEAR, Weather.CLEAR, Weather.CLOUDY, Weather.STORM)
+                Season.AUTUMN -> listOf(Weather.CLEAR, Weather.CLOUDY, Weather.CLOUDY, Weather.RAIN, Weather.RAIN, Weather.STORM)
+                Season.WINTER -> listOf(Weather.CLEAR, Weather.CLOUDY, Weather.SNOW, Weather.SNOW)
+            }
+            val nw = opts[rng.nextInt(opts.size)]
+            if (nw != weather) {
+                weather = nw
+                log("The weather turns: ${nw.label.lowercase()}.")
+            }
+        }
+        if (weather == Weather.SNOW && !snowSeenThisWinter) {
+            snowSeenThisWinter = true
+            for (p in people) if (!p.asleep && p.personality.openness > -0.3f) p.remember(this, MemoryKind.FIRST_SNOW)
+        }
+        if (season != Season.WINTER) snowSeenThisWinter = false
+
+        // Campfire
+        if (fireLit) {
+            fireFuelTicks -= (TICKS_PER_HOUR * (if (season == Season.WINTER) 1.5f else 1f) * (if (weather == Weather.STORM) 1.5f else 1f)).toInt()
+            while (fireFuelTicks <= 0 && wood > 0) { wood--; fireFuelTicks += 150 }
+            if (fireFuelTicks <= 0) {
+                fireLit = false
+                log("The campfire has gone out. The camp needs wood.")
+                for (p in people) if (!p.asleep) p.remember(this, MemoryKind.FIRE_OUT)
+            }
+        } else if (wood > 0) {
+            wood--; fireFuelTicks = 150; fireLit = true
+            val lighter = people.filter { !it.asleep && !it.body.downed }.minByOrNull { distToFire(it.x, it.y) }
+            log("${lighter?.name ?: "Someone"} relit the campfire.")
+        }
+
+        for (p in people) {
+            val awake = !p.asleep && !p.body.downed
+            // Body: bleeding, healing
+            p.body.hourly(p.asleep || p.body.downed || p.action?.type == ActionType.RELAX_FIRE, p.need(Need.HUNGER) > 0.2f)
+            if (p.need(Need.HUNGER) <= 0f) {
+                p.body.blood -= 0.004f
+                if (p.body.blood < 0.25f) p.body.die("starvation")
+            }
+            // Bitter cold away from the fire bites fingers and toes.
+            if (p.need(Need.WARMTH) < 0.08f && !nearFire(p) && rng.nextFloat() < 0.15f) {
+                val part = listOf(BodyPart.LEFT_HAND, BodyPart.RIGHT_HAND, BodyPart.LEFT_FOOT, BodyPart.RIGHT_FOOT)[rng.nextInt(4)]
+                val res = p.body.hit(rng, InjuryType.FROSTBITE, 2f + rng.nextFloat() * 4f, "the cold", part)
+                p.remember(this, MemoryKind.HURT, what = res.text.replace("their", "my"))
+                log("${p.name} ${res.text} from the cold.")
+                res.lostPart?.let { p.remember(this, MemoryKind.LOST_LIMB, what = "my ${it.label}") }
+            }
+            // Weather on the skin
+            if (weather.wet && !nearFire(p)) {
+                if (p.has(Quirk.NATURE_LOVER)) { if (awake) p.remember(this, MemoryKind.ENJOYED_RAIN) }
+                else p.remember(this, MemoryKind.SOAKED)
+                p.addNeed(Need.HYGIENE, 0.05f)
+            }
+            if (weather == Weather.STORM && awake && p.personality.neuroticism > 0.1f && rng.nextFloat() < 0.5f)
+                p.remember(this, MemoryKind.STORM_SCARE)
+            if (hour == 6 && awake && p.personality.openness > -0.1f && weather != Weather.STORM && rng.nextFloat() < 0.6f)
+                p.remember(this, MemoryKind.SUNRISE)
+            if (isNight && awake && !p.has(Quirk.NIGHT_OWL) && distToFire(p.x, p.y) > 12f && p.personality.neuroticism > -0.2f &&
+                people.none { it !== p && hypot(it.x - p.x, it.y - p.y) < 5f })
+                p.remember(this, MemoryKind.DARK_ALONE)
+            if (isNight && awake && p.has(Quirk.NIGHT_OWL)) p.remember(this, MemoryKind.QUIET_NIGHT)
+            if (awake && p.has(Quirk.NATURE_LOVER) && treesAround(p.tileX, p.tileY, 3) >= 4) p.remember(this, MemoryKind.AMONG_TREES)
+            if (awake && p.has(Quirk.LONER) && people.count { it !== p && hypot(it.x - p.x, it.y - p.y) < 3.5f } >= 3)
+                p.remember(this, MemoryKind.CROWDED)
+            if (p.exploredThisHour > 25 && p.personality.openness > 0f) p.remember(this, MemoryKind.EXPLORED)
+            p.exploredThisHour = 0
+            // Opinions drift slowly back toward natural compatibility
+            for (r in p.relations.values) r.opinion += (r.compat - r.opinion) * 0.01f
+            p.updateAmbitions(this)
+            p.failedTargets.entries.removeAll { it.value < tick }
+        }
+
+        // Bushes
+        for (t in tiles) if (t.feature == Feature.BUSH && t.berries == 0) {
+            if (season != Season.WINTER) t.regrow -= TICKS_PER_HOUR
+            if (t.regrow <= 0) t.berries = 3 + rng.nextInt(3)
+        }
+    }
+
+    private fun daily() {
+        // A few new trees sprout next to old ones.
+        var sprouted = 0
+        repeat(60) {
+            if (sprouted >= 3) return@repeat
+            val x = rng.nextInt(MAP_W); val y = rng.nextInt(MAP_H)
+            val t = tile(x, y)
+            if (t.terrain == Terrain.GRASS && t.feature == Feature.NONE && treesAround(x, y, 1) > 0 &&
+                hypot((x - campX).toFloat(), (y - campY).toFloat()) > 6f && people.none { it.tileX == x && it.tileY == y }) {
+                t.feature = Feature.TREE; sprouted++
+            }
+        }
+    }
+
+    fun treesAround(x: Int, y: Int, r: Int): Int {
+        var n = 0
+        for (yy in y - r..y + r) for (xx in x - r..x + r) if (inMap(xx, yy) && tile(xx, yy).feature == Feature.TREE) n++
+        return n
+    }
+
+    // ------------------------------------------------------------ helpers used by AI
+
+    fun cancelAction(p: Person) {
+        val a = p.action ?: return
+        if (a.target >= 0 && tiles[a.target].reservedBy == p.id) tiles[a.target].reservedBy = -1
+        a.plan?.let { if (it.doctor == p.id) it.doctor = -1 }
+        p.action = null
+        p.path = null
+    }
+
+    fun rollAmbition(p: Person): Ambition? {
+        val per = p.personality
+        val opts = ArrayList<Pair<Float, Ambition>>()
+        val passionate = Skill.values().filter { p.skill(it).passion != Passion.NONE && it != Skill.ATHLETICS }
+        for (s in passionate) {
+            val t = (p.skill(s).level + 5).coerceAtMost(20)
+            if (p.ambitions.none { it.kind == AmbitionKind.MASTER_SKILL && it.skill == s && !it.done })
+                opts.add((if (p.skill(s).passion == Passion.PASSIONATE) 3f else 1.5f) to Ambition(AmbitionKind.MASTER_SKILL, s, t))
+        }
+        val friends = p.relations.values.count { it.isFriend }
+        opts.add((1f + per.extraversion * 1.5f) to Ambition(AmbitionKind.MAKE_FRIENDS, null, (friends + 2).coerceAtMost(people.size - 1).coerceAtLeast(1)))
+        if (p.partnerId() < 0) opts.add((0.8f + (if (p.has(Quirk.ROMANTIC)) 3f else 0f)) to Ambition(AmbitionKind.FIND_LOVE, null, 1))
+        opts.add((0.8f + per.agreeableness + per.neuroticism * 0.5f) to Ambition(AmbitionKind.BE_LIKED, null, 25))
+        val exploredPct = p.exploredCount * 100 / max(1, passableCount)
+        if (exploredPct < 80) opts.add((0.8f + per.openness * 2f) to Ambition(AmbitionKind.EXPLORE, null, (exploredPct + 30).coerceAtMost(90)))
+        opts.add((0.8f + per.conscientiousness * 1.5f) to Ambition(AmbitionKind.PROVIDE, null, p.foodDelivered + 30))
+        val valid = opts.filter { it.first > 0f && p.ambitions.none { a -> !a.done && a.kind == it.second.kind && a.skill == it.second.skill } }
+        if (valid.isEmpty()) return null
+        var r = rng.nextFloat() * valid.sumOf { it.first.toDouble() }.toFloat()
+        for (o in valid) { r -= o.first; if (r <= 0f) return o.second }
+        return valid.last().second
+    }
+
+    fun handleDeath(p: Person) {
+        cancelAction(p)
+        people.remove(p)
+        dead.add(p)
+        fights.removeAll { it.a == p.id || it.b == p.id }
+        procedures.removeAll { it.patient == p.id }
+        for (t in tiles) if (t.reservedBy == p.id) t.reservedBy = -1
+        log("${p.name} has died (${p.body.causeOfDeath}).")
+        for (o in people) {
+            val r = o.relations[p.id] ?: continue
+            if (r.partner) { o.remember(this, MemoryKind.DEATH_PARTNER, p.id); r.partner = false }
+            else if (r.opinion >= 20f) o.remember(this, MemoryKind.DEATH_FRIEND, p.id, scale = 0.6f + r.opinion / 100f)
+            else if (r.opinion > -20f) o.remember(this, MemoryKind.DEATH_SOMEONE, p.id)
+            o.relations.remove(p.id)
+            if (o.action?.person == p.id) cancelAction(o)
+        }
+    }
+
+    // ------------------------------------------------------------ player orders
+
+    fun designate(i: Int, d: Designation): Boolean {
+        val t = tiles[i]
+        val ok = when (d) {
+            Designation.CHOP -> t.feature == Feature.TREE
+            Designation.HARVEST -> t.feature == Feature.BUSH
+            Designation.MINE -> t.feature == Feature.BOULDER
+            Designation.NONE -> true
+        }
+        if (ok) t.designation = d
+        return ok
+    }
+
+    fun orderPerson(p: Person, tile: Int) {
+        val t = tiles[tile]
+        val type = if (t.feature == Feature.TREE || t.feature == Feature.BUSH || t.feature == Feature.BOULDER) OrderType.WORK else OrderType.MOVE
+        if (type == OrderType.MOVE && !t.passable) return
+        p.order = Order(type, tile)
+        if (p.asleep) {
+            p.asleep = false
+            p.remember(this, MemoryKind.WOKEN_UP)
+        }
+        cancelAction(p)
+    }
+
+    fun planProcedure(patient: Person, proc: Procedure, part: BodyPart?) {
+        if (procedures.any { it.patient == patient.id && it.procedure == proc && it.part == part }) return
+        procedures.add(PlannedProcedure(patient.id, proc, part))
+        log("${proc.label}${part?.let { " (${it.label})" } ?: ""} planned for ${patient.name}.")
+    }
+
+    // ------------------------------------------------------------ generation
+
+    companion object {
+        private const val serialVersionUID = 1L
+
+        fun create(seed: Long): World {
+            val w = World(seed)
+            w.generate()
+            return w
+        }
+    }
+
+    private fun noise(seedOff: Int, x: Float, y: Float): Float {
+        fun hash(ix: Int, iy: Int): Float {
+            var h = ix * 374761393 + iy * 668265263 + (seed.toInt() + seedOff) * 1442695041
+            h = (h xor (h ushr 13)) * 1274126177
+            h = h xor (h ushr 16)
+            return (h and 0xffff) / 65535f
+        }
+        fun smooth(t: Float) = t * t * (3 - 2 * t)
+        val x0 = floor(x).toInt(); val y0 = floor(y).toInt()
+        val fx = smooth(x - x0); val fy = smooth(y - y0)
+        val a = hash(x0, y0); val b = hash(x0 + 1, y0); val c = hash(x0, y0 + 1); val d = hash(x0 + 1, y0 + 1)
+        return (a + (b - a) * fx) + ((c + (d - c) * fx) - (a + (b - a) * fx)) * fy
+    }
+
+    private fun fbm(off: Int, x: Float, y: Float): Float {
+        var v = 0f; var amp = 0.5f; var f = 1f / 14f
+        repeat(4) { v += noise(off + it * 17, x * f, y * f) * amp; amp *= 0.5f; f *= 2f }
+        return v / 0.9375f
+    }
+
+    private fun generate() {
+        for (y in 0 until MAP_H) for (x in 0 until MAP_W) {
+            val h = fbm(1, x.toFloat(), y.toFloat())
+            val m = fbm(99, x.toFloat(), y.toFloat())
+            val t = tile(x, y)
+            t.terrain = when {
+                h < 0.30f -> Terrain.WATER
+                h < 0.34f -> Terrain.SAND
+                h > 0.70f -> Terrain.ROCKY
+                m < 0.35f -> Terrain.DIRT
+                else -> Terrain.GRASS
+            }
+            when (t.terrain) {
+                Terrain.ROCKY -> if (rng.nextFloat() < 0.22f) t.feature = Feature.BOULDER
+                Terrain.GRASS -> {
+                    if (m > 0.56f && rng.nextFloat() < 0.45f) t.feature = Feature.TREE
+                    else if (rng.nextFloat() < 0.035f) t.feature = Feature.BUSH
+                }
+                Terrain.DIRT -> if (rng.nextFloat() < 0.04f) t.feature = Feature.TREE
+                else -> {}
+            }
+        }
+        // Camp: the dry spot closest to the centre with plenty of land around it.
+        var best = idx(MAP_W / 2, MAP_H / 2); var bestScore = Float.MAX_VALUE
+        for (y in 10 until MAP_H - 10) for (x in 10 until MAP_W - 10) {
+            var land = 0
+            for (yy in y - 5..y + 5) for (xx in x - 5..x + 5) if (tile(xx, yy).terrain != Terrain.WATER) land++
+            val score = hypot((x - MAP_W / 2).toFloat(), (y - MAP_H / 2).toFloat()) + (121 - land) * 2f
+            if (score < bestScore) { bestScore = score; best = idx(x, y) }
+        }
+        campX = ix(best); campY = iy(best)
+        for (yy in campY - 4..campY + 4) for (xx in campX - 4..campX + 4) {
+            val t = tile(xx, yy)
+            if (hypot((xx - campX).toFloat(), (yy - campY).toFloat()) <= 4.2f) {
+                t.terrain = if (abs(xx - campX) + abs(yy - campY) <= 2) Terrain.DIRT else Terrain.GRASS
+                t.feature = Feature.NONE
+            }
+        }
+        tile(campX, campY).feature = Feature.CAMPFIRE
+        // Make sure there is food, wood and water within reach.
+        placeNear(Feature.BUSH, 5, 6, 10)
+        placeNear(Feature.TREE, 8, 7, 14)
+        placeNear(Feature.BOULDER, 3, 8, 16)
+        if (tiles.none { it.terrain == Terrain.WATER }) {
+            val px = (campX + 9).coerceAtMost(MAP_W - 4); val py = campY
+            for (yy in py - 2..py + 2) for (xx in px - 2..px + 2) if (inMap(xx, yy)) { tile(xx, yy).terrain = Terrain.WATER; tile(xx, yy).feature = Feature.NONE }
+        }
+        for (t in tiles) if (t.feature == Feature.BUSH) t.berries = 3 + rng.nextInt(3)
+        passableCount = tiles.count { it.passable }
+
+        val names = Names.pick(rng, 6)
+        for ((i, n) in names.withIndex()) {
+            val angle = i / 6f * 2f * PI.toFloat()
+            var sx = campX + (2.5f * kotlin.math.cos(angle)).toInt()
+            var sy = campY + (2.5f * sin(angle)).toInt()
+            if (!tile(sx, sy).passable) { sx = campX + 1; sy = campY + 1 }
+            people.add(Names.makePerson(this, nextId++, n.first, n.second, sx + 0.5f, sy + 0.5f))
+        }
+        // Someone in the group knows how to patch people up.
+        if (people.maxOf { it.skill(Skill.MEDICINE).level } < 3) {
+            val healer = people[rng.nextInt(people.size)]
+            val old = healer.skill(Skill.MEDICINE)
+            healer.skills[Skill.MEDICINE.ordinal] = SkillState(3 + rng.nextInt(3), 0f, old.talent, Passion.INTERESTED)
+        }
+        for (a in people) for (b in people) if (a !== b) a.relations[b.id] = Social.newRelation(this, a, b)
+        for (p in people) {
+            Ai.markExplored(this, p)
+            p.exploredThisHour = 0
+            rollAmbition(p)?.let { p.ambitions.add(it) }
+            if (rng.nextFloat() < 0.5f) rollAmbition(p)?.let { p.ambitions.add(it) }
+            p.updateFeelings(this)
+            p.updateThought(this)
+        }
+        log("Six settlers make camp. Day 1 of ${season.label}, year 1.")
+    }
+
+    private fun placeNear(f: Feature, count: Int, minR: Int, maxR: Int) {
+        var have = 0
+        for (t in tiles.indices) {
+            val d = hypot((ix(t) - campX).toFloat(), (iy(t) - campY).toFloat())
+            if (tiles[t].feature == f && d <= maxR) have++
+        }
+        var tries = 0
+        while (have < count && tries++ < 500) {
+            val x = campX + rng.nextInt(maxR * 2 + 1) - maxR
+            val y = campY + rng.nextInt(maxR * 2 + 1) - maxR
+            if (!inMap(x, y)) continue
+            val d = hypot((x - campX).toFloat(), (y - campY).toFloat())
+            val t = tile(x, y)
+            if (d < minR || d > maxR || t.terrain == Terrain.WATER || t.feature != Feature.NONE) continue
+            if (f == Feature.BOULDER) t.terrain = Terrain.ROCKY
+            t.feature = f
+            have++
+        }
+    }
+}

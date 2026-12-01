@@ -1,0 +1,378 @@
+package com.averythin.world.sim
+
+import java.io.Serializable
+import java.util.BitSet
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+enum class ActionType(val label: String, val skill: Skill?) {
+    IDLE("Idling", null),
+    WANDER("Wandering", null),
+    EXPLORE("Exploring", null),
+    GO_TO("Walking", null),
+    EAT_STORE("Eating", null),
+    EAT_BUSH("Eating berries", null),
+    SLEEP("Sleeping", null),
+    SOCIALIZE("Socializing", Skill.SOCIAL),
+    RELAX_FIRE("Relaxing by the fire", null),
+    WASH("Washing", null),
+    HARVEST("Harvesting berries", Skill.FORAGING),
+    CHOP("Chopping wood", Skill.WOODCUTTING),
+    MINE("Mining", Skill.MINING),
+    DELIVER("Hauling to camp", null),
+    SULK("Sulking", null),
+    FIGHT("Fighting", Skill.ATHLETICS),
+    TREAT("Treating a patient", Skill.MEDICINE),
+    BEING_TREATED("Being treated", null),
+    DOWNED("Collapsed", null)
+}
+
+class Action(
+    val type: ActionType,
+    val target: Int = -1,
+    val person: Int = -1,
+    val ordered: Boolean = false,
+    val plan: PlannedProcedure? = null
+) : Serializable {
+    var stage = 0          // 0 = walking, 1 = doing
+    var timer = 0
+    var duration = 0
+    var dest = -1          // tile we are walking to
+
+    companion object { private const val serialVersionUID = 1L }
+}
+
+enum class OrderType { MOVE, WORK }
+
+class Order(val type: OrderType, val tile: Int) : Serializable {
+    companion object { private const val serialVersionUID = 1L }
+}
+
+class Person(
+    val id: Int,
+    val name: String,
+    val age: Int,
+    val female: Boolean,
+    val personality: Personality,
+    val color: Int,
+    val skin: Int,
+    var x: Float,
+    var y: Float
+) : Serializable {
+    var prevX = x
+    var prevY = y
+    val needs = FloatArray(Need.values().size) { 0.8f }
+    val skills: Array<SkillState> = Array(Skill.values().size) { SkillState(0, 0f, 1f, Passion.NONE) }
+    val memories = ArrayList<Memory>()
+    val relations = HashMap<Int, Relation>()
+    val ambitions = ArrayList<Ambition>()
+    val emotions = FloatArray(Emotion.values().size)
+    val body = Body()
+    val explored = BitSet(MAP_W * MAP_H)
+    var exploredCount = 0
+    var exploredThisHour = 0
+
+    var mood = 0f
+    var stateLabel = "Calm"
+    var thought = ""
+    var action: Action? = null
+    var order: Order? = null
+    var path: IntArray? = null
+    var pathPos = 0
+    var carry = CarryKind.NONE
+    var carryAmount = 0
+    var asleep = false
+    var sleptByFire = false
+    var sulking = false
+    var lowMoodTicks = 0
+    var foodDelivered = 0
+    var socialCooldown = 0
+    var lastFightTick = -100000L
+    var speech = ""
+    var speechUntil = 0L
+    var nextAmbitionTick = 0L
+    var failedTargets = HashMap<Int, Long>()
+
+    val tileX: Int get() = x.toInt().coerceIn(0, MAP_W - 1)
+    val tileY: Int get() = y.toInt().coerceIn(0, MAP_H - 1)
+    val tile: Int get() = idx(tileX, tileY)
+    val pronoun: String get() = if (female) "she" else "he"
+
+    fun need(n: Need): Float = needs[n.ordinal]
+    fun setNeed(n: Need, v: Float) { needs[n.ordinal] = clamp(v, 0f, 1f) }
+    fun addNeed(n: Need, v: Float) { setNeed(n, needs[n.ordinal] + v) }
+    fun skill(s: Skill): SkillState = skills[s.ordinal]
+    fun has(q: Quirk) = personality.has(q)
+
+    fun partnerId(): Int = relations.values.firstOrNull { it.partner }?.other ?: -1
+
+    // ---------------------------------------------------------------- memories
+
+    /** Judge an event through this person's personality, then remember it. */
+    fun remember(world: World, kind: MemoryKind, about: Int = -1, what: String = "", scale: Float = 1f) {
+        val p = personality
+        var m = kind.mood * scale
+        if (m < 0) {
+            m *= 1f + 0.35f * p.neuroticism
+            if (has(Quirk.THIN_SKINNED)) m *= 1.4f
+            if (has(Quirk.THICK_SKINNED)) m *= 0.6f
+            if (kind == MemoryKind.SOAKED && has(Quirk.HATES_RAIN)) m *= 2f
+            if (kind == MemoryKind.STORM_SCARE) m *= 1f + 0.5f * p.neuroticism
+        } else {
+            m *= 1f - 0.15f * p.neuroticism
+            if (kind == MemoryKind.SUNRISE || kind == MemoryKind.EXPLORED || kind == MemoryKind.FIRST_SNOW) m *= 1f + 0.4f * p.openness
+            if (kind == MemoryKind.ATE_MEAL && has(Quirk.GLUTTON)) m *= 1.8f
+        }
+        if (kind.social) {
+            m *= 1f + 0.3f * p.extraversion
+            if (has(Quirk.CHATTERBOX)) m *= 1.3f
+            if (has(Quirk.LONER)) m *= 0.7f
+        }
+        // Stacking: repeated memories of the same kind about the same person count for less.
+        val same = memories.filter { it.kind == kind && it.about == about }
+        if (same.size >= kind.maxStack) {
+            val oldest = same.minByOrNull { it.tick }
+            if (oldest != null) memories.remove(oldest)
+        }
+        val stackFactor = 1f / (1f + 0.5f * same.size.coerceAtMost(kind.maxStack - 1))
+        memories.add(Memory(kind, world.tick, m * stackFactor, about, what))
+
+        if (about >= 0 && kind.opinion != 0f) {
+            val r = relations[about]
+            if (r != null) {
+                var o = kind.opinion * scale
+                if (o < 0 && has(Quirk.THICK_SKINNED)) o *= 0.6f
+                if (o < 0 && has(Quirk.THIN_SKINNED)) o *= 1.3f
+                if (o > 0) o *= 1f + 0.2f * p.agreeableness
+                r.opinion = clamp(r.opinion + o, -100f, 100f)
+            }
+        }
+    }
+
+    fun memoryText(world: World, m: Memory): String =
+        m.kind.fill(m.kind.text, world.nameOf(m.about), m.what)
+
+    // ---------------------------------------------------------------- feelings
+
+    fun updateFeelings(world: World) {
+        val now = world.tick
+        memories.removeAll { abs(it.current(now)) < 0.25f }
+        for (i in emotions.indices) emotions[i] = 0f
+        var memMood = 0f
+        for (m in memories) {
+            val c = m.current(now)
+            memMood += c
+            if (c > 0) emotions[Emotion.JOY.ordinal] += c
+            else emotions[m.kind.emotion.let { if (it == Emotion.JOY) Emotion.SADNESS else it }.ordinal] += -c
+        }
+        val h = need(Need.HUNGER); val e = need(Need.ENERGY); val s = need(Need.SOCIAL)
+        val f = need(Need.FUN); val w = need(Need.WARMTH); val hy = need(Need.HYGIENE)
+        if (h < 0.35f) emotions[Emotion.STRESS.ordinal] += (0.35f - h) * 50f
+        if (e < 0.25f) emotions[Emotion.STRESS.ordinal] += (0.25f - e) * 40f
+        if (s < 0.35f) emotions[Emotion.SADNESS.ordinal] += (0.35f - s) * 35f
+        if (f < 0.3f) emotions[Emotion.SADNESS.ordinal] += (0.3f - f) * 25f
+        if (w < 0.4f) {
+            emotions[Emotion.STRESS.ordinal] += (0.4f - w) * 25f
+            emotions[Emotion.SADNESS.ordinal] += (0.4f - w) * 15f
+        }
+        if (hy < 0.25f) emotions[Emotion.SADNESS.ordinal] += (0.25f - hy) * 15f
+        val pain = body.pain
+        emotions[Emotion.STRESS.ordinal] += pain * 30f
+        if (body.blood < 0.7f) emotions[Emotion.FEAR.ordinal] += (0.7f - body.blood) * 60f
+        if (body.missing.any { it.severable }) emotions[Emotion.SADNESS.ordinal] += 3f
+
+        var base = -5f * personality.neuroticism + 3f * personality.extraversion
+        if (has(Quirk.SUNNY)) base += 8f
+        if (has(Quirk.GLOOMY)) base -= 8f
+        var needMood = 0f
+        val weights = floatArrayOf(45f, 32f, 22f, 16f, 30f, 10f)
+        for (n in Need.values()) {
+            val v = need(n)
+            if (v < 0.5f) needMood -= (0.5f - v) * 2f * weights[n.ordinal]
+        }
+        if (needs.all { it > 0.65f }) needMood += 6f
+        if (partnerId() >= 0) base += 4f
+        needMood -= body.pain * 40f
+
+        mood = clamp(base + memMood + needMood, -100f, 100f)
+
+        var best = -1
+        var bestV = 7f
+        for (i in emotions.indices) {
+            if (i == Emotion.JOY.ordinal && mood < 0f) continue
+            if (emotions[i] > bestV) { bestV = emotions[i]; best = i }
+        }
+        stateLabel = when {
+            body.dead -> "Dead"
+            body.downed -> "Collapsed"
+            sulking -> "Sulking"
+            asleep -> "Asleep"
+            body.pain > 0.45f -> "In agony"
+            body.pain > 0.2f -> "In pain"
+            best == Emotion.JOY.ordinal -> if (mood > 40) "Cheerful" else "Happy"
+            best == Emotion.SADNESS.ordinal -> if (bestV > 25) "Miserable" else "Gloomy"
+            best == Emotion.ANGER.ordinal -> if (bestV > 20) "Furious" else "Irritable"
+            best == Emotion.FEAR.ordinal -> "Anxious"
+            best == Emotion.STRESS.ordinal -> if (bestV > 20) "Frazzled" else "Tense"
+            mood > 15 -> "Content"
+            mood < -25 -> "Unhappy"
+            else -> "Calm"
+        }
+
+        // Breakdowns: a long stretch of misery makes them sulk.
+        val threshold = -45f + 10f * personality.neuroticism
+        if (!sulking) {
+            if (mood < threshold) lowMoodTicks += 10 else lowMoodTicks = max(0, lowMoodTicks - 20)
+            if (lowMoodTicks > 120) {
+                sulking = true
+                world.log("$name has had enough and is sulking.")
+                world.cancelAction(this)
+            }
+        } else if (mood > -25f) {
+            sulking = false
+            lowMoodTicks = 0
+            world.log("$name is feeling better and stops sulking.")
+        }
+    }
+
+    // ---------------------------------------------------------------- skills
+
+    fun learnRate(s: Skill): Float {
+        val st = skill(s)
+        var r = st.talent * st.passion.learn * (1f + 0.15f * personality.openness)
+        if (has(Quirk.QUICK_LEARNER)) r *= 1.5f
+        r *= clamp(1f + mood / 250f, 0.6f, 1.25f)
+        return r
+    }
+
+    fun gainXp(world: World, s: Skill, amount: Float) {
+        val st = skill(s)
+        if (st.level >= 20) return
+        st.xp += amount * learnRate(s)
+        while (st.xp >= st.xpToNext() && st.level < 20) {
+            st.xp -= st.xpToNext()
+            st.level++
+            if (st.level == 1) {
+                remember(world, MemoryKind.LEARNED_BASICS, what = s.label.lowercase())
+                world.log("$name learned the basics of ${s.label.lowercase()}.")
+            } else {
+                remember(world, MemoryKind.LEVEL_UP, what = s.label.lowercase())
+                if (st.level % 2 == 0 || st.level >= 8) world.log("$name reached ${s.label} ${st.level}.")
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- desires
+
+    fun updateAmbitions(world: World) {
+        for (a in ambitions) {
+            if (a.done) continue
+            a.progress = when (a.kind) {
+                AmbitionKind.MASTER_SKILL -> skill(a.skill ?: Skill.FORAGING).level.toFloat() / a.target
+                AmbitionKind.MAKE_FRIENDS -> relations.values.count { it.isFriend }.toFloat() / a.target
+                AmbitionKind.FIND_LOVE -> if (partnerId() >= 0) 1f else
+                    (relations.values.maxOfOrNull { if (it.chemistry > 0.5f) it.opinion / 100f else 0f } ?: 0f) * 0.8f
+                AmbitionKind.BE_LIKED -> {
+                    val ops = world.people.filter { it.id != id }.mapNotNull { it.relations[id]?.opinion }
+                    if (ops.isEmpty()) 0f else ops.average().toFloat() / a.target
+                }
+                AmbitionKind.EXPLORE -> exploredCount * 100f / world.passableCount / a.target
+                AmbitionKind.PROVIDE -> foodDelivered.toFloat() / a.target
+            }.coerceIn(0f, 1f)
+            if (a.progress >= 1f) {
+                a.done = true
+                remember(world, MemoryKind.AMBITION_DONE, what = a.describe().lowercase())
+                world.log("$name achieved a life goal: ${a.describe().lowercase()}!")
+                nextAmbitionTick = world.tick + TICKS_PER_DAY
+            }
+        }
+        if (ambitions.none { !it.done } && world.tick >= nextAmbitionTick) {
+            val a = world.rollAmbition(this)
+            if (a != null) {
+                ambitions.add(a)
+                world.log("$name has a new dream: ${a.describe().lowercase()}.")
+            }
+        }
+        while (ambitions.size > 6) ambitions.removeAt(ambitions.indexOfFirst { it.done }.coerceAtLeast(0))
+    }
+
+    fun activeAmbition(kind: AmbitionKind): Ambition? = ambitions.firstOrNull { !it.done && it.kind == kind }
+
+    /** Short-term wants, in plain words, strongest first. */
+    fun wants(world: World): List<String> {
+        val out = ArrayList<Pair<Float, String>>()
+        if (need(Need.HUNGER) < 0.45f) out.add((1 - need(Need.HUNGER)) to "Wants something to eat")
+        if (need(Need.ENERGY) < 0.35f) out.add((1 - need(Need.ENERGY)) to "Wants to sleep")
+        if (need(Need.SOCIAL) < 0.5f) {
+            val fav = favourite(world)
+            out.add((1 - need(Need.SOCIAL)) to if (fav != null) "Wants to talk to ${fav.name}" else "Wants some company")
+        }
+        if (need(Need.WARMTH) < 0.5f) out.add((1 - need(Need.WARMTH)) to "Wants to sit by the fire")
+        if (need(Need.FUN) < 0.45f) out.add((1 - need(Need.FUN)) to
+            if (personality.openness > 0.2f) "Wants to see somewhere new" else "Wants to relax")
+        if (need(Need.HYGIENE) < 0.35f) out.add((1 - need(Need.HYGIENE)) to "Wants to wash")
+        val crush = relations.values.filter { !it.partner && it.label() == "Crush" }.maxByOrNull { it.opinion }
+        if (crush != null && partnerId() < 0) out.add(0.4f to "Wants to be closer to ${world.nameOf(crush.other)}")
+        for (s in Skill.values()) if (skill(s).passion == Passion.PASSIONATE && s != Skill.ATHLETICS && s != Skill.SOCIAL)
+            out.add(0.2f to "Wants to spend time ${verbFor(s)}")
+        return out.sortedByDescending { it.first }.map { it.second }
+    }
+
+    fun favourite(world: World): Person? = relations.values
+        .filter { it.opinion > 0 }
+        .maxByOrNull { it.opinion + it.familiarity * 30 + if (it.partner) 50 else 0 }
+        ?.let { world.person(it.other) }
+
+    fun updateThought(world: World) {
+        val c = ArrayList<Pair<Float, String>>()
+        if (sulking) c.add(100f to "Leave me alone.")
+        if (asleep) { thought = "Zzz…"; return }
+        if (body.downed) { thought = if (body.blood < 0.6f) "Everything's going dark…" else "I can't get up…"; return }
+        if (body.pain > 0.3f) c.add(90f to "It hurts so much.")
+        if (body.bleedingPerHour() > 0.01f) c.add(85f to "I'm bleeding. Someone help me.")
+        if (need(Need.HUNGER) < 0.25f) c.add(80f to "I'm so hungry…")
+        if (need(Need.ENERGY) < 0.2f) c.add(70f to "I can barely keep my eyes open.")
+        if (need(Need.WARMTH) < 0.3f) c.add(70f to "Brr… I'm freezing.")
+        if (need(Need.SOCIAL) < 0.25f) c.add(50f to "I could really use some company.")
+        if (need(Need.FUN) < 0.25f) c.add(45f to "I'm bored out of my mind.")
+        if (need(Need.HYGIENE) < 0.2f) c.add(30f to "I need a wash.")
+        val strongest = memories.maxByOrNull { abs(it.current(world.tick)) }
+        if (strongest != null) {
+            val v = abs(strongest.current(world.tick))
+            c.add(v * 4f to strongest.kind.fill(strongest.kind.thought, world.nameOf(strongest.about), strongest.what))
+        }
+        val crush = relations.values.firstOrNull { !it.partner && it.label() == "Crush" }
+        if (crush != null) c.add(22f to "I can't stop thinking about ${world.nameOf(crush.other)}.")
+        val p = partnerId()
+        if (p >= 0) c.add(14f to "I'm lucky to have ${world.nameOf(p)}.")
+        val amb = ambitions.firstOrNull { !it.done }
+        if (amb != null) c.add(12f to "One day I'll ${amb.describe().replaceFirstChar { it.lowercase() }}.")
+        val a = action
+        if (a != null && a.type.skill != null && a.type.skill != Skill.SOCIAL && skill(a.type.skill).passion == Passion.PASSIONATE)
+            c.add(18f to "I love ${verbFor(a.type.skill)}.")
+        if (c.isEmpty()) c.add(1f to if (mood > 10) "Life's not bad out here." else "Just getting by.")
+        // Small random wobble so the inner voice doesn't sit on one line forever.
+        thought = c.maxByOrNull { it.first * (0.8f + world.rng.nextFloat() * 0.4f) }!!.second
+    }
+
+    fun say(world: World, text: String, ticks: Int = 40) {
+        speech = text
+        speechUntil = world.tick + ticks
+    }
+
+    companion object {
+        private const val serialVersionUID = 1L
+        fun verbFor(s: Skill): String = when (s) {
+            Skill.FORAGING -> "foraging"
+            Skill.WOODCUTTING -> "cutting wood"
+            Skill.MINING -> "mining"
+            Skill.SOCIAL -> "talking with people"
+            Skill.ATHLETICS -> "moving around"
+            Skill.MEDICINE -> "healing people"
+        }
+    }
+}
+
+@Suppress("unused")
+private fun minOf3(a: Int, b: Int, c: Int) = min(a, min(b, c))

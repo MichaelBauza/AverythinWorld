@@ -1,0 +1,210 @@
+package com.averythin.world.sim
+
+import java.io.Serializable
+import kotlin.math.abs
+import kotlin.math.pow
+
+enum class Quirk(val label: String, val desc: String) {
+    SUNNY("Sunny", "Sees the bright side of things. Mood +8."),
+    GLOOMY("Gloomy", "Expects the worst. Mood -8."),
+    CHATTERBOX("Chatterbox", "Needs company often and enjoys talks more."),
+    LONER("Loner", "Needs little company; crowds wear them down."),
+    GLUTTON("Glutton", "Gets hungry faster and loves a good meal."),
+    WORKHORSE("Workhorse", "Works 20% faster and likes to keep busy."),
+    IDLER("Idler", "Works 20% slower and gets bored quickly."),
+    NIGHT_OWL("Night owl", "Sleeps by day and enjoys the quiet night."),
+    THIN_SKINNED("Thin-skinned", "Feels bad things 40% harder."),
+    THICK_SKINNED("Thick-skinned", "Bad things hurt 40% less."),
+    KIND("Kind", "Compliments, comforts and speaks well of others."),
+    ABRASIVE("Abrasive", "Blunt; insults people and speaks ill of them."),
+    NATURE_LOVER("Nature lover", "Happy among trees; rain doesn't bother them."),
+    HATES_RAIN("Hates rain", "Getting wet ruins their day."),
+    QUICK_LEARNER("Quick learner", "Learns skills 50% faster."),
+    ROMANTIC("Romantic", "Falls for people easily.");
+
+    companion object {
+        val conflicts = listOf(
+            SUNNY to GLOOMY, CHATTERBOX to LONER, WORKHORSE to IDLER,
+            THIN_SKINNED to THICK_SKINNED, KIND to ABRASIVE, NATURE_LOVER to HATES_RAIN
+        )
+        fun clash(a: Quirk, b: Quirk): Boolean =
+            conflicts.any { (x, y) -> (x == a && y == b) || (x == b && y == a) }
+    }
+}
+
+/** Five personality sliders, each -1..1, plus quirks. */
+class Personality(
+    val openness: Float,
+    val conscientiousness: Float,
+    val extraversion: Float,
+    val agreeableness: Float,
+    val neuroticism: Float,
+    val quirks: List<Quirk>
+) : Serializable {
+    fun has(q: Quirk): Boolean = q in quirks
+
+    companion object { private const val serialVersionUID = 1L }
+}
+
+/** Every remembered event. mood = base mood effect, opinion = effect on the opinion of [who]. */
+enum class MemoryKind(
+    val text: String,
+    val thought: String,
+    val mood: Float,
+    val emotion: Emotion,
+    val halfLifeHours: Float,
+    val maxStack: Int,
+    val opinion: Float = 0f,
+    val social: Boolean = false
+) {
+    ATE_MEAL("Ate from the camp store", "That meal hit the spot.", 4f, Emotion.JOY, 6f, 1),
+    ATE_RAW("Ate berries off the bush", "Berries again. Better than nothing.", 1f, Emotion.JOY, 4f, 1),
+    SLEPT_GROUND("Slept on the bare ground", "My back aches from sleeping on the ground.", -6f, Emotion.SADNESS, 14f, 1),
+    SLEPT_BY_FIRE("Slept by the warm fire", "I slept well by the fire.", 3f, Emotion.JOY, 12f, 1),
+    WOKEN_UP("Was woken up early", "Why did I have to get up so early?", -3f, Emotion.ANGER, 6f, 1),
+    SOAKED("Got soaked in the rain", "I'm soaked through.", -5f, Emotion.SADNESS, 5f, 1),
+    ENJOYED_RAIN("Enjoyed the rain", "I love the smell of rain.", 4f, Emotion.JOY, 5f, 1),
+    STORM_SCARE("Frightened by the storm", "That thunder scared me half to death.", -6f, Emotion.FEAR, 4f, 1),
+    SUNRISE("Watched a beautiful sunrise", "What a sunrise this morning.", 5f, Emotion.JOY, 10f, 1),
+    DARK_ALONE("Alone in the dark, far from camp", "It's so dark out here. I don't like it.", -5f, Emotion.FEAR, 3f, 1),
+    FIRST_SNOW("Saw the first snow", "Snow! Everything looks new.", 6f, Emotion.JOY, 24f, 1),
+    FIRE_OUT("The campfire went out", "The fire's gone out. We need wood.", -4f, Emotion.SADNESS, 6f, 1),
+    WASHED("Washed in the water", "I feel clean again.", 2f, Emotion.JOY, 6f, 1),
+    AMONG_TREES("Enjoyed being among the trees", "I feel at home among the trees.", 3f, Emotion.JOY, 6f, 1),
+    QUIET_NIGHT("Enjoyed the quiet night", "The night is so peaceful.", 3f, Emotion.JOY, 8f, 1),
+    CROWDED("Felt crowded", "Too many people. I need some space.", -3f, Emotion.STRESS, 2f, 1),
+    GOOD_WORK("Did satisfying work", "I love this kind of work.", 2f, Emotion.JOY, 4f, 1),
+    EXPLORED("Found a new corner of the land", "I found a place I'd never seen.", 3f, Emotion.JOY, 8f, 2),
+    LEVEL_UP("Got better at {what}", "I'm getting good at {what}.", 5f, Emotion.JOY, 12f, 2),
+    LEARNED_BASICS("Learned the basics of {what}", "I'm starting to get the hang of {what}.", 6f, Emotion.JOY, 18f, 2),
+    AMBITION_DONE("Achieved a life goal: {what}", "I did it. I really did it.", 20f, Emotion.JOY, 120f, 1),
+
+    NICE_CHAT("Had a nice chat with {who}", "{who} is good company.", 4f, Emotion.JOY, 8f, 3, 4f, true),
+    DEEP_TALK("Had a deep talk with {who}", "{who} really understands me.", 7f, Emotion.JOY, 16f, 2, 8f, true),
+    LAUGHED("Laughed at {who}'s joke", "{who} is so funny.", 5f, Emotion.JOY, 8f, 3, 5f, true),
+    JOKE_FLOPPED("{who} didn't laugh at my joke", "Tough crowd. {who} didn't even smile.", -2f, Emotion.SADNESS, 6f, 2, -2f, true),
+    GOT_TIPS("Learned a trick from {who}", "{who} showed me a good trick.", 3f, Emotion.JOY, 10f, 2, 4f, true),
+    GAVE_TIPS("Taught {who} something", "I like helping {who} learn.", 3f, Emotion.JOY, 10f, 2, 3f, true),
+    COMPLIMENTED("{who} complimented me", "{who} said something really nice to me.", 6f, Emotion.JOY, 12f, 2, 10f, true),
+    COMFORTED("{who} comforted me", "{who} was there for me.", 8f, Emotion.JOY, 16f, 1, 14f, true),
+    INSULTED("{who} insulted me", "I can't believe what {who} said to me.", -9f, Emotion.ANGER, 18f, 3, -8f, true),
+    ARGUED("Argued with {who}", "{who} is impossible.", -7f, Emotion.ANGER, 12f, 2, -6f, true),
+    REBUFFED("{who} brushed me off", "{who} didn't want to talk to me.", -4f, Emotion.SADNESS, 8f, 2, -5f, true),
+    FLIRTED("Flirted with {who}", "I think {who} likes me.", 6f, Emotion.JOY, 12f, 2, 8f, true),
+    REJECTED("{who} turned me down", "{who} doesn't feel the same way.", -10f, Emotion.SADNESS, 36f, 1, -6f, true),
+    FELL_IN_LOVE("Fell in love with {who}", "I can't stop thinking about {who}.", 15f, Emotion.JOY, 96f, 1, 25f, true),
+    HEARD_PRAISE("Heard good things about {who}", "People say {who} is a good sort.", 0f, Emotion.JOY, 24f, 3, 6f, true),
+    HEARD_BAD("Heard bad things about {who}", "I've heard things about {who}.", 0f, Emotion.ANGER, 24f, 3, -6f, true),
+    NEW_FRIEND("Became friends with {who}", "I'm glad {who} and I are friends.", 6f, Emotion.JOY, 48f, 2, 0f, true),
+    NEW_RIVAL("Fell out with {who}", "I can't stand {who}.", -5f, Emotion.ANGER, 48f, 2, 0f, true),
+
+    HURT("Got hurt: {what}", "It hurts. I {what}.", -8f, Emotion.FEAR, 24f, 3),
+    LOST_LIMB("Lost {what}", "I'll never get {what} back.", -25f, Emotion.SADNESS, 240f, 3),
+    SAW_FIGHT("Saw a fight", "People came to blows today.", -3f, Emotion.FEAR, 8f, 1),
+    FOUGHT("Got in a fight with {who}", "I can't believe it came to blows with {who}.", -6f, Emotion.ANGER, 24f, 2, -10f, true),
+    BEATEN_BY("{who} beat me up", "{who} beat me up. I won't forget it.", -12f, Emotion.ANGER, 48f, 2, -20f, true),
+    WON_FIGHT("Beat {who} in a fight", "{who} had it coming.", 2f, Emotion.ANGER, 24f, 1, -10f, true),
+    TENDED_BY("{who} tended my wounds", "{who} patched me up.", 5f, Emotion.JOY, 24f, 2, 10f, true),
+    SAVED_BY("{who} saved my life", "I owe {who} my life.", 12f, Emotion.JOY, 240f, 1, 35f, true),
+    BOTCHED_BY("{who} botched my treatment", "{who} made it worse.", -10f, Emotion.ANGER, 72f, 1, -20f, true),
+    SURGERY_AWAKE("Had surgery while awake", "I felt every cut of that surgery.", -10f, Emotion.FEAR, 48f, 1),
+    SAVED_LIFE("Saved {who}'s life", "I saved {who}'s life today.", 10f, Emotion.JOY, 72f, 2, 10f, true),
+    LOST_PATIENT("Lost {who} under my hands", "I couldn't save {who}.", -14f, Emotion.SADNESS, 120f, 1, 0f, true),
+    DEATH_FRIEND("{who} died", "I miss {who}.", -14f, Emotion.SADNESS, 168f, 3, 0f, true),
+    DEATH_PARTNER("Lost {who}, my partner", "How do I go on without {who}?", -35f, Emotion.SADNESS, 480f, 1, 0f, true),
+    DEATH_SOMEONE("{who} died", "Poor {who}.", -4f, Emotion.SADNESS, 48f, 3, 0f, true);
+
+    fun fill(s: String, who: String, what: String): String = s.replace("{who}", who).replace("{what}", what)
+}
+
+class Memory(
+    val kind: MemoryKind,
+    val tick: Long,
+    val strength: Float,
+    val about: Int = -1,
+    val what: String = ""
+) : Serializable {
+    fun current(now: Long): Float {
+        val hours = (now - tick).toFloat() / TICKS_PER_HOUR
+        return strength * 0.5f.pow(hours / kind.halfLifeHours)
+    }
+
+    companion object { private const val serialVersionUID = 1L }
+}
+
+class SkillState(var level: Int, var xp: Float, val talent: Float, val passion: Passion) : Serializable {
+    fun xpToNext(): Float = 60f * (level + 1).toFloat().pow(1.6f)
+    fun progress(): Float = clamp(xp / xpToNext(), 0f, 1f)
+
+    companion object { private const val serialVersionUID = 1L }
+}
+
+class Relation(
+    val other: Int,
+    var opinion: Float,
+    var familiarity: Float,
+    val chemistry: Float,
+    val compat: Float
+) : Serializable {
+    var partner = false
+    var friendFlag = false
+    var rivalFlag = false
+    var flirts = 0
+
+    fun label(): String = when {
+        partner -> "Partner"
+        opinion >= 60 && familiarity >= 0.4f -> "Close friend"
+        opinion >= 25 && familiarity >= 0.2f -> "Friend"
+        opinion <= -50 -> "Enemy"
+        opinion <= -20 -> "Rival"
+        chemistry > 0.6f && opinion > 30 && familiarity > 0.25f -> "Crush"
+        familiarity < 0.1f -> "Stranger"
+        else -> "Acquaintance"
+    }
+
+    val isFriend: Boolean get() = opinion >= 25 && familiarity >= 0.2f
+    val isRival: Boolean get() = opinion <= -20
+
+    companion object { private const val serialVersionUID = 1L }
+}
+
+enum class AmbitionKind(val label: String) {
+    MASTER_SKILL("Master a craft"),
+    MAKE_FRIENDS("Make close friends"),
+    FIND_LOVE("Find love"),
+    BE_LIKED("Be well liked"),
+    EXPLORE("Explore the land"),
+    PROVIDE("Provide for the camp")
+}
+
+class Ambition(val kind: AmbitionKind, val skill: Skill?, val target: Int) : Serializable {
+    var progress = 0f
+    var done = false
+
+    fun describe(): String = when (kind) {
+        AmbitionKind.MASTER_SKILL -> "Reach level $target in ${skill?.label}"
+        AmbitionKind.MAKE_FRIENDS -> "Have $target friends"
+        AmbitionKind.FIND_LOVE -> "Find a partner"
+        AmbitionKind.BE_LIKED -> "Be liked by everyone (average opinion $target+)"
+        AmbitionKind.EXPLORE -> "See $target% of the land"
+        AmbitionKind.PROVIDE -> "Bring $target berries to camp"
+    }
+
+    companion object { private const val serialVersionUID = 1L }
+}
+
+fun describeTrait(v: Float, low: String, high: String): String = when {
+    v > 0.6f -> "Very $high"
+    v > 0.2f -> high.replaceFirstChar { it.uppercase() }
+    v < -0.6f -> "Very $low"
+    v < -0.2f -> low.replaceFirstChar { it.uppercase() }
+    else -> "Balanced"
+}
+
+fun signed(v: Float): String {
+    val r = Math.round(v)
+    return if (r > 0) "+$r" else "$r"
+}
+
+@Suppress("unused")
+fun absMax(a: Float, b: Float): Float = if (abs(a) > abs(b)) a else b
