@@ -54,6 +54,7 @@ enum class Structure(
     BED("Bed", 6, 0, 130, false, 1f, false, "A real bed. Each person claims one. Private bedrooms are best."),
     TABLE("Table", 5, 0, 110, true, 1f, false, "People enjoy eating at a table."),
     STOOL("Stool", 2, 0, 50, false, 0.4f, false, "A place to sit. Adds a little comfort to a room."),
+    TORCH("Torch", 1, 0, 40, false, 0.2f, false, "Lights up the dark from dusk to dawn. Walls and people cast shadows against it."),
     STOVE("Stove", 2, 6, 150, true, 0f, false, "Cooks berries into meals. Needs a cook."),
     HEARTH("Hearth", 0, 8, 150, true, 1.5f, false, "Warms the room it is in."),
     WORKBENCH("Workbench", 6, 0, 140, true, 0f, false, "Carpentry and carving: clubs, statuettes."),

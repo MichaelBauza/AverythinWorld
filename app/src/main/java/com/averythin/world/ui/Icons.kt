@@ -14,7 +14,7 @@ import com.averythin.world.sim.Weather
 enum class Icon {
     SELECT, AXE, PICK, BASKET, HAMMER, ZONE, ZONE_OFF, LOG, REMOVE, CANCEL, CLOSE, FOLLOW,
     BERRY, MEAL, WOOD, STONE, SUN, MOON, CLOUD, RAIN, STORM, SNOW,
-    PAUSE, PLAY, FF, FFF, WALL, STONE_WALL, DOOR, FLOOR, BED, TABLE, STOOL, STOVE, HEARTH, ROOM, CHECK, HEART, CROSS, PERSON,
+    PAUSE, PLAY, FF, FFF, WALL, STONE_WALL, DOOR, FLOOR, BED, TABLE, STOOL, TORCH, STOVE, HEARTH, ROOM, CHECK, HEART, CROSS, PERSON,
     ORE, IRON, SAND, GLASS, GRAIN, TOBACCO, FLAX, CLOTH, ALE, CIGAR, CIGARETTE,
     WORKBENCH, FORGE, KILN, LOOM, BREWERY, RACK, FIELD, SHOVEL, ITEM, ORDERS,
     MEAT, HIDE, LEATHER, FUR, TANRACK, BOW, HUNT;
@@ -28,6 +28,7 @@ enum class Icon {
             Structure.BED -> BED
             Structure.TABLE -> TABLE
             Structure.STOOL -> STOOL
+            Structure.TORCH -> TORCH
             Structure.STOVE -> STOVE
             Structure.HEARTH -> HEARTH
             Structure.WORKBENCH -> WORKBENCH
@@ -215,6 +216,11 @@ object Icons {
             Icon.STOOL -> {
                 fill(WOOD_C); r.set(X(6f), Y(7f), X(18f), Y(11f)); c.drawRoundRect(r, u, u, p)
                 stroke(WOOD_D, sw); c.drawLine(X(8f), Y(11f), X(7f), Y(19f), p); c.drawLine(X(16f), Y(11f), X(17f), Y(19f), p)
+            }
+            Icon.TORCH -> {
+                stroke(WOOD_D, sw * 1.4f); c.drawLine(X(12f), Y(22f), X(12f), Y(11f), p)
+                fill(FIRE_C); path.reset(); path.moveTo(X(12f), Y(2f)); path.quadTo(X(18f), Y(8f), X(12f), Y(12f)); path.quadTo(X(6f), Y(8f), X(12f), Y(2f)); c.drawPath(path, p)
+                fill(0xFFFFD166.toInt()); c.drawCircle(X(12f), Y(8.5f), 1.7f * u, p)
             }
             Icon.STOVE -> {
                 fill(0xFF6E7378.toInt()); r.set(X(4f), Y(6f), X(20f), Y(21f)); c.drawRoundRect(r, 2 * u, 2 * u, p)

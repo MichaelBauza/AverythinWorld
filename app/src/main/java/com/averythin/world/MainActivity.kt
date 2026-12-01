@@ -10,6 +10,12 @@ import android.os.SystemClock
 import android.view.Choreographer
 import android.view.Gravity
 import android.view.View
+import android.content.res.ColorStateList
+import android.widget.SeekBar
+import com.averythin.world.sim.ActionType
+import com.averythin.world.sim.Weather
+import com.averythin.world.ui.SoundEngine
+import kotlin.math.hypot
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -99,6 +105,14 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     private lateinit var guide: LinearLayout
     private lateinit var inspector: Inspector
 
+    private lateinit var menu: FrameLayout
+    private lateinit var menuCard: LinearLayout
+    private lateinit var sound: SoundEngine
+    private var menuOpen = false
+    private var speedBeforeMenu = 1
+    private var confirmLoad = ""
+    private var menuNote = ""
+
     private var sheetOpen = false
     private var tab = Tab.OVERVIEW
     private var speed = 1
@@ -114,12 +128,14 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     private val handler = Handler(Looper.getMainLooper())
 
     private val saveFile by lazy { File(filesDir, "world7.sav") }
+    private val manualFile by lazy { File(filesDir, "world7_manual.sav") }
     private val prefs by lazy { getSharedPreferences("averythin", Context.MODE_PRIVATE) }
 
     companion object { const val TICKS_PER_SECOND = 10f }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        sound = SoundEngine(prefs)
         window.statusBarColor = 0xFF14171B.toInt()
         window.navigationBarColor = 0xFF14171B.toInt()
         inspector = Inspector(this, { lastBuiltFor = ""; refreshSheet(true) }) { p, proc, part -> world.planProcedure(p, proc, part); lastBuiltFor = "" }
@@ -197,13 +213,19 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         val top = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(8f), dpi(8f), dpi(8f), 0) }
         hud = HudView(this)
         top.addView(hud, lp(MATCH, WRAP))
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP }
         val pScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         portraits = PortraitStrip(this) { p -> select(p); game.centerOn(p.x, p.y) }
         pScroll.addView(portraits)
-        row.addView(pScroll, lp(0, WRAP, 1f))
+        top.addView(pScroll, lp(MATCH, WRAP).apply { topMargin = dpi(4f) })
+
+        // Time controls sit on their own row under the portraits, with the alerts beside them.
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val aScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        alertRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        aScroll.addView(alertRow)
+        row.addView(aScroll, lp(0, WRAP, 1f))
         speedCtl = SpeedControl(this) { s -> speed = s }
-        row.addView(speedCtl, lp(WRAP, WRAP).apply { topMargin = dpi(8f) })
+        row.addView(speedCtl, lp(WRAP, WRAP).apply { leftMargin = dpi(6f) })
         val thoughtsBtn = label("💭", 16f).apply {
             gravity = Gravity.CENTER
             setPadding(dpi(10f), dpi(6f), dpi(10f), dpi(6f))
@@ -211,12 +233,15 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
             paintIt()
             setOnClickListener { game.showThoughts = !game.showThoughts; paintIt(); game.invalidate() }
         }
-        row.addView(thoughtsBtn, lp(WRAP, WRAP).apply { topMargin = dpi(8f); leftMargin = dpi(6f) })
-        top.addView(row, lp(MATCH, WRAP).apply { topMargin = dpi(4f) })
-        val aScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-        alertRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        aScroll.addView(alertRow)
-        top.addView(aScroll, lp(MATCH, WRAP))
+        row.addView(thoughtsBtn, lp(WRAP, WRAP).apply { leftMargin = dpi(6f) })
+        val menuBtn = label("☰", 18f).apply {
+            gravity = Gravity.CENTER
+            setPadding(dpi(12f), dpi(4f), dpi(12f), dpi(4f))
+            background = rounded(0x66101418, 14f)
+            setOnClickListener { openMenu() }
+        }
+        row.addView(menuBtn, lp(WRAP, WRAP).apply { leftMargin = dpi(6f) })
+        top.addView(row, lp(MATCH, WRAP).apply { topMargin = dpi(2f) })
         toastCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         top.addView(toastCol, lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
         root.addView(top, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
@@ -241,7 +266,160 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         guide = card(20f).apply { visibility = View.GONE }
         root.addView(guide, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER).apply { setMargins(dpi(24f), 0, dpi(24f), 0) })
 
+        menu = FrameLayout(this).apply {
+            visibility = View.GONE
+            setBackgroundColor(0xCC0E1114.toInt())
+            isClickable = true
+            setOnClickListener { closeMenu() }
+        }
+        menuCard = card(20f)
+        val menuScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(menuCard, lp(MATCH, WRAP)) }
+        menu.addView(menuScroll, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER).apply { setMargins(dpi(20f), dpi(24f), dpi(20f), dpi(24f)) })
+        root.addView(menu, FrameLayout.LayoutParams(MATCH, MATCH))
+
         setContentView(root)
+    }
+
+    // ================================================================== pause menu
+
+    private fun stamp(): String = "Year ${world.year} · Day ${world.dayOfYear + 1} · ${world.season.label}"
+
+    private fun openMenu() {
+        if (!ready || menuOpen) return
+        menuOpen = true
+        speedBeforeMenu = speed
+        speed = 0; speedCtl.speed = 0; speedCtl.invalidate()
+        confirmLoad = ""; menuNote = ""
+        menu.visibility = View.VISIBLE
+        rebuildMenu()
+        sound.play(SoundEngine.FX_TICK)
+    }
+
+    private fun closeMenu() {
+        if (!menuOpen) return
+        menuOpen = false
+        menu.visibility = View.GONE
+        speed = speedBeforeMenu; speedCtl.speed = speed; speedCtl.invalidate()
+    }
+
+    private fun doManualSave() {
+        if (!ready) return
+        menuNote = try {
+            SaveGame.save(world, manualFile)
+            SaveGame.save(world, saveFile)
+            val st = stamp()
+            prefs.edit().putString("info_manual", st).putString("info_auto", st).apply()
+            "Game saved."
+        } catch (e: Exception) { "Could not save the game." }
+        rebuildMenu()
+    }
+
+    private fun doLoad(file: File) {
+        val w = SaveGame.load(file)
+        if (w == null) { menuNote = "That save could not be read."; confirmLoad = ""; rebuildMenu(); return }
+        closeMenu()
+        installWorld(w, false)
+        toast("Game loaded.", Palette.GOOD)
+    }
+
+    private fun volumeRow(name: String, get: () -> Float, set: (Float) -> Unit, sample: Int = -1): View {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        row.addView(label(name, 13f), lp(dpi(84f), WRAP))
+        val pct = label("${(get() * 100).toInt()}%", 12f, Palette.TEXT_DIM).apply { gravity = Gravity.END }
+        val bar = SeekBar(this).apply {
+            max = 100; progress = (get() * 100).toInt()
+            progressTintList = ColorStateList.valueOf(Palette.ACCENT)
+            thumbTintList = ColorStateList.valueOf(Palette.ACCENT)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
+                    if (fromUser) { set(p / 100f); pct.text = "$p%" }
+                }
+                override fun onStartTrackingTouch(s: SeekBar) {}
+                override fun onStopTrackingTouch(s: SeekBar) { sound.savePrefs(); if (sample >= 0) sound.play(sample) }
+            })
+        }
+        row.addView(bar, lp(0, WRAP, 1f))
+        row.addView(pct, lp(dpi(44f), WRAP))
+        return row
+    }
+
+    private fun rebuildMenu() {
+        menuCard.removeAllViews()
+        menuCard.addView(label("Paused", 20f, Palette.TEXT, true))
+        menuCard.addView(label(stamp() + " · " + timeString(world.tick), 12.5f, Palette.TEXT_DIM), lp(MATCH, WRAP).apply { topMargin = dpi(2f) })
+        menuCard.addView(chip("Resume", true) { sound.play(SoundEngine.FX_TICK); closeMenu() }, lp(MATCH, WRAP).apply { topMargin = dpi(12f) })
+
+        menuCard.addView(label("GAME", 12f, Palette.ACCENT, true), lp(MATCH, WRAP).apply { topMargin = dpi(14f) })
+        val saveRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        saveRow.addView(chip("Save game") { sound.play(SoundEngine.FX_TICK); doManualSave() }, lp(0, WRAP, 1f).apply { rightMargin = dpi(8f) })
+        saveRow.addView(chip("New world") { sound.play(SoundEngine.FX_TICK); closeMenu(); showNewWorld() }, lp(0, WRAP, 1f))
+        menuCard.addView(saveRow, lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
+        if (menuNote.isNotEmpty()) menuCard.addView(label(menuNote, 12.5f, Palette.GOOD), lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
+
+        menuCard.addView(label("LOAD", 12f, Palette.ACCENT, true), lp(MATCH, WRAP).apply { topMargin = dpi(12f) })
+        fun loadRow(key: String, title: String, file: File, info: String?) {
+            if (!file.exists()) {
+                menuCard.addView(label("$title: nothing saved yet", 12.5f, Palette.TEXT_DIM), lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
+                return
+            }
+            val confirming = confirmLoad == key
+            val text = if (confirming) "Tap again to load — unsaved progress is lost" else "Load $title" + (info?.let { "  ·  $it" } ?: "")
+            menuCard.addView(chip(text, confirming) {
+                sound.play(SoundEngine.FX_TICK)
+                if (confirmLoad == key) doLoad(file) else {
+                    confirmLoad = key; rebuildMenu()
+                    handler.postDelayed({ if (confirmLoad == key) { confirmLoad = ""; if (menuOpen) rebuildMenu() } }, 4000)
+                }
+            }.apply { textSize = 12.5f }, lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
+        }
+        loadRow("manual", "manual save", manualFile, prefs.getString("info_manual", null))
+        loadRow("auto", "autosave", saveFile, prefs.getString("info_auto", null))
+        menuCard.addView(label("The game autosaves every minute and whenever you leave it.", 11.5f, Palette.TEXT_DIM), lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
+
+        menuCard.addView(label("SOUND", 12f, Palette.ACCENT, true), lp(MATCH, WRAP).apply { topMargin = dpi(14f) })
+        menuCard.addView(chip(if (sound.muted) "Sound is off — tap to turn on" else "Sound is on", !sound.muted) {
+            sound.muted = !sound.muted; sound.savePrefs(); rebuildMenu()
+            if (!sound.muted) sound.play(SoundEngine.FX_TICK)
+        }, lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
+        menuCard.addView(volumeRow("Master", { sound.master }, { sound.master = it }, SoundEngine.FX_TICK), lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
+        menuCard.addView(volumeRow("Music", { sound.music }, { sound.music = it }), lp(MATCH, WRAP))
+        menuCard.addView(volumeRow("Ambience", { sound.ambience }, { sound.ambience = it }), lp(MATCH, WRAP))
+        menuCard.addView(volumeRow("Effects", { sound.effects }, { sound.effects = it }, SoundEngine.FX_CHOP), lp(MATCH, WRAP))
+
+        val more = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        more.addView(chip("How to play") { closeMenu(); showGuide(0) }, lp(0, WRAP, 1f).apply { rightMargin = dpi(8f) })
+        more.addView(chip("Quit") { save(); finish() }, lp(0, WRAP, 1f))
+        menuCard.addView(more, lp(MATCH, WRAP).apply { topMargin = dpi(14f) })
+    }
+
+    private fun refreshSound() {
+        val w = world
+        sound.rain = when (w.weather) { Weather.RAIN -> 0.55f; Weather.STORM -> 1f; else -> 0f }
+        sound.wind = when (w.weather) { Weather.STORM -> 0.9f; Weather.RAIN -> 0.45f; Weather.SNOW -> 0.5f; Weather.CLOUDY -> 0.3f; else -> 0.18f }
+        val d = hypot(game.camX - (w.campX + 0.5f), game.camY - (w.campY + 0.5f))
+        sound.fire = if (w.fireLit) (1f - d / 16f).coerceIn(0f, 1f) else 0f
+        sound.day = w.daylight
+        sound.night = 1f - w.daylight
+    }
+
+    /** The people nearest the camera make the sounds of their work. */
+    private fun emitWorkSounds() {
+        var n = 0
+        for (p in world.people) {
+            val a = p.action ?: continue
+            if (a.stage != 1) continue
+            val period: Int; val kind: Int
+            when (a.type) {
+                ActionType.CHOP -> { period = 14; kind = SoundEngine.FX_CHOP }
+                ActionType.BUILD, ActionType.DECONSTRUCT -> { period = 11; kind = SoundEngine.FX_HAMMER }
+                ActionType.MINE -> { period = 13; kind = SoundEngine.FX_PICK }
+                ActionType.CRAFT -> { period = 17; kind = SoundEngine.FX_HAMMER }
+                else -> continue
+            }
+            if ((world.tick + p.id * 7) % period != 0L) continue
+            val vol = 1f - hypot(p.x - game.camX, p.y - game.camY) / 13f
+            if (vol > 0.05f) { sound.play(kind, vol * vol + 0.05f); if (++n >= 3) return }
+        }
     }
 
     private fun buildDock(): View {
@@ -443,6 +621,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         "The world remembers" to "Everything that happens is written into history: fights blow by blow, injuries and their causes, loves, deaths. Open the Chronicle to read it, see the map, and learn about other colonies, which live on without you.",
         "Meet your people" to "Tap a portrait at the top, or a person on the map, to see what they think and feel. Tap their card for health, mind, skills, relationships and memories.",
         "Schedules and orders" to "In a person's Work tab: set a priority for each job (1 first, – never), paint their day into Work, Free and Sleep hours, or tap a job under Do now to force them onto it. The 💭 button toggles thought bubbles over their heads.",
+        "Light, shadow and roofs" to "The sun and moon cast shadows that swing across the day. Fires, hearths, busy benches and torches light the night, and walls, trees and people block their light. Rooms closed in by walls and doors are roofed automatically; tap a roof or select someone inside to lift it. Press the ☰ button (or Back) for the pause menu: save, load and sound.",
         "Give them direction" to "With someone selected, tap a tree, bush, boulder or building plan to send them there. Or open Work and mark jobs that anyone can pick up.",
         "Make things" to "Lay out fields, dig sand and mine ore. Build a workbench, forge, kiln, loom, brewery or curing rack, then open Craft to give orders. Every tool, garment and ornament is made by someone, and remembers who.",
         "Build a home" to "Open Build and drag out a Room. Then add beds, a table and a stove. Rooms keep out the rain and hold heat, and nice rooms lift spirits.",
@@ -523,6 +702,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     override fun onResume() {
         super.onResume()
         running = true
+        sound.start()
         lastFrame = System.nanoTime()
         Choreographer.getInstance().postFrameCallback(this)
     }
@@ -530,11 +710,15 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     override fun onPause() {
         super.onPause()
         running = false
+        sound.stop()
         Choreographer.getInstance().removeFrameCallback(this)
         save()
     }
 
-    private fun save() { if (!ready) return; try { SaveGame.save(world, saveFile) } catch (_: Exception) { } }
+    private fun save() {
+        if (!ready) return
+        try { SaveGame.save(world, saveFile); prefs.edit().putString("info_auto", stamp()).apply() } catch (_: Exception) { }
+    }
 
     override fun doFrame(frameTimeNanos: Long) {
         if (!running) return
@@ -545,7 +729,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
             acc += dt * TICKS_PER_SECOND * speed
             var steps = 0
             val before = world.people.size
-            while (acc >= 1f && steps < 200) { world.update(); acc -= 1f; steps++ }
+            while (acc >= 1f && steps < 200) { world.update(); acc -= 1f; steps++; if (speed <= 2) emitWorkSounds() }
             if (world.people.size != before) {
                 portraits.bind(world)
                 if (world.person(selectedId) == null) select(null)
@@ -562,6 +746,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
 
     private fun refreshUi() {
         hud.invalidate()
+        refreshSound()
         portraits.invalidate()
         refreshAlerts()
         refreshToasts()
@@ -650,6 +835,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
         when {
+            menuOpen -> closeMenu()
             guide.visibility == View.VISIBLE -> showGuide(guideSteps.size)
             newWorldCard.visibility == View.VISIBLE && ready -> newWorldCard.visibility = View.GONE
             craft.root.visibility == View.VISIBLE -> toggleCraft()
@@ -658,6 +844,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
             tray != Tray.NONE -> openTray(Tray.NONE)
             sheetOpen -> setSheetOpen(false)
             sheet.visibility == View.VISIBLE -> select(null)
+            ready -> openMenu()
             else -> super.onBackPressed()
         }
     }

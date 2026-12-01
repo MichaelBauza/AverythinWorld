@@ -90,6 +90,11 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER }
     private val rect = RectF()
     var showThoughts = true
+    private val lighting = Lighting()
+    private val roofAlpha = HashMap<Int, Float>()
+    private var roofT = 0L
+    private var peekRoom = -1
+    private var peekUntil = 0L
     private class Bubble { var text = ""; var start = 0L; var until = 0L; var nextPop = 0L }
     private val bubbles = HashMap<Int, Bubble>()
     private var lastPop = 0L
@@ -312,6 +317,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
 
     private fun tap(x: Float, y: Float) {
         val t = screenToTile(x, y)
+        if (t >= 0 && host.world.tiles[t].room >= 0) { peekRoom = host.world.tiles[t].room; peekUntil = SystemClock.uptimeMillis() + 7000L }
         val wx = worldX(x); val wy = worldY(y)
         val hit = host.world.people.minByOrNull { hypot(it.x - wx, it.y - (wy + 0.15f)) }
         if (hit != null && hypot(hit.x - wx, hit.y - (wy + 0.15f)) < 0.75f) { host.onPersonTapped(hit); return }
@@ -388,6 +394,9 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             paint.color = when (room.quality) { "Awful" -> 0x30E05A4F; "Dull" -> 0x30E8C547; "Decent" -> 0x306CCB5F; else -> 0x305FD3C4 }
             canvas.drawRect(sx(x.toFloat()), sy(y.toFloat()), sx(x + 1f), sy(y + 1f), paint)
         }
+
+        // Shadows of the sun and moon fall on the ground, under everything standing on it.
+        lighting.drawSkyShadows(canvas, w, camX, camY, ts, width.toFloat(), height.toFloat(), host.frameAlpha)
 
         // Features, structures, items, marks
         for (y in y0..y1) for (x in x0..x1) {
@@ -528,7 +537,10 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         for (a in w.animals) drawAnimal(canvas, a, alpha, ts)
         for (p in w.people) drawPerson(canvas, w, p, alpha, p.id == host.selectedId, ts)
 
-        drawLight(canvas, w)
+        updateRoofs(w, now, buildView)
+        drawRoofs(canvas, w, x0, y0, x1, y1, ts)
+        lighting.update(w, now, alpha, { id -> roofAlpha[id] ?: 1f })
+        lighting.draw(canvas, w, sx(0f), sy(0f), sx(MAP_W.toFloat()), sy(MAP_H.toFloat()), width.toFloat(), height.toFloat())
         drawWeather(canvas, w, now)
         bubbleCount = 0
         if (showThoughts && zoom >= 0.5f) {
@@ -542,6 +554,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
     /** What a person is thinking, popping up over their head as the thought changes (and now and then again). */
     private fun drawThought(c: Canvas, w: World, p: Person, alpha: Float, selected: Boolean, ts: Float, now: Long) {
         if (p.body.dead || p.asleep || p.thought.isEmpty()) return
+        if (roofAt(w, p.tile) > 0.5f) return
         if (p.speechUntil > w.tick && p.speech.isNotEmpty()) return
         val b = bubbles.getOrPut(p.id) { Bubble() }
         val ms = 4200L + p.thought.length * 40L
@@ -777,25 +790,56 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         when (s) {
             Structure.WALL_WOOD, Structure.WALL_STONE -> {
                 val x = ix(i); val y = iy(i)
-                val base = if (s == Structure.WALL_WOOD) 0xFF8A5A33.toInt() else 0xFF8C9096.toInt()
-                val top = if (s == Structure.WALL_WOOD) 0xFFB07A45.toInt() else 0xFFB4B8BD.toInt()
-                paint.color = base; c.drawRect(cx - h, cy - h, cx + h + 0.5f, cy + h + 0.5f, paint)
-                // Lighter top face, joined to neighbouring walls.
+                val stone = s == Structure.WALL_STONE
+                val nN = wallAt(w, x, y - 1); val nS = wallAt(w, x, y + 1); val nE = wallAt(w, x + 1, y); val nW = wallAt(w, x - 1, y)
+                val front = if (stone) 0xFF6A6F76.toInt() else 0xFF6B4427.toInt()
+                val rim = if (stone) 0xFF8D9298.toInt() else 0xFF8C5C35.toInt()
+                val top = if (stone) 0xFFAEB3B9.toInt() else 0xFFB07A45.toInt()
+                val fh = ts * 0.2f
+                val l = cx - h; val r = cx + h + 0.5f
+                val tTop = cy - h
+                val tBot = if (nS) cy + h + 0.5f else cy + h - fh
+                // South face: only where no wall continues below, so a vertical run reads as one long wall.
+                if (!nS) { paint.color = front; c.drawRect(l, cy + h - fh, r, cy + h + 0.5f, paint) }
+                // The darker rim shows only on edges that face open ground; joined edges flow straight into the next wall.
+                paint.color = rim; c.drawRect(l, tTop, r, tBot, paint)
+                val e = ts * 0.07f
                 paint.color = top
-                val l = if (wallAt(w, x - 1, y)) cx - h else cx - h * 0.8f
-                val r = if (wallAt(w, x + 1, y)) cx + h else cx + h * 0.8f
-                val t = if (wallAt(w, x, y - 1)) cy - h else cy - h * 0.8f
-                val b = if (wallAt(w, x, y + 1)) cy + h * 0.5f else cy + h * 0.35f
-                c.drawRect(l, t, r, b, paint)
-                if (s == Structure.WALL_STONE) {
-                    paint.color = 0x22000000
-                    c.drawRect(cx - h, cy - h * 0.1f, cx + h, cy, paint)
+                c.drawRect(if (nW) l else l + e, if (nN) tTop else tTop + e, if (nE) r else r - e, if (nS) tBot else tBot - e, paint)
+                // Grain or masonry that runs along the wall and carries across tile boundaries.
+                val vertical = (nN || nS) && !(nE || nW)
+                if (!stone) {
+                    paint.color = 0x16000000
+                    if (vertical) { c.drawRect(cx - h * 0.34f, tTop, cx - h * 0.34f + ts * 0.02f, tBot, paint); c.drawRect(cx + h * 0.34f, tTop, cx + h * 0.34f + ts * 0.02f, tBot, paint) }
+                    else if (nE || nW) { c.drawRect(l, cy - h * 0.34f, r, cy - h * 0.34f + ts * 0.02f, paint); c.drawRect(l, cy + h * 0.2f, r, cy + h * 0.2f + ts * 0.02f, paint) }
+                } else {
+                    paint.color = 0x1C000000
+                    val hs = hash(x * 31 + y * 17)
+                    if (vertical) {
+                        c.drawRect(l, cy, r, cy + ts * 0.02f, paint)
+                        val jx = cx - h + ts * (if ((hs and 1) == 0) 0.3f else 0.65f)
+                        c.drawRect(jx, tTop, jx + ts * 0.02f, cy, paint)
+                    } else {
+                        c.drawRect(cx - h * 0.0f, tTop + e, cx + ts * 0.02f, tBot - e, paint)
+                        c.drawRect(l, cy - ts * 0.02f, r, cy, paint)
+                    }
                 }
             }
             Structure.DOOR -> {
                 paint.color = 0xFF6B4A2E.toInt(); c.drawRect(cx - h, cy - h, cx + h, cy + h, paint)
                 paint.color = 0xFFB07A45.toInt(); c.drawRect(cx - h * 0.7f, cy - h * 0.8f, cx + h * 0.7f, cy + h * 0.8f, paint)
                 paint.color = 0xFFFFD166.toInt(); c.drawCircle(cx + h * 0.4f, cy, ts * 0.05f, paint)
+            }
+            Structure.TORCH -> {
+                val lit = lighting.torchLit(w)
+                paint.color = 0x33000000; rect.set(cx - ts * 0.14f, cy + ts * 0.3f, cx + ts * 0.14f, cy + ts * 0.42f); c.drawOval(rect, paint)
+                paint.color = 0xFF6B4A2E.toInt(); c.drawRect(cx - ts * 0.045f, cy - ts * 0.12f, cx + ts * 0.045f, cy + ts * 0.38f, paint)
+                paint.color = 0xFF3A2A1C.toInt(); c.drawRect(cx - ts * 0.09f, cy - ts * 0.2f, cx + ts * 0.09f, cy - ts * 0.1f, paint)
+                if (lit) {
+                    val f = 1f + 0.18f * sin(now / 90.0 + i).toFloat()
+                    paint.color = 0xFFF2994A.toInt(); c.drawCircle(cx, cy - ts * 0.3f, ts * 0.13f * f, paint)
+                    paint.color = 0xFFFFD166.toInt(); c.drawCircle(cx, cy - ts * 0.28f, ts * 0.07f * f, paint)
+                }
             }
             Structure.BED -> {
                 val owner = w.person(w.tiles[i].owner)
@@ -983,21 +1027,59 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         }
     }
 
-    private fun drawLight(c: Canvas, w: World) {
-        val dark = (1f - w.daylight) * 0.62f + (if (w.weather == Weather.STORM) 0.12f else if (w.weather == Weather.RAIN) 0.06f else 0f)
-        if (dark <= 0.01f) return
-        val a = (dark.coerceAtMost(0.75f) * 255).toInt()
-        val night = Color.argb(a, 8, 12, 35)
-        if (w.fireLit) {
-            val fx = sx(w.campX + 0.5f); val fy = sy(w.campY + 0.5f)
-            val rad = tilePx * 7f
-            paint.shader = RadialGradient(fx, fy, rad, intArrayOf(Color.argb(0, 40, 20, 0), Color.argb(a / 3, 20, 14, 30), night),
-                floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
-            c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
-            paint.shader = null
-        } else {
-            paint.color = night
-            c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+    // ------------------------------------------------------------------ roofs
+
+    /** Rooms are roofed automatically once walls and doors close them in. The roof lifts off the room you are looking at. */
+    private fun updateRoofs(w: World, now: Long, buildView: Boolean) {
+        val dt = if (roofT == 0L) 0f else ((now - roofT) / 1000f).coerceIn(0f, 0.2f)
+        roofT = now
+        val openIds = HashSet<Int>()
+        w.person(host.selectedId)?.let { val r = w.tiles[it.tile].room; if (r >= 0) openIds.add(r) }
+        w.person(host.followId)?.let { val r = w.tiles[it.tile].room; if (r >= 0) openIds.add(r) }
+        if (peekRoom >= 0 && now < peekUntil) openIds.add(peekRoom)
+        for (id in w.rooms.keys) {
+            val cur = roofAlpha[id] ?: 1f
+            val target = if (buildView || id in openIds) 0f else 1f
+            roofAlpha[id] = if (cur < target) min(target, cur + dt / 0.35f) else max(target, cur - dt / 0.35f)
+        }
+        if (roofAlpha.size > w.rooms.size) roofAlpha.keys.retainAll(w.rooms.keys)
+    }
+
+    private fun roofAt(w: World, tile: Int): Float {
+        val r = w.tiles[tile].room
+        return if (r < 0) 0f else roofAlpha[r] ?: 1f
+    }
+
+    private fun drawRoofs(c: Canvas, w: World, x0: Int, y0: Int, x1: Int, y1: Int, ts: Float) {
+        for (y in y0..y1) for (x in x0..x1) {
+            val i = idx(x, y); val t = w.tiles[i]
+            if (t.room < 0) continue
+            val a = roofAlpha[t.room] ?: 1f
+            if (a <= 0.01f) continue
+            val room = w.rooms[t.room] ?: continue
+            val stone = room.stoneShare > 0.5f
+            val al = (a * 0xF4).toInt()
+            val l = sx(x.toFloat()); val tp = sy(y.toFloat())
+            paint.color = ((al shl 24) or (if (stone) 0x6C7078 else 0x7B5334))
+            c.drawRect(l, tp, l + ts + 1f, tp + ts + 1f, paint)
+            // Shingle courses run across the whole roof, staggered row by row.
+            val line = ((a * 0x30).toInt() shl 24)
+            paint.color = line
+            for (k in 0 until 4) {
+                val ry = tp + ts * (k + 0.5f) / 4f
+                c.drawRect(l, ry - ts * 0.012f, l + ts, ry + ts * 0.012f, paint)
+                val gr = y * 4 + k
+                val jx = l + ts * (if (gr % 2 == 0) 0.0f else 0.5f) + (if (gr % 2 == 0) 0f else 0f)
+                c.drawRect(jx - ts * 0.01f, ry - ts * 0.125f, jx + ts * 0.01f, ry + ts * 0.125f, paint)
+            }
+            // A darker eave where the roof meets a wall, and a pale ridge down the middle of long spans.
+            val eave = ((a * 0x55).toInt() shl 24)
+            paint.color = eave
+            val e = ts * 0.1f
+            if (inMap(x, y - 1) && w.tiles[idx(x, y - 1)].room != t.room) c.drawRect(l, tp, l + ts, tp + e, paint)
+            if (inMap(x, y + 1) && w.tiles[idx(x, y + 1)].room != t.room) c.drawRect(l, tp + ts - e, l + ts, tp + ts, paint)
+            if (inMap(x - 1, y) && w.tiles[idx(x - 1, y)].room != t.room) c.drawRect(l, tp, l + e, tp + ts, paint)
+            if (inMap(x + 1, y) && w.tiles[idx(x + 1, y)].room != t.room) c.drawRect(l + ts - e, tp, l + ts, tp + ts, paint)
         }
     }
 
