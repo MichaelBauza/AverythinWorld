@@ -6,6 +6,7 @@ import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.averythin.world.sim.Emotion
+import com.averythin.world.sim.BodyPart
 import com.averythin.world.sim.Gear
 import com.averythin.world.sim.Life
 import com.averythin.world.sim.Slot
@@ -256,6 +257,7 @@ class Inspector(private val ctx: Context, private val onPlan: (Person, Procedure
             } else if (slot == Slot.BODY || slot == Slot.LEGS || slot == Slot.FEET) line(into, "${slot.label}: nothing", Palette.BAD, 13.5f, 6f)
         }
         line(into, "Warmth from clothes: ${(Gear.insulation(world, p) * 100).toInt()}%", Palette.TEXT_DIM, 12f, 8f)
+        line(into, "Protection from blows: body ${(Gear.protection(world, p, BodyPart.TORSO) * 100).toInt()}% · head ${(Gear.protection(world, p, BodyPart.HEAD) * 100).toInt()}% · legs ${(Gear.protection(world, p, BodyPart.LEFT_LEG) * 100).toInt()}%", Palette.TEXT_DIM, 12f, 2f)
         val others = things.filter { it.kind.cat == ThingCat.TOOL || it.kind.cat == ThingCat.WEAPON }
         header(into, "Tools and weapons")
         if (others.isEmpty()) line(into, "Nothing to work with yet. A tool speeds work; a weapon makes a fight deadlier.", Palette.TEXT_DIM, 12.5f)

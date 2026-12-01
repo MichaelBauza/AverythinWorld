@@ -14,7 +14,10 @@ import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import com.averythin.world.sim.AState
 import com.averythin.world.sim.ActionType
+import com.averythin.world.sim.Animal
+import com.averythin.world.sim.Species
 import com.averythin.world.sim.CarryKind
 import com.averythin.world.sim.Crop
 import com.averythin.world.sim.Designation
@@ -304,6 +307,8 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         val wx = worldX(x); val wy = worldY(y)
         val hit = host.world.people.minByOrNull { hypot(it.x - wx, it.y - (wy + 0.15f)) }
         if (hit != null && hypot(hit.x - wx, hit.y - (wy + 0.15f)) < 0.75f) { host.onPersonTapped(hit); return }
+        val beast = host.world.animals.minByOrNull { hypot(it.x - wx, it.y - wy) }
+        if (beast != null && hypot(beast.x - wx, beast.y - wy) < 0.8f) { host.onTileTapped(beast.tile); invalidate(); return }
         val sel = host.world.person(host.selectedId)
         if (sel != null && t >= 0) {
             host.world.orderPerson(sel, t)
@@ -505,7 +510,14 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             canvas.drawCircle(cx + ts * 0.32f, cy + ts * 0.02f, ts * 0.12f, paint)
         }
 
+        for (i in w.tiles.indices) {
+            val cc = w.tiles[i].carcass ?: continue
+            val cx = sx(ix(i) + 0.5f); val cy = sy(iy(i) + 0.5f)
+            if (cx < -ts || cx > width + ts || cy < -ts || cy > height + ts) continue
+            drawCarcass(canvas, cc.species, cx, cy, ts)
+        }
         val alpha = host.frameAlpha
+        for (a in w.animals) drawAnimal(canvas, a, alpha, ts)
         for (p in w.people) drawPerson(canvas, w, p, alpha, p.id == host.selectedId, ts)
 
         drawLight(canvas, w)
@@ -528,6 +540,144 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             c.drawText(f.text, x, y, text)
         }
     }
+
+    private fun speciesColor(sp: Species): Int = when (sp) {
+        Species.RABBIT -> 0xFFC9B79C.toInt()
+        Species.DEER -> 0xFFB98A57.toInt()
+        Species.BOAR -> 0xFF5E4B3F.toInt()
+        Species.WOLF -> 0xFF8F959C.toInt()
+        Species.BEAR -> 0xFF4A3628.toInt()
+    }
+
+    private fun speciesSize(sp: Species): Float = when (sp) {
+        Species.RABBIT -> 0.42f
+        Species.DEER -> 0.95f
+        Species.BOAR -> 0.8f
+        Species.WOLF -> 0.8f
+        Species.BEAR -> 1.2f
+    }
+
+    private fun drawCarcass(c: Canvas, sp: Species, cx: Float, cy: Float, ts: Float) {
+        val s = speciesSize(sp) * ts
+        paint.color = 0x55000000
+        rect.set(cx - s * 0.5f, cy + s * 0.02f, cx + s * 0.5f, cy + s * 0.22f)
+        c.drawOval(rect, paint)
+        paint.color = speciesColor(sp)
+        rect.set(cx - s * 0.44f, cy - s * 0.14f, cx + s * 0.34f, cy + s * 0.14f)
+        c.drawOval(rect, paint)
+        c.drawCircle(cx + s * 0.42f, cy - s * 0.02f, s * 0.12f, paint)
+        paint.color = 0xFFB3413B.toInt()
+        c.drawCircle(cx - s * 0.05f, cy, s * 0.07f, paint)
+        paint.color = 0xFF2A1F1A.toInt()
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = ts * 0.03f
+        c.drawLine(cx + s * 0.36f - s * 0.04f, cy - s * 0.06f, cx + s * 0.36f + s * 0.04f, cy + s * 0.02f, paint)
+        c.drawLine(cx + s * 0.36f + s * 0.04f, cy - s * 0.06f, cx + s * 0.36f - s * 0.04f, cy + s * 0.02f, paint)
+        paint.style = Paint.Style.FILL
+    }
+
+    private fun drawAnimal(c: Canvas, a: Animal, alpha: Float, ts: Float) {
+        val ax = a.prevX + (a.x - a.prevX) * alpha
+        val ay = a.prevY + (a.y - a.prevY) * alpha
+        val cx = sx(ax); val cy = sy(ay)
+        if (cx < -ts * 2 || cx > width + ts * 2 || cy < -ts * 2 || cy > height + ts * 2) return
+        val sp = a.species
+        val s = speciesSize(sp) * ts
+        val face = when {
+            a.x - a.prevX > 0.002f -> 1f
+            a.x - a.prevX < -0.002f -> -1f
+            a.destX < a.x - 0.05f -> -1f
+            else -> 1f
+        }
+        val resting = a.state == AState.REST
+        val fierce = a.state == AState.ATTACK || a.state == AState.STALK
+        // shadow
+        paint.color = 0x44000000
+        rect.set(cx - s * 0.48f, cy + s * 0.12f, cx + s * 0.48f, cy + s * 0.3f)
+        c.drawOval(rect, paint)
+        if (a.marked) {
+            paint.style = Paint.Style.STROKE; paint.strokeWidth = ts * 0.05f; paint.color = Palette.ACCENT
+            c.drawCircle(cx, cy, s * 0.62f, paint)
+            paint.style = Paint.Style.FILL
+        } else if (a.hostile) {
+            paint.style = Paint.Style.STROKE; paint.strokeWidth = ts * 0.04f; paint.color = 0xAAE05A4F.toInt()
+            c.drawCircle(cx, cy, s * 0.6f, paint)
+            paint.style = Paint.Style.FILL
+        }
+        val lift = if (resting) s * 0.1f else 0f
+        val col = speciesColor(sp)
+        // legs
+        paint.color = Color.rgb(Color.red(col) * 3 / 4, Color.green(col) * 3 / 4, Color.blue(col) * 3 / 4)
+        if (!resting) {
+            val kick = if (a.state == AState.FLEE || fierce) 0.14f else 0.05f
+            val ph = (SystemClock.uptimeMillis() / (if (a.state == AState.FLEE) 70.0 else 160.0)).toFloat() + a.id
+            val sw = if (abs(a.x - a.prevX) + abs(a.y - a.prevY) > 0.001f || a.state == AState.FLEE) sin(ph) * s * kick else 0f
+            for (k in 0..1) {
+                val lx = cx + s * (if (k == 0) -0.28f else 0.24f)
+                c.drawRect(lx - s * 0.05f + sw * (if (k == 0) 1 else -1), cy + s * 0.05f, lx + s * 0.05f + sw * (if (k == 0) 1 else -1), cy + s * 0.3f, paint)
+            }
+        }
+        // body
+        paint.color = col
+        rect.set(cx - s * 0.46f, cy - s * 0.2f + lift, cx + s * 0.4f, cy + s * 0.14f + lift)
+        c.drawOval(rect, paint)
+        // head
+        val hx = cx + face * s * 0.42f
+        val hy = cy - s * (if (resting) 0.02f else 0.12f) + lift
+        c.drawCircle(hx, hy, s * (if (sp == Species.BEAR) 0.19f else 0.15f), paint)
+        // snout
+        paint.color = Color.rgb(Color.red(col) * 4 / 5, Color.green(col) * 4 / 5, Color.blue(col) * 4 / 5)
+        c.drawCircle(hx + face * s * 0.13f, hy + s * 0.03f, s * 0.07f, paint)
+        // tail and species marks
+        paint.color = col
+        when (sp) {
+            Species.RABBIT -> {
+                rect.set(hx - s * 0.1f, hy - s * 0.42f, hx + s * 0.0f, hy - s * 0.08f); c.drawOval(rect, paint)
+                paint.color = 0xFFF2EFEA.toInt(); c.drawCircle(cx - face * s * 0.44f, cy - s * 0.05f, s * 0.08f, paint)
+            }
+            Species.DEER -> {
+                paint.color = 0xFFD8C7A0.toInt(); paint.style = Paint.Style.STROKE; paint.strokeWidth = ts * 0.035f
+                c.drawLine(hx, hy - s * 0.12f, hx - face * s * 0.05f, hy - s * 0.4f, paint)
+                c.drawLine(hx - face * s * 0.05f, hy - s * 0.4f, hx + face * s * 0.08f, hy - s * 0.5f, paint)
+                c.drawLine(hx - face * s * 0.05f, hy - s * 0.4f, hx - face * s * 0.12f, hy - s * 0.52f, paint)
+                paint.style = Paint.Style.FILL
+            }
+            Species.BOAR -> {
+                paint.color = 0xFFEDE6D2.toInt(); paint.style = Paint.Style.STROKE; paint.strokeWidth = ts * 0.035f
+                c.drawLine(hx + face * s * 0.1f, hy + s * 0.07f, hx + face * s * 0.2f, hy - s * 0.04f, paint)
+                paint.style = Paint.Style.FILL
+            }
+            Species.WOLF -> {
+                paint.color = col; paint.style = Paint.Style.STROKE; paint.strokeWidth = ts * 0.06f
+                c.drawLine(cx - face * s * 0.44f, cy - s * 0.06f, cx - face * s * 0.62f, cy + s * 0.08f, paint)
+                paint.style = Paint.Style.FILL
+                path2.reset(); path2.moveTo(hx - s * 0.1f, hy - s * 0.1f); path2.lineTo(hx - s * 0.04f, hy - s * 0.28f); path2.lineTo(hx + s * 0.04f, hy - s * 0.1f); path2.close()
+                c.drawPath(path2, paint)
+            }
+            Species.BEAR -> {
+                c.drawCircle(hx - s * 0.1f, hy - s * 0.15f, s * 0.06f, paint); c.drawCircle(hx + s * 0.1f, hy - s * 0.15f, s * 0.06f, paint)
+            }
+        }
+        // eye
+        paint.color = if (fierce) 0xFFFF4D3D.toInt() else 0xFF14110E.toInt()
+        c.drawCircle(hx + face * s * 0.05f, hy - s * 0.04f, s * (if (fierce) 0.04f else 0.03f), paint)
+        // health bar once hurt
+        if (a.health < 0.97f) {
+            val bw = s * 0.8f
+            paint.color = 0xAA000000.toInt()
+            rect.set(cx - bw / 2f, cy - s * 0.58f, cx + bw / 2f, cy - s * 0.58f + ts * 0.07f)
+            c.drawRect(rect, paint)
+            paint.color = if (a.health > 0.5f) 0xFF8FD694.toInt() else if (a.health > 0.25f) 0xFFF2C94C.toInt() else 0xFFE05A4F.toInt()
+            rect.set(cx - bw / 2f, cy - s * 0.58f, cx - bw / 2f + bw * a.health, cy - s * 0.58f + ts * 0.07f)
+            c.drawRect(rect, paint)
+        }
+        if (a.marked && zoom > 0.6f) Icons.draw(c, Icon.HUNT, cx, cy - s * 0.78f, ts * 0.38f, Palette.ACCENT)
+        if (fierce && zoom > 0.6f) {
+            text.textSize = ts * 0.4f; text.color = 0xFFFF6B5E.toInt()
+            c.drawText("!", cx, cy - s * 0.66f, text)
+        }
+    }
+
+    private val path2 = android.graphics.Path()
 
     private fun drawTree(c: Canvas, cx: Float, cy: Float, ts: Float, season: Season) {
         paint.color = 0x33000000
@@ -609,6 +759,9 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         com.averythin.world.sim.ThingKind.STATUETTE -> Icon.STONE
         com.averythin.world.sim.ThingKind.SHIRT, com.averythin.world.sim.ThingKind.TROUSERS, com.averythin.world.sim.ThingKind.SHOES,
         com.averythin.world.sim.ThingKind.HAT, com.averythin.world.sim.ThingKind.COAT -> Icon.CLOTH
+        com.averythin.world.sim.ThingKind.BOW -> Icon.BOW
+        com.averythin.world.sim.ThingKind.LEATHER_JERKIN, com.averythin.world.sim.ThingKind.FUR_MANTLE,
+        com.averythin.world.sim.ThingKind.LEATHER_CAP, com.averythin.world.sim.ThingKind.LEATHER_BOOTS -> Icon.LEATHER
         else -> Icon.ITEM
     }
 
@@ -722,7 +875,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                 val icon = Icon.forCarry(p.carry)
                 Icons.draw(c, icon, cx + ts * 0.3f, cy + ts * 0.05f, ts * 0.4f, Color.WHITE)
             }
-            if (p.action?.type == ActionType.FIGHT) {
+            if (p.action?.type == ActionType.FIGHT || p.action?.type == ActionType.FIGHT_BEAST) {
                 text.textSize = ts * 0.3f; text.color = Palette.BAD
                 c.drawText("✶", cx - ts * 0.35f, cy - ts * 0.3f, text)
             }

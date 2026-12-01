@@ -6,7 +6,11 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.view.View
+import com.averythin.world.sim.AState
+import com.averythin.world.sim.Beasts
 import com.averythin.world.sim.Designation
+import com.averythin.world.sim.TICKS_PER_HOUR
+import com.averythin.world.sim.animalAt
 import com.averythin.world.sim.Feature
 import com.averythin.world.sim.Person
 import com.averythin.world.sim.Structure
@@ -153,6 +157,31 @@ fun describeTile(w: World, i: Int): TileInfo {
     }
     if (t.floored && s == null && bp == null && t.designation != Designation.DECONSTRUCT)
         actions.add(TileAction("Remove floor", Icon.REMOVE) { w.designate(i, Designation.DECONSTRUCT) })
+    t.carcass?.let { c ->
+        if (s == null && bp == null) { title = Beasts.article(c.species.label).replaceFirstChar { it.uppercase() } + " carcass"; icon = Icon.MEAT }
+        val hours = ((w.tick - c.tick) / TICKS_PER_HOUR).toInt()
+        lines.add(0, "${c.species.label.replaceFirstChar { it.uppercase() }} ${c.how}, " + (if (hours < 1) "just now" else if (hours < 48) "$hours hours ago" else "${hours / 24} days ago") + ".")
+        lines.add(1, "Someone will butcher it for meat" + (if (c.species.hides > 0) ", hides" else "") + (if (c.species.pelts > 0) ", pelts" else "") + ". It spoils in a few days.")
+    }
+    w.animalAt(i)?.let { an ->
+        title = an.species.label.replaceFirstChar { it.uppercase() }
+        icon = Icon.HUNT
+        val head = ArrayList<String>()
+        head.add("${Beasts.describe(w, an)} · ${an.healthWord()}" + if (an.marked) " · marked for the hunters" else "")
+        head.add(when (an.species) {
+            com.averythin.world.sim.Species.RABBIT -> "Small and quick. Skittish. About ${an.species.meat} meat."
+            com.averythin.world.sim.Species.DEER -> "Shy, but kicks and butts when cornered. Good meat and hides."
+            com.averythin.world.sim.Species.BOAR -> "Tough and bad-tempered. Gores low, at the legs. Good meat and hides."
+            com.averythin.world.sim.Species.WOLF -> "Hunts in packs and takes the lone and the weak. Fears fire. Pelts."
+            com.averythin.world.sim.Species.BEAR -> "Enormous strength and endurance. Only the skilled and well armed should try. Pelts and a great deal of meat."
+        })
+        if (an.kills > 0) head.add("Has killed ${an.kills} ${if (an.kills == 1) "person" else "people"}.")
+        else if (an.mauled > 0) head.add("Has hurt ${an.mauled} ${if (an.mauled == 1) "person" else "people"}.")
+        if (an.woundNotes.isNotEmpty()) head.add("Wounds: " + an.woundNotes.takeLast(3).joinToString(", ") + ".")
+        lines.addAll(0, head)
+        actions.add(0, if (an.marked) TileAction("Unmark", Icon.CANCEL) { Beasts.mark(w, an, false) }
+            else TileAction("Mark to hunt", Icon.HUNT) { Beasts.mark(w, an, true) })
+    }
     return TileInfo(title, lines, actions, icon)
 }
 
@@ -165,6 +194,8 @@ fun thingLines(w: World, th: Thing): List<String> {
     if (th.kind.cat == ThingCat.WEAPON) out.add("Hits for ${(th.kind.power * 100).toInt()}% force" + if (th.kills > 0) " · has killed ${th.kills}" else "")
     if (th.kind.cat == ThingCat.CLOTHING) out.add("Warmth ${(th.kind.warmth * 100).toInt()}% on the ${th.kind.slot?.label?.lowercase() ?: "body"}")
     if (th.kind.cat == ThingCat.DECOR) out.add("Adds beauty to the room it stands in.")
+    if (th.kind.armor > 0f) out.add("Turns aside about ${(th.kind.armor * 100).toInt()}% of a blow to the body it covers.")
+    if (th.kind.ranged) out.add("Shoots arrows from a distance. Used for hunting.")
     if (th.owner >= 0) w.person(th.owner)?.let { out.add("Held by ${it.name}.") }
     return out
 }

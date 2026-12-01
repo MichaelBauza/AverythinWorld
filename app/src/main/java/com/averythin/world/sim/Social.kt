@@ -24,7 +24,7 @@ object Social {
 
     fun dist(a: Person, b: Person) = hypot(a.x - b.x, a.y - b.y)
 
-    private fun canTalk(p: Person) = !p.asleep && !p.body.downed && p.action?.type != ActionType.FIGHT &&
+    private fun canTalk(p: Person) = !p.asleep && !p.body.downed && p.action?.type != ActionType.FIGHT && p.action?.type != ActionType.FIGHT_BEAST &&
         p.action?.type != ActionType.BEING_TREATED && p.action?.type != ActionType.TREAT
 
     /** Every 10 ticks: people near each other get to know each other; campfire chatter. */

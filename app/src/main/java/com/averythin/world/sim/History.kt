@@ -41,7 +41,7 @@ enum class Occupation(val label: String, val skill: Skill, val second: Skill?) {
     FARMER("farmer", Skill.FARMING, Skill.FORAGING),
     FORAGER("forager", Skill.FORAGING, null),
     FISHER("fisher", Skill.FORAGING, Skill.ATHLETICS),
-    HUNTER("hunter", Skill.ATHLETICS, Skill.FORAGING),
+    HUNTER("hunter", Skill.ATHLETICS, Skill.HUNTING),
     WOODCUTTER("woodcutter", Skill.WOODCUTTING, Skill.ATHLETICS),
     MINER("miner", Skill.MINING, Skill.ATHLETICS),
     BUILDER("builder", Skill.CONSTRUCTION, Skill.CARPENTRY),

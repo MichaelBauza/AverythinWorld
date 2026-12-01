@@ -61,7 +61,8 @@ enum class Structure(
     KILN("Glass kiln", 0, 8, 200, true, 0f, false, "Melts sand into glass and blows it into vessels."),
     LOOM("Loom", 6, 0, 160, true, 0f, false, "Weaves flax into cloth and sews clothing."),
     BREWERY("Brewing vat", 7, 0, 130, true, 0f, false, "Ferments grain into ale."),
-    CURING_RACK("Curing rack", 4, 0, 90, true, 0f, false, "Cures tobacco leaf into cigars and cigarettes.");
+    CURING_RACK("Curing rack", 4, 0, 90, true, 0f, false, "Cures tobacco leaf into cigars and cigarettes."),
+    TANNING_RACK("Tanning rack", 5, 0, 110, true, 0f, false, "Tans hides and pelts, and sews leather armour and furs.");
 
     val isBench: Boolean get() = ordinal >= WORKBENCH.ordinal
 }
@@ -85,6 +86,7 @@ class Tile(var terrain: Terrain) : Serializable {
     var crop: Crop? = null          // farm plot
     var cropGrowth: Float = -1f     // -1 = bare, 0..1 growing, 1 = ripe
     var thing: Int = -1             // a crafted object lying here (id in World.things)
+    var carcass: Carcass? = null    // a dead animal lying here
 
     // Who built what stands here, how well, and when.
     var builtBy: String = ""
@@ -101,7 +103,7 @@ class Tile(var terrain: Terrain) : Serializable {
     val passable: Boolean get() = terrain.passable && !feature.blocks && structure?.blocks != true
     val isWallLike: Boolean get() = structure == Structure.WALL_WOOD || structure == Structure.WALL_STONE || structure == Structure.DOOR
 
-    companion object { private const val serialVersionUID = 4L }
+    companion object { private const val serialVersionUID = 5L }
 }
 
 /** An enclosed area bounded by walls and doors. Recomputed when building changes. */
@@ -153,7 +155,7 @@ enum class Skill(val label: String) {
     FORAGING("Foraging"), WOODCUTTING("Woodcutting"), MINING("Mining"), CONSTRUCTION("Building"),
     COOKING("Cooking"), SOCIAL("Social"), ATHLETICS("Athletics"), MEDICINE("Medicine"),
     FARMING("Farming"), SMITHING("Smithing"), CARPENTRY("Carpentry"), TAILORING("Tailoring"),
-    BREWING("Brewing & curing"), GLASSWORK("Glasswork")
+    BREWING("Brewing & curing"), GLASSWORK("Glasswork"), HUNTING("Hunting")
 }
 
 /** Medical procedures. minSkill = Medicine level needed; auto = healers do it without being asked. */
@@ -178,7 +180,13 @@ enum class CarryKind(val label: String, val stackMax: Int, val value: Int = 1) {
     NONE("", 0), FOOD("berries", 40), WOOD("wood", 50), STONE("stone", 50), MEAL("meals", 30, 4),
     ORE("iron ore", 50, 3), IRON("iron", 40, 8), SAND("sand", 50, 1), GLASS("glass", 30, 7),
     GRAIN("grain", 50, 2), LEAF("tobacco leaf", 40, 3), FIBRE("flax", 50, 2), CLOTH("cloth", 40, 6),
-    ALE("ale", 30, 5), CIGAR("cigars", 30, 12), CIGARETTE("cigarettes", 40, 2)
+    ALE("ale", 30, 5), CIGAR("cigars", 30, 12), CIGARETTE("cigarettes", 40, 2),
+    MEAT("raw meat", 40, 3), HIDE("hides", 30, 4), PELT("pelts", 30, 8), LEATHER("leather", 30, 8), FUR("cured fur", 30, 14)
+}
+
+/** A dead animal lying where it fell, waiting for someone to butcher it. */
+class Carcass(val species: Species, val tick: Long, val by: String, val how: String) : Serializable {
+    companion object { private const val serialVersionUID = 1L }
 }
 
 enum class LogKind { GENERAL, COMBAT, TALK, BODY, SOCIAL, WORK, WORLD }

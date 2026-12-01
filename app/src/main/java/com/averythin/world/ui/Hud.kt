@@ -8,11 +8,13 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.MotionEvent
 import android.view.View
+import com.averythin.world.sim.CarryKind
 import com.averythin.world.sim.Person
 import com.averythin.world.sim.Structure
 import com.averythin.world.sim.TICKS_PER_DAY
 import com.averythin.world.sim.World
 import com.averythin.world.sim.timeString
+import com.averythin.world.sim.total
 
 /** Time, weather and stock at a glance. */
 class HudView(context: Context) : View(context) {
@@ -46,6 +48,7 @@ class HudView(context: Context) : View(context) {
         val items = ArrayList<Pair<Icon, Int>>()
         items.add(Icon.BERRY to w.berries)
         if (w.meals > 0 || w.tiles.any { it.structure == Structure.STOVE }) items.add(Icon.MEAL to w.meals)
+        if (w.total(CarryKind.MEAT) > 0) items.add(Icon.MEAT to w.total(CarryKind.MEAT))
         items.add(Icon.WOOD to w.wood)
         items.add(Icon.STONE to w.stone)
         var x = width - 12 * d

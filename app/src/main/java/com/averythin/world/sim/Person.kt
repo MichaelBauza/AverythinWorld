@@ -41,7 +41,10 @@ enum class ActionType(val label: String, val skill: Skill?) {
     DRINK_WATER("Drinking water", null),
     GROOM("Grooming", null),
     TEND_CHILD("Looking after a child", null),
-    LABOUR("In labour", null)
+    LABOUR("In labour", null),
+    HUNT("Hunting", Skill.HUNTING),
+    BUTCHER("Butchering", Skill.HUNTING),
+    FIGHT_BEAST("Fighting a beast", Skill.ATHLETICS)
 }
 
 class Action(
@@ -120,6 +123,8 @@ class Person(
     val talks = ArrayList<String>()     // recent conversations, newest last
     var lastHurtBy = -1
     var lastHurtTick = -100000L
+    var lastBeast = ""                   // what last mauled them, for the record of their death
+    var lastBeastTick = -100000L
 
     // Belongings and habits
     val gear = ArrayList<Int>()          // ids of things owned: worn clothes, tools, weapons
@@ -452,7 +457,7 @@ class Person(
     }
 
     companion object {
-        private const val serialVersionUID = 5L
+        private const val serialVersionUID = 6L
         fun verbFor(s: Skill): String = when (s) {
             Skill.FARMING -> "farming"
             Skill.SMITHING -> "smithing"
@@ -460,6 +465,7 @@ class Person(
             Skill.TAILORING -> "sewing and weaving"
             Skill.BREWING -> "brewing and curing"
             Skill.GLASSWORK -> "working glass"
+            Skill.HUNTING -> "hunting"
             Skill.FORAGING -> "foraging"
             Skill.WOODCUTTING -> "cutting wood"
             Skill.MINING -> "mining"

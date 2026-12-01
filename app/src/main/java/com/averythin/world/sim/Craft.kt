@@ -58,7 +58,17 @@ object Recipes {
 
         Recipe("vase", "Blow a glass vase", Structure.KILN, listOf(CarryKind.GLASS to 2), Skill.GLASSWORK, 2, 150, thing = ThingKind.GLASS_VASE),
         Recipe("goblet", "Blow a goblet", Structure.KILN, listOf(CarryKind.GLASS to 1), Skill.GLASSWORK, 1, 100, thing = ThingKind.GOBLET),
-        Recipe("statuette", "Carve a statuette", Structure.WORKBENCH, listOf(CarryKind.STONE to 3), Skill.CARPENTRY, 3, 170, thing = ThingKind.STATUETTE)
+        Recipe("statuette", "Carve a statuette", Structure.WORKBENCH, listOf(CarryKind.STONE to 3), Skill.CARPENTRY, 3, 170, thing = ThingKind.STATUETTE),
+
+        Recipe("bow", "Carve a bow", Structure.WORKBENCH, listOf(CarryKind.WOOD to 2, CarryKind.FIBRE to 1), Skill.CARPENTRY, 1, 130, thing = ThingKind.BOW),
+        Recipe("tan", "Tan hides", Structure.TANNING_RACK, listOf(CarryKind.HIDE to 2), Skill.TAILORING, 0, 120, CarryKind.LEATHER, 2,
+            blurb = "Scrape, soak and cure raw hides into leather."),
+        Recipe("cure_fur", "Cure pelts", Structure.TANNING_RACK, listOf(CarryKind.PELT to 2), Skill.TAILORING, 0, 140, CarryKind.FUR, 2,
+            blurb = "Cure thick pelts into soft, warm fur."),
+        Recipe("jerkin", "Sew a leather jerkin", Structure.TANNING_RACK, listOf(CarryKind.LEATHER to 3), Skill.TAILORING, 1, 150, thing = ThingKind.LEATHER_JERKIN),
+        Recipe("cap", "Sew a leather cap", Structure.TANNING_RACK, listOf(CarryKind.LEATHER to 1), Skill.TAILORING, 0, 80, thing = ThingKind.LEATHER_CAP),
+        Recipe("boots", "Make leather boots", Structure.TANNING_RACK, listOf(CarryKind.LEATHER to 2), Skill.TAILORING, 1, 110, thing = ThingKind.LEATHER_BOOTS),
+        Recipe("mantle", "Sew a fur mantle", Structure.TANNING_RACK, listOf(CarryKind.FUR to 3), Skill.TAILORING, 3, 170, thing = ThingKind.FUR_MANTLE)
     )
     private val byId = all.associateBy { it.id }
     fun get(id: String): Recipe? = byId[id]
@@ -148,6 +158,19 @@ object Craft {
             if (users > 0 && have < min(users, 3)) want(Recipes.forThing(k)!!.id, have + 1)
         }
         if (world.things.values.none { it.kind == ThingKind.SCISSORS && it.wear < 0.9f }) want("scissors", 1)
+        // Hunting, tanning and leather armour.
+        val hunters = world.people.count { it.age >= 16 && (it.skill(Skill.HUNTING).level >= 2 || it.skill(Skill.HUNTING).passion != Passion.NONE) }
+        val danger = world.animals.any { it.species.predator }
+        if (hunters > 0) want("bow", hunters)
+        want("tan", 8)
+        want("cure_fur", 6)
+        val guards = if (danger) max(hunters, (ppl + 1) / 2) else hunters
+        if (guards > 0) {
+            want("jerkin", guards)
+            want("cap", guards)
+            want("boots", guards)
+            if (world.total(CarryKind.FUR) >= 3 || world.things.values.any { it.kind == ThingKind.FUR_MANTLE }) want("mantle", max(1, min(guards, 3)))
+        }
         want("ale", ppl)
         want("cigarette", ppl * 2)
         if (world.people.any { it.skill(Skill.BREWING).level >= 4 }) want("cigar", max(2, ppl / 2))
@@ -172,8 +195,49 @@ object Gear {
     fun tool(world: World, p: Person, skill: Skill): Thing? =
         things(world, p).filter { it.kind.cat == ThingCat.TOOL && skill in it.kind.skills }.maxByOrNull { it.effective }
 
+    /** The best hand weapon. Bows are for hunting and are not drawn in a brawl. */
     fun weapon(world: World, p: Person): Thing? =
-        things(world, p).filter { it.kind.cat == ThingCat.WEAPON }.maxByOrNull { it.kind.power * (0.7f + 0.6f * it.effective) }
+        things(world, p).filter { it.kind.cat == ThingCat.WEAPON && !it.kind.ranged }.maxByOrNull { it.kind.power * (0.7f + 0.6f * it.effective) }
+
+    fun bow(world: World, p: Person): Thing? =
+        things(world, p).filter { it.kind.ranged && it.wear < 0.95f }.maxByOrNull { it.effective }
+
+    /** Which worn slots shield a part of the body. */
+    private fun slotsFor(part: BodyPart): List<Slot> = when (part) {
+        BodyPart.HEAD, BodyPart.BRAIN, BodyPart.LEFT_EYE, BodyPart.RIGHT_EYE -> listOf(Slot.HEAD, Slot.HELM)
+        BodyPart.TORSO, BodyPart.NECK, BodyPart.HEART, BodyPart.LEFT_LUNG, BodyPart.RIGHT_LUNG, BodyPart.LIVER, BodyPart.STOMACH,
+        BodyPart.LEFT_ARM, BodyPart.RIGHT_ARM, BodyPart.LEFT_HAND, BodyPart.RIGHT_HAND -> listOf(Slot.BODY, Slot.OUTER, Slot.ARMOUR)
+        BodyPart.LEFT_LEG, BodyPart.RIGHT_LEG -> listOf(Slot.LEGS)
+        BodyPart.LEFT_FOOT, BodyPart.RIGHT_FOOT -> listOf(Slot.FEET)
+    }
+
+    /** 0..0.7: how much of a blow to [part] is turned aside by what the person wears. */
+    fun protection(world: World, p: Person, part: BodyPart): Float {
+        var s = 0f
+        for (slot in slotsFor(part)) worn(world, p, slot)?.let { s += it.kind.armor * (0.6f + 0.8f * it.effective) }
+        return min(0.7f, s)
+    }
+
+    /**
+     * A blow of [dmg] lands on [part]. Returns the damage that gets through and, when armour mattered,
+     * a few words saying so. The armour that took the blow wears a little.
+     */
+    fun absorb(world: World, p: Person, part: BodyPart, dmg: Float): Pair<Float, String?> {
+        val prot = protection(world, p, part)
+        if (prot <= 0.02f) return dmg to null
+        val taken = dmg * prot
+        for (slot in slotsFor(part)) worn(world, p, slot)?.let {
+            if (it.kind.armor > 0f) {
+                it.wear += 0.0035f * taken / max(0.2f, it.kind.armor)
+                if (it.wear >= 1f) breakThing(world, p, it)
+            }
+        }
+        val note = if (taken >= 2.5f && prot >= 0.14f) {
+            val worn = slotsFor(part).mapNotNull { worn(world, p, it) }.filter { it.kind.armor >= 0.08f }.maxByOrNull { it.kind.armor }
+            worn?.let { "${if (p.female) "her" else "his"} ${it.kind.label} takes the worst of it" }
+        } else null
+        return (dmg - taken) to note
+    }
 
     fun insulation(world: World, p: Person): Float {
         var s = 0f
@@ -233,9 +297,21 @@ object Gear {
                         if (cur == null) v = 18f + relevant else if (t.effective > cur.effective + 0.15f) v = 6f
                     }
                 }
-                ThingCat.WEAPON -> {
+                ThingCat.WEAPON -> if (k.ranged) {
+                    val hunter = p.skill(Skill.HUNTING).level >= 1 || p.skill(Skill.HUNTING).passion != Passion.NONE
+                    if (hunter && p.age >= 16 && bow(world, p) == null) v = 22f
+                } else {
                     val fighter = p.skill(Skill.ATHLETICS).level >= 3 || p.personality.agreeableness < -0.2f
                     if (fighter && weapon(world, p) == null) v = 10f
+                }
+                ThingCat.ARMOUR -> if (p.age >= 13) {
+                    val cur = worn(world, p, k.slot!!)
+                    val curA = if (cur == null) 0f else cur.kind.armor * (0.6f + 0.8f * cur.effective)
+                    val newA = k.armor * (0.6f + 0.8f * t.effective)
+                    val exposed = p.skill(Skill.HUNTING).level >= 1 || p.skill(Skill.ATHLETICS).level >= 3 || world.animals.any { it.species.predator }
+                    if (cur == null) v = (if (exposed) 24f else 12f) + newA * 40f
+                    else if (newA > curA * 1.25f && newA - curA > 0.02f) v = 8f + (newA - curA) * 60f
+                    if (cur != null && cur.kind.cat == ThingCat.CLOTHING && k.warmth < cur.kind.warmth * 0.5f && k.armor < 0.15f) v = 0f
                 }
                 ThingCat.DECOR -> {}
             }
@@ -269,13 +345,32 @@ object Gear {
                 Occupation.HEALER -> kit += ThingKind.SCALPEL
                 Occupation.SMITH -> kit += ThingKind.HAMMER
                 Occupation.SOLDIER -> kit += if (rng.nextBoolean()) ThingKind.SWORD else ThingKind.SPEAR
-                Occupation.HUNTER -> kit += if (rng.nextBoolean()) ThingKind.SPEAR else ThingKind.DAGGER
+                Occupation.HUNTER -> {
+                    kit += if (rng.nextBoolean()) ThingKind.SPEAR else ThingKind.DAGGER
+                    kit += ThingKind.KNIFE
+                    if (rng.nextFloat() < 0.7f) kit += ThingKind.BOW
+                    if (rng.nextFloat() < 0.5f) kit += ThingKind.LEATHER_JERKIN
+                    if (rng.nextFloat() < 0.35f) kit += ThingKind.LEATHER_BOOTS
+                }
                 else -> {}
             }
             for (k in kit) {
                 val th = madeInHistory(world, k, p, f, origin)
                 th.owner = p.id
                 p.gear.add(th.id)
+            }
+        }
+        // Every band that sets out brings someone who can hunt: the likeliest hand is given a bow and a blade.
+        if (world.people.none { Gear.bow(world, it) != null }) {
+            val pick = world.people.filter { it.age in 16..55 && it.body.manipulation > 0.8f }
+                .maxByOrNull { (if (realm.fig(it.figureId)?.occupation == Occupation.HUNTER) 6 else 0) + it.skill(Skill.ATHLETICS).level + world.rng.nextFloat() * 3f }
+            val f = pick?.let { realm.fig(it.figureId) }
+            if (pick != null && f != null) {
+                val extra = arrayListOf(ThingKind.BOW, ThingKind.SPEAR)
+                if (pick.gear.none { id -> world.thing(id)?.kind == ThingKind.KNIFE }) extra += ThingKind.KNIFE
+                for (k in extra) { val th = madeInHistory(world, k, pick, f, origin); th.owner = pick.id; pick.gear.add(th.id) }
+                val hs = pick.skill(Skill.HUNTING)
+                if (hs.level < 3) { hs.level = 3; hs.xp = 0f }
             }
         }
     }
@@ -287,7 +382,9 @@ object Gear {
         val histEnd = realm.historyYears
         val trades: Set<Occupation> = when (k.cat) {
             ThingCat.CLOTHING -> setOf(Occupation.WEAVER, Occupation.CRAFTER)
-            ThingCat.TOOL, ThingCat.WEAPON -> setOf(Occupation.SMITH)
+            ThingCat.ARMOUR -> setOf(Occupation.HUNTER, Occupation.CRAFTER)
+            ThingCat.WEAPON -> if (k.ranged) setOf(Occupation.HUNTER, Occupation.CRAFTER) else setOf(Occupation.SMITH)
+            ThingCat.TOOL -> setOf(Occupation.SMITH)
             else -> setOf(Occupation.CRAFTER)
         }
         val town = origin?.id ?: ownerFig.colony

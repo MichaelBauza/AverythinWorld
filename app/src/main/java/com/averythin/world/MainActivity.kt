@@ -15,6 +15,7 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.averythin.world.sim.Beasts
 import com.averythin.world.sim.LogKind
 import com.averythin.world.sim.Need
 import com.averythin.world.sim.Person
@@ -112,7 +113,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     private var historyYears = 150
     private val handler = Handler(Looper.getMainLooper())
 
-    private val saveFile by lazy { File(filesDir, "world5.sav") }
+    private val saveFile by lazy { File(filesDir, "world6.sav") }
     private val prefs by lazy { getSharedPreferences("averythin", Context.MODE_PRIVATE) }
 
     companion object { const val TICKS_PER_SECOND = 10f }
@@ -142,7 +143,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
             toast("Year ${w.year}: ${w.people.size} settlers${origin?.let { " from ${it.name}" } ?: ""} found ${col?.name} in ${w.home.name}.", Palette.ACCENT)
             save()
         }
-        if (!prefs.getBoolean("guide_v5", false)) showGuide(0)
+        if (!prefs.getBoolean("guide_v6", false)) showGuide(0)
     }
 
     private fun showNewWorld() {
@@ -437,11 +438,12 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         "Make things" to "Lay out fields, dig sand and mine ore. Build a workbench, forge, kiln, loom, brewery or curing rack, then open Craft to give orders. Every tool, garment and ornament is made by someone, and remembers who.",
         "Build a home" to "Open Build and drag out a Room. Then add beds, a table and a stove. Rooms keep out the rain and hold heat, and nice rooms lift spirits.",
         "Life goes on" to "People age, grow hair, sweat in the heat and catch colds in the cold. Couples may have children, who need feeding and care for years before they can work. A mother must eat and drink well to carry a healthy baby. Elders slow down and eventually pass on.",
+        "The wild" to "Deer, boar and rabbits roam the land, and wolves and bears prowl the edges. Anyone with a bow or a blade may hunt; tap an animal to mark it. Fights are told blow by blow. Armour, fire and company keep people alive. Butcher kills for meat and hides, then tan them into leather and fur.",
         "Time" to "Pause or speed up time at the top right. Tap anything on the map to learn about it. The game saves itself when you leave."
     )
 
     private fun showGuide(step: Int) {
-        if (step >= guideSteps.size) { guide.visibility = View.GONE; prefs.edit().putBoolean("guide_v5", true).apply(); return }
+        if (step >= guideSteps.size) { guide.visibility = View.GONE; prefs.edit().putBoolean("guide_v6", true).apply(); return }
         guide.removeAllViews()
         guide.visibility = View.VISIBLE
         guide.addView(label("${step + 1} / ${guideSteps.size}", 11f, Palette.ACCENT, true))
@@ -567,9 +569,10 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
             val t = e.text
             if (t.startsWith("The weather turns") && !t.contains("storm") && !t.contains("snow")) continue
             if (e.kind == LogKind.TALK && !t.contains("learned from")) continue
-            if (e.kind == LogKind.COMBAT && !(t.contains(" attacks ") || t.contains("better of") || t.contains("breaks up") || t.contains("collapses"))) continue
+            if (e.kind == LogKind.COMBAT && !(t.contains(" attacks ") || t.contains("better of") || t.contains("breaks up") || t.contains("collapses") ||
+                    t.contains("springs at") || t.contains("charges ") || t.contains("bursts out") || t.contains("runs for the fire") || t.contains("gives up and limps") || t.contains("runs to help"))) continue
             val bad = listOf("died", "collapsed", "fighting", "insulted", "botched", "gone out", "refused", "sulking", "broke", "lost",
-                "frostbite", "crushed", "cut ", "fell", "burned").any { t.contains(it) }
+                "frostbite", "crushed", "cut ", "fell", "burned", "springs at", "bursts out", "charges ", "runs for the fire").any { t.contains(it) }
             val good = listOf("friends", "love", "achieved", "built", "saved", "learned", "reached", "dream").any { t.contains(it) }
             toast(t, if (bad) Palette.BAD else if (good) Palette.GOOD else 0xFF8EC5FF.toInt()) { toggleLog() }
         }
@@ -585,6 +588,14 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
                 p.body.bleedingPerHour() > 0.003f -> alerts.add(Alert("${p.name} is bleeding", Palette.BAD) { select(p); game.centerOn(p.x, p.y) })
                 p.sulking -> alerts.add(Alert("${p.name} is sulking", 0xFF8A97A6.toInt()) { select(p); game.centerOn(p.x, p.y) })
             }
+        }
+        val prowlers = Beasts.threats(world)
+        if (prowlers.isNotEmpty()) {
+            val a = prowlers.first()
+            val n = prowlers.count { it.species == a.species }
+            val name = if (n > 1) a.species.plural else a.species.label
+            val fighting = prowlers.any { it.state == com.averythin.world.sim.AState.ATTACK }
+            alerts.add(Alert(if (fighting) "$name attacking" else "$name stalking", Palette.BAD) { game.centerOn(a.x, a.y) })
         }
         if (!world.fireLit) alerts.add(Alert("Fire is out", Palette.OK) { game.centerOn(world.campX + 0.5f, world.campY + 0.5f) })
         if (world.food < world.people.size) alerts.add(Alert("Food is low", Palette.OK) { openTray(Tray.ORDERS); tool = Tool.HARVEST; refreshTray() })

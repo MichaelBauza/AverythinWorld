@@ -135,6 +135,7 @@ class CraftPanel(private val ctx: Context, private val world: () -> World, priva
         Structure.LOOM -> Icon.CLOTH
         Structure.BREWERY -> Icon.ALE
         Structure.CURING_RACK -> if (r.outKind == CarryKind.CIGAR) Icon.CIGAR else Icon.CIGARETTE
+        Structure.TANNING_RACK -> if (r.isThing) Icon.HIDE else Icon.LEATHER
         else -> Icon.WORKBENCH
     }
 

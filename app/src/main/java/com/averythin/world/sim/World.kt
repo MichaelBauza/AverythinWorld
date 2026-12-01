@@ -21,7 +21,7 @@ class Fight(val a: Int, val b: Int, var ticksLeft: Int, val reason: String = "")
 
 class World(val seed: Long) : Serializable {
     companion object Gen {
-        private const val serialVersionUID = 4L
+        private const val serialVersionUID = 6L
         /** Simulate [historyYears] of world history, then found the player's colony with people from it. */
         fun create(seed: Long, historyYears: Int = 150): World {
             val w = World(seed)
@@ -60,6 +60,8 @@ class World(val seed: Long) : Serializable {
     val dead = ArrayList<Person>()
     val logEntries = ArrayList<LogEntry>()
     val fights = ArrayList<Fight>()
+    val animals = ArrayList<Animal>()
+    var nextAnimal = 0
     val procedures = ArrayList<PlannedProcedure>()
     val things = HashMap<Int, Thing>()
     var nextThing = 0
@@ -110,7 +112,7 @@ class World(val seed: Long) : Serializable {
     // Stock totals across every stack on the map.
     val berries: Int get() = total(CarryKind.FOOD)
     val meals: Int get() = total(CarryKind.MEAL)
-    val food: Int get() = berries + meals
+    val food: Int get() = berries + meals + total(CarryKind.MEAT) / 2
     val wood: Int get() = total(CarryKind.WOOD)
     val stone: Int get() = total(CarryKind.STONE)
     fun campTile(): Int = idx(campX, campY)
@@ -134,6 +136,7 @@ class World(val seed: Long) : Serializable {
         tick++
         for (p in ArrayList(people)) Ai.step(this, p)
         Social.updateFights(this)
+        Beasts.update(this)
         if (roomsDirty) rebuildRooms()
         if (tick % 10 == 0L) {
             for (p in people) {
@@ -152,6 +155,7 @@ class World(val seed: Long) : Serializable {
     }
 
     private fun hourly() {
+        Beasts.hourly(this)
         // Weather
         if (rng.nextFloat() < 0.09f) {
             val opts = when (season) {
@@ -282,6 +286,7 @@ class World(val seed: Long) : Serializable {
 
     private fun daily() {
         Craft.autoBills(this)
+        Beasts.daily(this)
         Life.daily(this)
         // The rest of the world lives on: each new year, every other colony has its year too.
         if (year > realm.year) {
@@ -315,11 +320,31 @@ class World(val seed: Long) : Serializable {
             val d = hypot((x - campX).toFloat(), (y - campY).toFloat())
             if (d < bestD) { bestD = d; best = i }
         }
-        if (best < 0) return
-        designate(best, Designation.DECONSTRUCT)
+        var tree = false
+        if (best < 0) {
+            // Boxed in by saplings: cut the nearest tree that can be reached.
+            bestD = Float.MAX_VALUE
+            for (y in p.tileY - 4..p.tileY + 4) for (x in p.tileX - 4..p.tileX + 4) {
+                if (!inMap(x, y) || tile(x, y).feature != Feature.TREE) continue
+                val i = idx(x, y)
+                if (Pathfinder.find(this, p.tile, i, true) == null) continue
+                val d = hypot((x - p.x).toFloat(), (y - p.y).toFloat()) + 0.5f * hypot((x - campX).toFloat(), (y - campY).toFloat())
+                if (d < bestD) { bestD = d; best = i }
+            }
+            if (best < 0) return
+            tree = true
+        }
+        designate(best, if (tree) Designation.CHOP else Designation.DECONSTRUCT)
         cancelAction(p)
         p.order = Order(OrderType.WORK, best)
         p.failedTargets.clear()
+        if (tree) {
+            p.order = null
+            tiles[best].reservedBy = p.id
+            p.action = Action(ActionType.CHOP, best, ordered = true)
+            log("${p.name} was hemmed in by trees and is cutting a way out.", LogKind.WORK)
+            return
+        }
         log("${p.name} was walled in and is breaking out.", LogKind.WORK)
         chronicle("${p.name} found ${if (p.female) "herself" else "himself"} walled in and broke out.", 1, listOf(p))
     }
@@ -559,6 +584,7 @@ class World(val seed: Long) : Serializable {
             for (i in near) { if (have >= 3) break; if (!tiles[i].vein) { tiles[i].vein = true; have++ } }
         }
         passableCount = tiles.count { it.passable }
+        Beasts.populate(this)
 
         val founders = realm.colony(realm.playerColony)!!.members.mapNotNull { realm.fig(it) }
         for ((i, f) in founders.withIndex()) {

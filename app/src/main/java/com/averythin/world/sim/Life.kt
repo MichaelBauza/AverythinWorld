@@ -20,7 +20,8 @@ enum class IllnessKind(
     COLD("a cold", true, 0.32f, 18, 4f),
     FLU("influenza", true, 0.62f, 30, 7f),
     PNEUMONIA("pneumonia", false, 0.85f, 48, 12f),
-    HEATSTROKE("heatstroke", false, 0.8f, 6, 2f)
+    HEATSTROKE("heatstroke", false, 0.8f, 6, 2f),
+    POISONING("food poisoning", false, 0.45f, 5, 2f)
 }
 
 class Illness(val kind: IllnessKind, var severity: Float, val startTick: Long, val cause: String) : Serializable {
@@ -252,6 +253,12 @@ object Life {
         if (world.people.any { it !== p && it.skill(Skill.MEDICINE).level >= 3 && !it.asleep && !it.body.downed && Social.dist(it, p) < 8f }) c += 0.2f
         if (p.age < 3 && world.tick - p.tendedTick < 4 * TICKS_PER_HOUR) c += 0.2f
         return min(1.2f, c)
+    }
+
+    /** Raw or rotten food: a bad day or two. */
+    fun poison(world: World, p: Person) {
+        if (p.illness != null) return
+        fallIll(world, p, IllnessKind.POISONING, 0.3f, "raw meat")
     }
 
     private fun fallIll(world: World, p: Person, kind: IllnessKind, sev: Float, cause: String) {

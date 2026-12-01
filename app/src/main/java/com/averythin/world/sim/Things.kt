@@ -5,9 +5,9 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** Where a piece of clothing sits on the body. */
-enum class Slot(val label: String) { HEAD("Head"), BODY("Body"), OUTER("Outer layer"), LEGS("Legs"), FEET("Feet") }
+enum class Slot(val label: String) { HEAD("Head"), BODY("Body"), OUTER("Outer layer"), LEGS("Legs"), FEET("Feet"), ARMOUR("Armour"), HELM("Helm") }
 
-enum class ThingCat(val label: String) { TOOL("Tool"), WEAPON("Weapon"), CLOTHING("Clothing"), DECOR("Decoration") }
+enum class ThingCat(val label: String) { TOOL("Tool"), WEAPON("Weapon"), CLOTHING("Clothing"), DECOR("Decoration"), ARMOUR("Armour") }
 
 /**
  * Everything a person can make that stays a single, individual object.
@@ -26,13 +26,15 @@ enum class ThingKind(
     val power: Float = 0f,
     val injury: InjuryType = InjuryType.BRUISE,
     val swing: String = "swings",
-    val strike: String = "strikes"
+    val strike: String = "strikes",
+    val armor: Float = 0f,
+    val ranged: Boolean = false
 ) {
     AXE("axe", "iron", ThingCat.TOOL, 22, listOf(Skill.WOODCUTTING)),
     PICKAXE("pickaxe", "iron", ThingCat.TOOL, 26, listOf(Skill.MINING)),
     HAMMER("hammer", "iron", ThingCat.TOOL, 18, listOf(Skill.CONSTRUCTION, Skill.SMITHING, Skill.CARPENTRY)),
     SICKLE("sickle", "iron", ThingCat.TOOL, 16, listOf(Skill.FARMING, Skill.FORAGING)),
-    KNIFE("kitchen knife", "iron", ThingCat.TOOL, 14, listOf(Skill.COOKING, Skill.TAILORING)),
+    KNIFE("kitchen knife", "iron", ThingCat.TOOL, 14, listOf(Skill.COOKING, Skill.TAILORING, Skill.HUNTING)),
     SCALPEL("scalpel", "iron", ThingCat.TOOL, 30, listOf(Skill.MEDICINE)),
     SCISSORS("scissors", "iron", ThingCat.TOOL, 16),
 
@@ -40,18 +42,24 @@ enum class ThingKind(
     DAGGER("dagger", "iron", ThingCat.WEAPON, 20, power = 1.5f, injury = InjuryType.STAB, swing = "lunges with a dagger at", strike = "stabs"),
     SPEAR("spear", "ash and iron", ThingCat.WEAPON, 24, power = 1.8f, injury = InjuryType.STAB, swing = "thrusts a spear at", strike = "spears"),
     SWORD("sword", "iron", ThingCat.WEAPON, 60, power = 2.2f, injury = InjuryType.CUT, swing = "slashes with a sword at", strike = "cuts"),
+    BOW("bow", "ash", ThingCat.WEAPON, 32, power = 0.8f, injury = InjuryType.STAB, swing = "lashes with a bow at", strike = "whips", ranged = true),
 
-    SHIRT("shirt", "linen", ThingCat.CLOTHING, 12, slot = Slot.BODY, warmth = 0.08f, beauty = 0.6f),
-    TROUSERS("trousers", "linen", ThingCat.CLOTHING, 12, slot = Slot.LEGS, warmth = 0.08f, beauty = 0.4f),
+    SHIRT("shirt", "linen", ThingCat.CLOTHING, 12, slot = Slot.BODY, warmth = 0.08f, beauty = 0.6f, armor = 0.02f),
+    TROUSERS("trousers", "linen", ThingCat.CLOTHING, 12, slot = Slot.LEGS, warmth = 0.08f, beauty = 0.4f, armor = 0.02f),
     SHOES("shoes", "linen", ThingCat.CLOTHING, 10, slot = Slot.FEET, warmth = 0.05f, beauty = 0.3f),
     HAT("hat", "linen", ThingCat.CLOTHING, 6, slot = Slot.HEAD, warmth = 0.04f, beauty = 0.5f),
-    COAT("coat", "linen", ThingCat.CLOTHING, 28, slot = Slot.OUTER, warmth = 0.18f, beauty = 0.8f),
+    COAT("coat", "linen", ThingCat.CLOTHING, 28, slot = Slot.OUTER, warmth = 0.18f, beauty = 0.8f, armor = 0.04f),
+
+    LEATHER_JERKIN("jerkin", "leather", ThingCat.ARMOUR, 26, slot = Slot.ARMOUR, warmth = 0.12f, beauty = 0.5f, armor = 0.30f),
+    FUR_MANTLE("mantle", "fur", ThingCat.ARMOUR, 48, slot = Slot.ARMOUR, warmth = 0.30f, beauty = 1.5f, armor = 0.20f),
+    LEATHER_CAP("cap", "leather", ThingCat.ARMOUR, 14, slot = Slot.HELM, warmth = 0.05f, beauty = 0.3f, armor = 0.22f),
+    LEATHER_BOOTS("boots", "leather", ThingCat.ARMOUR, 20, slot = Slot.FEET, warmth = 0.09f, beauty = 0.4f, armor = 0.10f),
 
     GLASS_VASE("glass vase", "glass", ThingCat.DECOR, 40, beauty = 2.2f),
     GOBLET("goblet", "glass", ThingCat.DECOR, 22, beauty = 1.2f),
     STATUETTE("statuette", "stone", ThingCat.DECOR, 45, beauty = 2.6f);
 
-    val pair: Boolean get() = this == SHOES || this == TROUSERS
+    val pair: Boolean get() = this == SHOES || this == TROUSERS || this == LEATHER_BOOTS
     val title: String get() = if (material.isEmpty()) label else "$material $label"
 }
 
