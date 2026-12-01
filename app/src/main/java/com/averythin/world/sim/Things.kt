@@ -34,6 +34,7 @@ enum class ThingKind(
     SICKLE("sickle", "iron", ThingCat.TOOL, 16, listOf(Skill.FARMING, Skill.FORAGING)),
     KNIFE("kitchen knife", "iron", ThingCat.TOOL, 14, listOf(Skill.COOKING, Skill.TAILORING)),
     SCALPEL("scalpel", "iron", ThingCat.TOOL, 30, listOf(Skill.MEDICINE)),
+    SCISSORS("scissors", "iron", ThingCat.TOOL, 16),
 
     CLUB("club", "oak", ThingCat.WEAPON, 8, power = 1.5f, injury = InjuryType.CRUSH, swing = "swings a club at", strike = "clubs"),
     DAGGER("dagger", "iron", ThingCat.WEAPON, 20, power = 1.5f, injury = InjuryType.STAB, swing = "lunges with a dagger at", strike = "stabs"),

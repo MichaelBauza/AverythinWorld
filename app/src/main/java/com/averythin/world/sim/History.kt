@@ -285,6 +285,16 @@ class Realm(val seed: Long) : Serializable {
         return opts.maxByOrNull { it.biome.fertility + rng.nextFloat() * 0.5f }!!.index
     }
 
+    /** A baby born in play: given their parents, recorded as a real figure with a real birth entry. */
+    fun birthFigure(first: String, female: Boolean, born: Int, colony: Int, mother: HFigure?, father: HFigure?, day: Int): HFigure {
+        val f = HFigure(figures.size, first, (father ?: mother)?.last ?: Lore.surname(rng), female, born, colony, mother?.id ?: -1, father?.id ?: -1)
+        figures.add(f)
+        colony(colony)?.members?.add(f.id)
+        mother?.children?.add(f.id); father?.children?.add(f.id)
+        record(born, day, HType.BORN, f.id, mother?.id ?: -1, father?.id ?: -1, colony = colony, importance = 2)
+        return f
+    }
+
     private fun newFigure(female: Boolean, born: Int, colony: Int, mother: Int, father: Int, last: String? = null): HFigure {
         val f = HFigure(figures.size, Names.first(rng, female), last ?: Lore.surname(rng), female, born, colony, mother, father)
         figures.add(f)

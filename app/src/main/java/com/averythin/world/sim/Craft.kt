@@ -43,6 +43,7 @@ object Recipes {
         Recipe("hammer", "Forge a hammer", Structure.FORGE, listOf(CarryKind.IRON to 1, CarryKind.WOOD to 1), Skill.SMITHING, 1, 130, thing = ThingKind.HAMMER),
         Recipe("sickle", "Forge a sickle", Structure.FORGE, listOf(CarryKind.IRON to 1, CarryKind.WOOD to 1), Skill.SMITHING, 1, 120, thing = ThingKind.SICKLE),
         Recipe("knife", "Forge a kitchen knife", Structure.FORGE, listOf(CarryKind.IRON to 1, CarryKind.WOOD to 1), Skill.SMITHING, 1, 120, thing = ThingKind.KNIFE),
+        Recipe("scissors", "Forge scissors", Structure.FORGE, listOf(CarryKind.IRON to 1), Skill.SMITHING, 1, 110, thing = ThingKind.SCISSORS),
         Recipe("scalpel", "Forge a scalpel", Structure.FORGE, listOf(CarryKind.IRON to 1), Skill.SMITHING, 3, 150, thing = ThingKind.SCALPEL),
         Recipe("club", "Carve a club", Structure.WORKBENCH, listOf(CarryKind.WOOD to 3), Skill.CARPENTRY, 0, 90, thing = ThingKind.CLUB),
         Recipe("dagger", "Forge a dagger", Structure.FORGE, listOf(CarryKind.IRON to 1, CarryKind.WOOD to 1), Skill.SMITHING, 2, 150, thing = ThingKind.DAGGER),
@@ -146,6 +147,7 @@ object Craft {
             val have = world.things.values.count { it.kind == k && it.wear < 0.8f }
             if (users > 0 && have < min(users, 3)) want(Recipes.forThing(k)!!.id, have + 1)
         }
+        if (world.things.values.none { it.kind == ThingKind.SCISSORS && it.wear < 0.9f }) want("scissors", 1)
         want("ale", ppl)
         want("cigarette", ppl * 2)
         if (world.people.any { it.skill(Skill.BREWING).level >= 4 }) want("cigar", max(2, ppl / 2))
@@ -222,7 +224,9 @@ object Gear {
                     val newV = k.warmth * (0.6f + 0.8f * t.effective)
                     if (cur == null) v = 30f + newV * 100f else if (newV > curV * 1.25f && newV - curV > 0.01f) v = 8f + (newV - curV) * 80f
                 }
-                ThingCat.TOOL -> {
+                ThingCat.TOOL -> if (k == ThingKind.SCISSORS) {
+                    if (p.age >= 13 && world.people.none { Life.scissors(world, it) != null }) v = 16f
+                } else {
                     val relevant = k.skills.maxOfOrNull { s -> p.skill(s).level + (if (p.skill(s).passion != Passion.NONE) 3 else 0) } ?: 0
                     if (relevant >= 2) {
                         val cur = k.skills.mapNotNull { tool(world, p, it) }.filter { it.kind == k }.maxByOrNull { it.effective }
@@ -256,6 +260,7 @@ object Gear {
             kit += ThingKind.SHIRT; kit += ThingKind.TROUSERS; kit += ThingKind.SHOES
             if (coldStart || rng.nextFloat() < 0.4f) kit += ThingKind.COAT
             if (rng.nextFloat() < 0.4f) kit += ThingKind.HAT
+            if (world.people.indexOf(p) % 3 == 0) kit += ThingKind.SCISSORS
             when (f.occupation) {
                 Occupation.WOODCUTTER, Occupation.BUILDER -> kit += if (f.occupation == Occupation.WOODCUTTER) ThingKind.AXE else ThingKind.HAMMER
                 Occupation.MINER -> kit += ThingKind.PICKAXE

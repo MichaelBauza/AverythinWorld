@@ -108,6 +108,11 @@ class PortraitStrip(context: Context, private val onPick: (Person) -> Unit) : Vi
             p.color = 0xFF2E3640.toInt(); c.drawCircle(cx, cy, rad, p)
             p.color = person.color; r.set(cx - rad * 0.8f, cy + rad * 0.25f, cx + rad * 0.8f, cy + rad * 1.6f); c.drawOval(r, p)
             p.color = person.skin; c.drawCircle(cx, cy - rad * 0.12f, rad * 0.42f, p)
+            if (person.hair > 0.8f) {
+                p.color = com.averythin.world.sim.Life.hairShade(person)
+                r.set(cx - rad * 0.46f, cy - rad * 0.12f - rad * 0.46f, cx + rad * 0.46f, cy - rad * 0.12f + rad * 0.46f)
+                c.drawArc(r, 175f, 190f, true, p)
+            }
             c.restore()
             // Mood ring: colour by mood, length by how good it is.
             p.style = Paint.Style.STROKE; p.strokeWidth = 3 * d; p.strokeCap = Paint.Cap.ROUND
@@ -121,11 +126,14 @@ class PortraitStrip(context: Context, private val onPick: (Person) -> Unit) : Vi
             val badge = when {
                 person.body.downed -> Icon.CROSS
                 person.body.bleedingPerHour() > 0.003f -> Icon.CROSS
+                person.illness != null -> Icon.CROSS
+                person.pregnancy != null -> Icon.HEART
                 person.sulking -> Icon.CLOUD
                 else -> null
             }
             if (badge != null) {
-                p.color = if (badge == Icon.CROSS) Palette.BAD else 0xFF6F7C8A.toInt()
+                val hurt = person.body.downed || person.body.bleedingPerHour() > 0.003f
+                p.color = if (badge == Icon.CROSS) (if (hurt) Palette.BAD else 0xFF9BD05C.toInt()) else if (badge == Icon.HEART) 0xFFE88AB4.toInt() else 0xFF6F7C8A.toInt()
                 c.drawCircle(cx + rad * 0.78f, cy - rad * 0.78f, 7.5f * d, p)
                 Icons.draw(c, badge, cx + rad * 0.78f, cy - rad * 0.78f, 10 * d, 0xFFFFFFFF.toInt())
             }

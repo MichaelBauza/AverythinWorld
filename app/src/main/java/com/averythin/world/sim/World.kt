@@ -139,6 +139,7 @@ class World(val seed: Long) : Serializable {
             for (p in people) {
                 p.body.recompute()
                 p.insul = Gear.insulation(this, p)
+                Life.updateBody(this, p)
                 p.updateFeelings(this)
             }
             Social.ambient(this)
@@ -235,6 +236,7 @@ class World(val seed: Long) : Serializable {
             p.exploredThisHour = 0
             // Opinions drift slowly back toward natural compatibility
             for (r in p.relations.values) r.opinion += (r.compat - r.opinion) * 0.01f
+            Life.hourly(this, p)
             p.updateAmbitions(this)
             p.failedTargets.entries.removeAll { it.value < tick }
             if (awake && p.failedTargets.size > 6) breakOutIfTrapped(p)
@@ -254,7 +256,7 @@ class World(val seed: Long) : Serializable {
                 if (it.wear >= 1f) Gear.breakThing(this, p, it)
             }
             if (awake && hour % 4 == 0) {
-                if (Gear.bareSlots(this, p) >= 2) p.remember(this, MemoryKind.NOTHING_TO_WEAR)
+                if (p.age >= 13 && Gear.bareSlots(this, p) >= 2) p.remember(this, MemoryKind.NOTHING_TO_WEAR)
                 else if (Gear.finery(this, p) > 0.4f && rng.nextFloat() < 0.5f) p.remember(this, MemoryKind.WORE_FINE, scale = 0.5f + Gear.finery(this, p))
             }
             p.alcoholHabit = max(0f, p.alcoholHabit - 0.0016f)
@@ -280,6 +282,7 @@ class World(val seed: Long) : Serializable {
 
     private fun daily() {
         Craft.autoBills(this)
+        Life.daily(this)
         // The rest of the world lives on: each new year, every other colony has its year too.
         if (year > realm.year) {
             val before = realm.events.size
@@ -565,6 +568,7 @@ class World(val seed: Long) : Serializable {
             if (!tile(sx, sy).passable) { sx = campX + 1; sy = campY + 1 }
             people.add(Names.fromFigure(this, nextId++, f, sx + 0.5f, sy + 0.5f))
         }
+        for (p in people) Life.setup(this, p)
         for (a in people) for (o in people) if (a !== o) a.relations[o.id] = Social.newRelation(this, a, o)
         Settlers.bond(this)
         Gear.startingKit(this)

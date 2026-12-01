@@ -112,7 +112,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     private var historyYears = 150
     private val handler = Handler(Looper.getMainLooper())
 
-    private val saveFile by lazy { File(filesDir, "world4.sav") }
+    private val saveFile by lazy { File(filesDir, "world5.sav") }
     private val prefs by lazy { getSharedPreferences("averythin", Context.MODE_PRIVATE) }
 
     companion object { const val TICKS_PER_SECOND = 10f }
@@ -142,7 +142,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
             toast("Year ${w.year}: ${w.people.size} settlers${origin?.let { " from ${it.name}" } ?: ""} found ${col?.name} in ${w.home.name}.", Palette.ACCENT)
             save()
         }
-        if (!prefs.getBoolean("guide_v4", false)) showGuide(0)
+        if (!prefs.getBoolean("guide_v5", false)) showGuide(0)
     }
 
     private fun showNewWorld() {
@@ -436,11 +436,12 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         "Give them direction" to "With someone selected, tap a tree, bush, boulder or building plan to send them there. Or open Work and mark jobs that anyone can pick up.",
         "Make things" to "Lay out fields, dig sand and mine ore. Build a workbench, forge, kiln, loom, brewery or curing rack, then open Craft to give orders. Every tool, garment and ornament is made by someone, and remembers who.",
         "Build a home" to "Open Build and drag out a Room. Then add beds, a table and a stove. Rooms keep out the rain and hold heat, and nice rooms lift spirits.",
+        "Life goes on" to "People age, grow hair, sweat in the heat and catch colds in the cold. Couples may have children, who need feeding and care for years before they can work. A mother must eat and drink well to carry a healthy baby. Elders slow down and eventually pass on.",
         "Time" to "Pause or speed up time at the top right. Tap anything on the map to learn about it. The game saves itself when you leave."
     )
 
     private fun showGuide(step: Int) {
-        if (step >= guideSteps.size) { guide.visibility = View.GONE; prefs.edit().putBoolean("guide_v4", true).apply(); return }
+        if (step >= guideSteps.size) { guide.visibility = View.GONE; prefs.edit().putBoolean("guide_v5", true).apply(); return }
         guide.removeAllViews()
         guide.visibility = View.VISIBLE
         guide.addView(label("${step + 1} / ${guideSteps.size}", 11f, Palette.ACCENT, true))

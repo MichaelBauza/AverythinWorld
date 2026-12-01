@@ -83,7 +83,7 @@ object Social {
         if (a.has(Quirk.KIND)) insultW = 0f
         insultW *= loose
         if (insultW > 0) opts.add(insultW to Kind.INSULT)
-        if (rab.opinion < -20 && anger > (if (loose > 1f) 4f else 10f)) opts.add(4f * loose to Kind.ARGUE)
+        if (rab.opinion < -20 && anger > (if (loose > 1f) 4f else 10f) && a.age >= 8) opts.add(4f * loose to Kind.ARGUE)
         val partnerId = a.partnerId()
         if (a.age >= 18 && b.age >= 18 && rab.chemistry > 0.55f && rab.opinion > 35 && rab.familiarity > 0.25f &&
             (partnerId < 0 || partnerId == b.id))
@@ -214,6 +214,7 @@ object Social {
 
     fun startFight(world: World, a: Person, b: Person, reason: String = "") {
         if (world.fights.any { it.a == a.id || it.b == a.id || it.a == b.id || it.b == b.id }) return
+        if (a.age < 13 || b.age < 13 || a.pregnancy != null && a.pregnancy!!.progress(world) > 0.7f) return
         world.cancelAction(a); world.cancelAction(b)
         a.action = Action(ActionType.FIGHT, person = b.id)
         b.action = Action(ActionType.FIGHT, person = a.id)

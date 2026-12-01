@@ -81,7 +81,7 @@ class Injury(val part: BodyPart, val type: InjuryType, var severity: Float, val 
         else -> "${type.label}, ${part.label}"
     }
 
-    companion object { private const val serialVersionUID = 1L }
+    companion object { private const val serialVersionUID = 2L }
 }
 
 /** Outcome of one blow, so callers can write logs and memories. */
@@ -102,6 +102,8 @@ class Body : Serializable {
     var sight = 1f
     var breathing = 1f
     var pain = 0f
+    var vigor = 1f          // age: how much strength the years leave (or have yet to give)
+    var sickness = 0f       // illness and thirst, 0..1, dragging on everything
 
     fun isMissing(p: BodyPart): Boolean {
         var c: BodyPart? = p
@@ -129,11 +131,11 @@ class Body : Serializable {
         val bloodFactor = clamp((blood - 0.3f) / 0.4f, 0f, 1f)
         breathing = (efficiency(BodyPart.LEFT_LUNG) + efficiency(BodyPart.RIGHT_LUNG)) / 2f
         val breathFactor = clamp(0.3f + breathing, 0f, 1f)
-        consciousness = clamp(efficiency(BodyPart.BRAIN) * (1f - pain * 0.55f) * bloodFactor * breathFactor, 0f, 1f)
+        consciousness = clamp(efficiency(BodyPart.BRAIN) * (1f - pain * 0.55f) * bloodFactor * breathFactor * (1f - 0.6f * sickness), 0f, 1f)
         fun leg(l: BodyPart, f: BodyPart): Float = efficiency(l) * (if (isMissing(f)) 0.4f else 0.5f + 0.5f * efficiency(f))
-        moving = clamp((leg(BodyPart.LEFT_LEG, BodyPart.LEFT_FOOT) + leg(BodyPart.RIGHT_LEG, BodyPart.RIGHT_FOOT)) / 2f * min(1f, consciousness * 1.4f), 0f, 1f)
+        moving = clamp((leg(BodyPart.LEFT_LEG, BodyPart.LEFT_FOOT) + leg(BodyPart.RIGHT_LEG, BodyPart.RIGHT_FOOT)) / 2f * min(1f, consciousness * 1.4f) * vigor * (1f - 0.35f * sickness), 0f, 1f)
         fun arm(a: BodyPart, h: BodyPart): Float = efficiency(a) * efficiency(h)
-        manipulation = clamp((arm(BodyPart.LEFT_ARM, BodyPart.LEFT_HAND) + arm(BodyPart.RIGHT_ARM, BodyPart.RIGHT_HAND)) / 2f * min(1f, consciousness * 1.4f), 0f, 1f)
+        manipulation = clamp((arm(BodyPart.LEFT_ARM, BodyPart.LEFT_HAND) + arm(BodyPart.RIGHT_ARM, BodyPart.RIGHT_HAND)) / 2f * min(1f, consciousness * 1.4f) * (0.5f + 0.5f * vigor) * (1f - 0.3f * sickness), 0f, 1f)
         sight = (efficiency(BodyPart.LEFT_EYE) + efficiency(BodyPart.RIGHT_EYE)) / 2f
     }
 
@@ -312,5 +314,5 @@ class Body : Serializable {
         injuries.add(stump)
     }
 
-    companion object { private const val serialVersionUID = 1L }
+    companion object { private const val serialVersionUID = 2L }
 }

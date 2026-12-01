@@ -7,6 +7,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.averythin.world.sim.Emotion
 import com.averythin.world.sim.Gear
+import com.averythin.world.sim.Life
 import com.averythin.world.sim.Slot
 import com.averythin.world.sim.ThingCat
 import com.averythin.world.sim.InjuryType
@@ -86,6 +87,8 @@ class Inspector(private val ctx: Context, private val onPlan: (Person, Procedure
         barRow(into, "Mood", p.mood / 100f, Palette.mood(p.mood), signed(p.mood), centered = true)
         header(into, "NEEDS")
         for (n in Need.values()) barRow(into, n.label, p.need(n), Palette.level(p.need(n)), "${(p.need(n) * 100).toInt()}%")
+        if (p.age >= 3) barRow(into, "Water", p.hydration, Palette.level(p.hydration), "${(p.hydration * 100).toInt()}%")
+        lifeLines(into, world, p)
         header(into, "FEELINGS")
         for (e in Emotion.values()) {
             val v = p.emotions[e.ordinal]
@@ -97,6 +100,35 @@ class Inspector(private val ctx: Context, private val onPlan: (Person, Procedure
             header(into, "BODY")
             line(into, "Pain ${(b.pain * 100).toInt()}% · Blood ${(b.blood * 100).toInt()}% · see Health tab", if (b.pain > 0.3f || b.blood < 0.7f) Palette.BAD else Palette.TEXT_DIM, 12f)
         }
+    }
+
+    private fun feelWord(f: Float) = when {
+        f < -5f -> "freezing"; f < 5f -> "cold"; f < 14f -> "cool"; f < 26f -> "comfortable"; f < 32f -> "warm"; else -> "hot"
+    }
+
+    private fun lifeLines(into: LinearLayout, world: World, p: Person) {
+        header(into, "LIFE")
+        line(into, "${p.stage.label}, ${p.age} year${if (p.age == 1) "" else "s"} old", Palette.TEXT, 13f)
+        if (p.age >= 1) {
+            val beard = Life.beardWords(p)
+            line(into, "Hair ${Life.hairWords(p)}" + (beard?.let { ", $it" } ?: ""), Palette.TEXT_DIM, 12f, 1f)
+        }
+        val bits = ArrayList<String>()
+        bits.add("feels ${feelWord(p.felt)}")
+        if (p.sweat > 0.45f) bits.add("sweating")
+        if (p.wet > 0.4f) bits.add("clothes soaked")
+        if (p.hydration < 0.25f && p.age >= 3) bits.add("parched")
+        line(into, bits.joinToString(" · ").replaceFirstChar { it.uppercase() }, if (p.felt < 0f || p.felt > 34f || p.hydration < 0.25f) Palette.BAD else Palette.TEXT_DIM, 12f, 1f)
+        p.illness?.let { line(into, "Ill with ${it.kind.label}", Palette.BAD, 12f, 1f) }
+        p.pregnancy?.let { g ->
+            val left = ((g.dueTick - world.tick) / com.averythin.world.sim.TICKS_PER_DAY).toInt().coerceAtLeast(0)
+            line(into, "Expecting a baby · month ${g.month(world)} of 9 · due in ${if (left == 0) "hours" else "$left days"}", 0xFFE88AB4.toInt(), 12f, 1f)
+        }
+        val mum = world.person(p.motherId); val dad = world.person(p.fatherId)
+        if (p.age < 18 && (mum != null || dad != null))
+            line(into, "Child of " + listOfNotNull(mum?.name, dad?.name).joinToString(" and "), Palette.TEXT_DIM, 12f, 1f)
+        val kids = world.people.filter { it.motherId == p.id || it.fatherId == p.id }
+        if (kids.isNotEmpty()) line(into, "Children here: " + kids.joinToString { "${it.name} (${it.age})" }, Palette.TEXT_DIM, 12f, 1f)
     }
 
     private fun health(into: LinearLayout, world: World, p: Person) {
@@ -141,6 +173,28 @@ class Inspector(private val ctx: Context, private val onPlan: (Person, Procedure
             line(into, b.scars.joinToString(" · "), Palette.TEXT_DIM, 12f)
         }
 
+        p.illness?.let { ill ->
+            header(into, "ILLNESS")
+            val sev = when { ill.severity > 0.75f -> "grave"; ill.severity > 0.45f -> "serious"; ill.severity > 0.2f -> "moderate"; else -> "mild" }
+            line(into, "• ${ill.kind.label.replaceFirstChar { it.uppercase() }} — $sev", if (ill.severity > 0.45f) Palette.BAD else Palette.TEXT, 13f)
+            if (ill.cause.isNotEmpty()) line(into, "   " + ill.cause, Palette.TEXT_DIM, 11f, 0f)
+            val care = Life.care(world, p)
+            line(into, "Looked after: " + (if (care > 0.8f) "well" else if (care > 0.55f) "adequately" else "poorly — rest, warmth, food and water help"), Palette.TEXT_DIM, 12f)
+        }
+        p.pregnancy?.let { g ->
+            header(into, "PREGNANCY")
+            line(into, "Month ${g.month(world)} of 9", Palette.TEXT, 13f)
+            val h = g.health()
+            line(into, "Nourishment: " + (if (h > 0.85f) "eating well" else if (h > 0.6f) "so-so" else "poor — hunger and thirst endanger the baby"), if (h < 0.6f) Palette.BAD else Palette.TEXT_DIM, 12f)
+            if (g.harm > 0.5f) line(into, "Drink and smoke while expecting raise the risks of the birth.", Palette.BAD, 12f)
+        }
+        if (p.age < 3) {
+            header(into, "CARE")
+            line(into, "Needs feeding and changing every few hours; someone has to do it.", Palette.TEXT_DIM, 12f)
+            line(into, "Last looked after ${((world.tick - p.tendedTick) / com.averythin.world.sim.TICKS_PER_HOUR).toInt()} hours ago", Palette.TEXT_DIM, 12f, 1f)
+            line(into, "Born at ${"%.1f".format(p.birthWeight)} kg", Palette.TEXT_DIM, 12f, 1f)
+        }
+
         header(into, "TREATMENT")
         val healers = world.people.filter { it !== p && it.skill(Skill.MEDICINE).level > 0 }.sortedByDescending { it.skill(Skill.MEDICINE).level }
         line(into, if (healers.isEmpty()) "No one here has medical skill." else
@@ -163,7 +217,7 @@ class Inspector(private val ctx: Context, private val onPlan: (Person, Procedure
 
     private fun mind(into: LinearLayout, p: Person) {
         val per = p.personality
-        line(into, "${p.age} years old · ${if (p.female) "woman" else "man"}", Palette.TEXT_DIM, 12f)
+        line(into, "${p.age} years old · ${p.stage.label.lowercase()} · ${if (p.female) (if (p.age < 18) "girl" else "woman") else (if (p.age < 18) "boy" else "man")}", Palette.TEXT_DIM, 12f)
         header(into, "PERSONALITY")
         barRow(into, "Curious", per.openness, 0xFF8EC5FF.toInt(), describeTrait(per.openness, "cautious", "curious").take(12), true)
         barRow(into, "Diligent", per.conscientiousness, 0xFF8EC5FF.toInt(), describeTrait(per.conscientiousness, "careless", "diligent").take(12), true)
@@ -239,7 +293,8 @@ class Inspector(private val ctx: Context, private val onPlan: (Person, Procedure
         line(into, f.name, Palette.TEXT, 16f).setTypeface(null, Typeface.BOLD)
         val born = rm.events.firstOrNull { it.type == com.averythin.world.sim.HType.BORN && it.a == f.id }
         line(into, if (born != null) "Born in year ${f.born}, ${rm.colonyName(born.colony)}." else "Born around year ${f.born}, before records began.", Palette.TEXT_DIM, 12f)
-        line(into, "Worked as a ${f.occupation.label} before coming here.", Palette.TEXT_DIM, 12f, 1f)
+        if (p.age >= 18 && p.motherId < 0) line(into, "Worked as a ${f.occupation.label} before coming here.", Palette.TEXT_DIM, 12f, 1f)
+        else if (p.motherId >= 0) line(into, "Born in the new colony.", Palette.TEXT_DIM, 12f, 1f)
         line(into, "Knows ${p.knows.size} stories of the world and its people.", Palette.TEXT_DIM, 12f, 1f)
 
         header(into, "FAMILY")

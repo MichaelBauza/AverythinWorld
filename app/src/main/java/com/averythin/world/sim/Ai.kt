@@ -17,6 +17,22 @@ object Ai {
         if (body.dead) return
         needsTick(world, p)
 
+        // Babies and toddlers wait to be looked after.
+        if (p.age < 3) {
+            p.asleep = world.isNight && p.need(Need.HUNGER) > 0.2f
+            p.action = null
+            return
+        }
+        // When her time comes she goes to her bed, or gives birth where she falls.
+        val preg = p.pregnancy
+        if (preg != null && world.tick >= preg.dueTick && p.action?.type != ActionType.LABOUR) {
+            if (body.downed) { Life.giveBirth(world, p); return }
+            world.cancelAction(p)
+            p.asleep = false
+            p.action = Action(ActionType.LABOUR, Life.birthSpot(world, p))
+            world.log("${p.name} has gone into labour.", LogKind.BODY)
+        }
+
         if (body.downed) {
             val t = p.action?.type
             if (t != ActionType.DOWNED) {
@@ -55,6 +71,10 @@ object Ai {
         val working = p.action?.type?.let { it.skill != null && it != ActionType.SOCIALIZE && it != ActionType.FIGHT } == true
 
         var hunger = if (p.has(Quirk.GLUTTON)) 1f / 1300f else 1f / 1700f
+        if (p.age < 3) hunger = 1f / 1050f
+        else if (p.age < 13) hunger *= 1.15f
+        if (p.pregnancy != null) hunger *= 1.25f
+        else if (p.age >= 16 && world.tick - p.lastBirthTick < 36L * TICKS_PER_DAY) hunger *= 1.12f
         if (resting) hunger *= 0.6f
         p.addNeed(Need.HUNGER, -hunger)
 
@@ -73,14 +93,10 @@ object Ai {
         if (resting) boredom *= 0.3f
         p.addNeed(Need.FUN, -boredom)
 
-        val indoors = world.tiles[p.tile].room >= 0
-        var felt = world.tempAt(p.tile) + 30f * p.insul - 6f
-        if (world.fireLit) felt += 24f * clamp(1f - (world.distToFire(p.x, p.y) - 1f) / (FIRE_RADIUS + 1f), 0f, 1f)
-        if (world.weather.wet && !world.nearFire(p) && !indoors) felt -= 2f
-        val target = clamp((felt + 2f) / 18f, 0f, 1f)
+        val target = Life.vitals(world, p, working)
         p.setNeed(Need.WARMTH, p.need(Need.WARMTH) + (target - p.need(Need.WARMTH)) / 150f)
 
-        p.addNeed(Need.HYGIENE, -(1f / 2600f) * (if (working) 1.5f else 1f))
+        p.addNeed(Need.HYGIENE, -(1f / 2600f) * (if (working) 1.5f else 1f) * (if (p.age < 3) 1.8f else 1f))
     }
 
     private fun isSleepHour(world: World, p: Person): Boolean =
@@ -91,8 +107,9 @@ object Ai {
 
     private fun sleepTick(world: World, p: Person) {
         val e = p.need(Need.ENERGY)
-        val wake = e >= 0.99f || (e > 0.7f && isWakeHour(world, p)) || p.need(Need.HUNGER) < 0.08f ||
-            p.need(Need.WARMTH) < 0.1f || p.body.pain > 0.5f
+        val sick = (p.illness?.severity ?: 0f) > 0.3f
+        val wake = e >= 0.99f || (e > 0.7f && isWakeHour(world, p) && !sick) || p.need(Need.HUNGER) < 0.08f ||
+            p.need(Need.WARMTH) < 0.1f || p.body.pain > 0.5f || p.hydration < 0.08f || Life.babyCalls(world, p)
         if (wake) {
             p.asleep = false
             sleepMemories(world, p)
@@ -124,8 +141,8 @@ object Ai {
         val phase = (world.tick + p.id * 7) % 60 == 0L
         if (phase && a.type in setOf(ActionType.IDLE, ActionType.WANDER, ActionType.EXPLORE, ActionType.RELAX_FIRE, ActionType.SULK)) return true
         val urgent = p.need(Need.HUNGER) < 0.1f || p.need(Need.ENERGY) < 0.06f
-        if (urgent && phase && a.type !in setOf(ActionType.EAT_BUSH, ActionType.EAT_STORE, ActionType.SLEEP, ActionType.TREAT)) return true
-        if ((world.tick + p.id) % 30 == 0L && a.type != ActionType.TREAT && a.type != ActionType.EAT_STORE &&
+        if (urgent && phase && a.type !in setOf(ActionType.EAT_BUSH, ActionType.EAT_STORE, ActionType.SLEEP, ActionType.TREAT, ActionType.LABOUR, ActionType.TEND_CHILD)) return true
+        if ((world.tick + p.id) % 30 == 0L && a.type != ActionType.TREAT && a.type != ActionType.EAT_STORE && a.type != ActionType.LABOUR &&
             a.type != ActionType.EAT_BUSH && Medicine.canDo(p, Procedure.TEND) && emergency(world, p) != null) return true
         if (p.sulking && a.type in setOf(ActionType.HARVEST, ActionType.CHOP, ActionType.MINE, ActionType.BUILD,
                 ActionType.DECONSTRUCT, ActionType.HAUL, ActionType.COOK, ActionType.CRAFT, ActionType.SOW, ActionType.REAP, ActionType.DIG, ActionType.DECORATE)) return true
@@ -206,32 +223,46 @@ object Ai {
             opts.add(Option(sc, "explore") { exploreAction(world, p) })
         }
 
-        if (hy < 0.55f) opts.add(Option(sq(1 - hy) * 60f, "wash") { washAction(world, p) })
+        if (hy < 0.55f) opts.add(Option(sq(1 - hy) * 60f, "wash") { waterAction(world, p, ActionType.WASH) })
+        if (p.hydration < 0.6f) {
+            val th = 1 - p.hydration
+            opts.add(Option(th * th * 160f + (if (p.hydration < 0.35f) 50f else 0f) + (if (p.hydration < 0.15f) 80f else 0f), "drink water") { waterAction(world, p, ActionType.DRINK_WATER) })
+        }
+        val sickness = p.illness?.severity ?: 0f
+        if (sickness > 0.3f && e < 0.97f) opts.add(Option(40f + 80f * sickness, "rest ill") { Action(ActionType.SLEEP, sleepSpot(world, p)) })
 
-        if (!p.sulking && p.body.manipulation > 0.2f) {
+        if (p.age >= 13 && p.body.manipulation > 0.3f) {
+            // A little one's hunger doesn't wait for anyone's mood.
+            Life.childToTend(world, p)?.let { (kid, u) -> opts.add(Option(u, "tend child") { Action(ActionType.TEND_CHILD, person = kid.id) }) }
+            if (!p.sulking) groomOption(world, p)?.let { opts.add(it) }
+        }
+
+        if (p.age >= 13 && p.body.manipulation > 0.2f) {
             val job = bestJob(world, p)
             if (job != null) opts.add(Option(job.first, "work") { reserve(world, p, job.second) })
         }
 
         // Healing others (or yourself).
-        val med = medicalTask(world, p)
+        val med = if (p.age >= 16) medicalTask(world, p) else null
         if (med != null) opts.add(Option(med.first, "heal") { med.second })
 
         // Getting dressed, picking up tools, setting out decorations, a drink or a smoke.
-        if (!p.sulking && p.body.manipulation > 0.2f) {
+        if (p.age >= 8 && !p.sulking && p.body.manipulation > 0.2f) {
             val want = Gear.wanted(world, p)
             if (want != null) {
                 val cold = 1f - p.need(Need.WARMTH)
                 val sc = (if (want.kind.cat == ThingCat.CLOTHING && Gear.bareSlots(world, p) > 0) 62f else 34f) + cold * 25f
                 opts.add(Option(sc, "equip") { reserve(world, p, Action(ActionType.EQUIP, want.tile)) })
             }
-            decorTask(world, p)?.let { act -> opts.add(Option(30f, "decorate") { reserve(world, p, act) }) }
+            if (p.age >= 13) decorTask(world, p)?.let { act -> opts.add(Option(30f, "decorate") { reserve(world, p, act) }) }
         }
         indulgeOption(world, p, false)?.let { opts.add(it) }
         indulgeOption(world, p, true)?.let { opts.add(it) }
 
         if (p.sulking) {
-            opts.removeAll { it.label == "work" || it.label == "social" }
+            // Even the sulking will fetch wood when the fire is dead and the camp is freezing.
+            val desperate = !world.fireLit && world.wood < 2 && p.need(Need.WARMTH) < 0.45f
+            opts.removeAll { (it.label == "work" && !desperate) || it.label == "social" }
             opts.add(Option(50f, "sulk") { Action(ActionType.SULK, randomNear(world, world.campX, world.campY, 6, 11)) })
         }
 
@@ -378,6 +409,7 @@ object Ai {
             val x = p.tileX + world.rng.nextInt(41) - 20
             val y = p.tileY + world.rng.nextInt(41) - 20
             if (!inMap(x, y) || !world.tile(x, y).passable) return@repeat
+            if (p.age < 13 && hypot((x - world.campX).toFloat(), (y - world.campY).toFloat()) > 15f) return@repeat
             val i = idx(x, y)
             if (p.failedTargets.containsKey(i)) return@repeat
             if (!p.explored.get(i)) return Action(ActionType.EXPLORE, i)
@@ -386,20 +418,45 @@ object Ai {
         return if (fallback >= 0) Action(ActionType.WANDER, fallback) else null
     }
 
-    private fun washAction(world: World, p: Person): Action? {
+    private fun groomOption(world: World, p: Person): Option? {
+        if (Life.scissors(world, p) == null || p.body.manipulation < 0.5f) return null
+        var best: Person? = null; var bestV = 0f
+        for (o in world.people) {
+            if (o.asleep || o.body.downed || o.body.dead) continue
+            val need = Life.groomNeed(o)
+            if (need <= 0f) continue
+            if (o !== p) {
+                val r = p.relations[o.id]
+                if (r != null && r.opinion < -25f) continue
+                if (Social.dist(p, o) > 30f) continue
+            }
+            val v = need - Social.dist(p, o) / 90f + (if (o === p) 0.15f else 0f)
+            if (v > bestV) { bestV = v; best = o }
+        }
+        val t = best ?: return null
+        val sc = 18f + 28f * min(1f, Life.groomNeed(t)) + (if (t === p) 4f else 0f)
+        return Option(sc, "groom") { Action(ActionType.GROOM, person = t.id) }
+    }
+
+    private fun waterAction(world: World, p: Person, type: ActionType): Action? {
         var best = -1; var bestD = Float.MAX_VALUE
-        for (y in max(0, p.tileY - 25) until min(MAP_H, p.tileY + 26)) for (x in max(0, p.tileX - 25) until min(MAP_W, p.tileX + 26)) {
+        val r = if (type == ActionType.DRINK_WATER) 63 else 25
+        for (y in max(0, p.tileY - r) until min(MAP_H, p.tileY + r + 1)) for (x in max(0, p.tileX - r) until min(MAP_W, p.tileX + r + 1)) {
             if (world.tile(x, y).terrain != Terrain.WATER) continue
             val d = hypot(x + 0.5f - p.x, y + 0.5f - p.y)
             if (d < bestD && !p.failedTargets.containsKey(idx(x, y))) { bestD = d; best = idx(x, y) }
         }
-        return if (best >= 0) Action(ActionType.WASH, best) else null
+        return if (best >= 0) Action(type, best) else null
     }
+
+    private val teenJobs = setOf(ActionType.HARVEST, ActionType.HAUL, ActionType.COOK, ActionType.SOW, ActionType.REAP, ActionType.CRAFT, ActionType.BUILD, ActionType.DIG)
 
     private fun bestJob(world: World, p: Person): Pair<Float, Action>? {
         val per = p.personality
         val ppl = world.people.size
-        val autoFood = world.food < ppl * 3
+        // Lay food by while the bushes bear: a deep larder before the winter, and extra for little mouths.
+        val larder = when (world.season) { Season.WINTER -> 3; Season.AUTUMN -> 9; Season.SUMMER -> 6; Season.SPRING -> 4 }
+        val autoFood = world.food < ppl * larder + 3 * world.people.count { it.age < 3 }
         val woodWanted = world.tiles.sumOf { t -> t.blueprint?.let { maxOf(0, it.wood - t.matWood) } ?: 0 }
         val autoWood = world.wood < (if (world.season == Season.AUTUMN || world.season == Season.WINTER) 16 else 8) + minOf(woodWanted, 30)
         val needMeals = world.meals < ppl * 2 && world.berries >= 3
@@ -439,6 +496,7 @@ object Ai {
                 t.thing >= 0 && !t.stockpile && thingStore && world.thing(t.thing)?.let { it.placed || it.owner >= 0 } == false -> ActionType.HAUL
                 else -> continue
             }
+            if (p.age < 18 && type !in teenJobs) continue
             var sc = 32f + 22f * per.conscientiousness + p.mood / 10f - sq(1 - p.need(Need.FUN)) * 25f - sq(1 - p.need(Need.SOCIAL)) * 15f
             if (p.has(Quirk.WORKHORSE)) sc += 15f
             if (p.has(Quirk.IDLER)) sc -= 15f
@@ -462,6 +520,7 @@ object Ai {
                 ActionType.CHOP -> {
                     if (!world.fireLit) sc += 30f + 40f * (1f - p.need(Need.WARMTH))
                     if (world.wood < 4) sc += 15f
+                    if (world.wood < 7 && (world.season == Season.AUTUMN || world.season == Season.WINTER)) sc += 22f
                 }
                 ActionType.BUILD -> {
                     sc += 6f
@@ -575,6 +634,7 @@ object Ai {
                 if (a.stage == 0) { if (walkTo(world, p, a, a.target, true)) { a.stage = 1; a.duration = 30 } }
                 else if (++a.timer >= a.duration) {
                     p.setNeed(Need.HYGIENE, 1f)
+                    p.hydration = min(1f, p.hydration + 0.15f)
                     p.remember(world, MemoryKind.WASHED)
                     p.action = null
                 }
@@ -603,6 +663,34 @@ object Ai {
             ActionType.DECORATE -> decorate(world, p, a)
             ActionType.DRINK, ActionType.SMOKE -> indulge(world, p, a)
             ActionType.TREAT -> treat(world, p, a)
+            ActionType.DRINK_WATER -> {
+                if (a.stage == 0) { if (walkTo(world, p, a, a.target, true)) { a.stage = 1; a.duration = 14 } }
+                else if (++a.timer >= a.duration) {
+                    p.hydration = min(1f, p.hydration + 0.8f)
+                    p.action = null
+                }
+            }
+            ActionType.GROOM -> {
+                val t = world.person(a.person)
+                if (t == null || t.body.dead || t.asleep || t.body.downed || Life.groomNeed(t) <= 0f) { world.cancelAction(p); return }
+                if (a.stage == 0) {
+                    if (t === p || Social.dist(p, t) < 1.8f || walkTo(world, p, a, t.tile, true)) { a.stage = 1; a.duration = 45 }
+                } else if (t !== p && Social.dist(p, t) > 3f) { a.stage = 0; a.timer = 0 }
+                else if (++a.timer >= a.duration) { Life.groom(world, p, t); p.action = null }
+            }
+            ActionType.TEND_CHILD -> {
+                val c = world.person(a.person)
+                if (c == null || c.body.dead || c.age >= 3) { world.cancelAction(p); return }
+                if (a.stage == 0) { if (Social.dist(p, c) < 1.8f || walkTo(world, p, a, c.tile, true)) { a.stage = 1; a.duration = 35 } }
+                else if (++a.timer >= a.duration) { Life.tend(world, p, c); p.action = null }
+            }
+            ActionType.LABOUR -> {
+                if (a.stage == 0) { if (a.target < 0 || walkTo(world, p, a, a.target, false)) { a.stage = 1; a.duration = 150 } }
+                else {
+                    p.body.pain = max(p.body.pain, 0.3f)
+                    if (++a.timer >= a.duration) { p.action = null; Life.giveBirth(world, p) }
+                }
+            }
             ActionType.FIGHT, ActionType.BEING_TREATED, ActionType.DOWNED -> {}
         }
     }
@@ -1111,6 +1199,8 @@ object Ai {
     // ================================================================ drink and smoke
 
     private fun indulgeOption(world: World, p: Person, smoke: Boolean): Option? {
+        if (p.age < 16) return null
+        if (p.pregnancy != null && (if (smoke) p.tobaccoHabit else p.alcoholHabit) < 0.6f) return null
         val f = p.need(Need.FUN)
         val per = p.personality
         val now = world.tick
@@ -1174,6 +1264,7 @@ object Ai {
                     p.tipsyUntil = max(world.tick, p.tipsyUntil) + 90
                     p.alcoholHabit = min(1f, p.alcoholHabit + 0.014f + (if (p.mood < -10f) 0.014f else 0f))
                     p.lastDrink = world.tick
+                    p.pregnancy?.let { it.harm += 1f }
                     p.memories.removeAll { it.kind == MemoryKind.CRAVING && it.what == "a drink" }
                 } else {
                     p.addNeed(Need.FUN, if (kind == CarryKind.CIGAR) 0.22f else 0.1f)
@@ -1181,6 +1272,7 @@ object Ai {
                     p.remember(world, MemoryKind.HAD_SMOKE, scale = (if (kind == CarryKind.CIGAR) 1.2f else 0.7f) + q * 0.4f)
                     p.tobaccoHabit = min(1f, p.tobaccoHabit + 0.016f)
                     p.lastSmoke = world.tick
+                    p.pregnancy?.let { it.harm += 0.6f }
                     p.memories.removeAll { it.kind == MemoryKind.CRAVING && it.what == "a smoke" }
                 }
                 p.action = null
@@ -1220,6 +1312,9 @@ object Ai {
         var speed = 0.33f * (1f + 0.03f * p.skill(Skill.ATHLETICS).level) * (0.2f + 0.8f * p.body.moving)
         if (p.need(Need.ENERGY) < 0.15f) speed *= 0.75f
         if (p.sulking) speed *= 0.7f
+        if (p.age < 13) speed *= 0.75f + 0.02f * p.age
+        if (world.weather == Weather.SNOW && world.tiles[next].room < 0) speed *= 0.85f
+        else if (world.weather.wet && world.tiles[next].terrain == Terrain.DIRT) speed *= 0.9f
         speed /= world.tiles[next].terrainCost()
         val tx = ix(next) + 0.5f; val ty = iy(next) + 0.5f
         val dx = tx - p.x; val dy = ty - p.y

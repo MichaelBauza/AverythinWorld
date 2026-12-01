@@ -19,6 +19,7 @@ import com.averythin.world.sim.CarryKind
 import com.averythin.world.sim.Crop
 import com.averythin.world.sim.Designation
 import com.averythin.world.sim.Feature
+import com.averythin.world.sim.Life
 import com.averythin.world.sim.MAP_H
 import com.averythin.world.sim.MAP_W
 import com.averythin.world.sim.Person
@@ -664,19 +665,59 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             paint.style = Paint.Style.STROKE; paint.strokeWidth = ts * 0.05f; paint.color = Palette.ACCENT
             c.drawCircle(cx, cy + ts * 0.1f, ts * 0.5f, paint); paint.style = Paint.Style.FILL
         }
+        // Size follows age: babies are small, children grow up toward the adults' height.
+        val k = when { p.age < 1 -> 0.5f; p.age < 3 -> 0.62f; p.age < 13 -> 0.62f + 0.03f * (p.age - 3); p.age < 18 -> 0.96f; else -> 1f }
+        val baseY = cy + ts * 0.28f
+        fun yy(v: Float) = baseY - (baseY - (cy + ts * v)) * k
+        fun xx(v: Float) = cx + ts * v * k
+        val hairCol = Life.hairShade(p)
         paint.color = 0x44000000
-        rect.set(cx - ts * 0.3f, cy + ts * 0.18f, cx + ts * 0.3f, cy + ts * 0.32f); c.drawOval(rect, paint)
+        rect.set(cx - ts * 0.3f * k, yy(0.18f), cx + ts * 0.3f * k, yy(0.32f)); c.drawOval(rect, paint)
         if (lying) {
             paint.color = p.color
-            rect.set(cx - ts * 0.35f, cy - ts * 0.08f, cx + ts * 0.2f, cy + ts * 0.2f); c.drawRoundRect(rect, ts * 0.12f, ts * 0.12f, paint)
-            paint.color = p.skin; c.drawCircle(cx + ts * 0.3f, cy + ts * 0.05f, ts * 0.14f, paint)
+            rect.set(xx(-0.35f), yy(-0.08f), xx(0.2f), yy(0.2f)); c.drawRoundRect(rect, ts * 0.12f * k, ts * 0.12f * k, paint)
+            paint.color = p.skin; c.drawCircle(xx(0.3f), yy(0.05f), ts * 0.14f * k, paint)
+            if (p.hair > 0.8f) {
+                paint.color = hairCol
+                rect.set(xx(0.3f) - ts * 0.145f * k, yy(0.05f) - ts * 0.145f * k, xx(0.3f) + ts * 0.145f * k, yy(0.05f) + ts * 0.145f * k)
+                c.drawArc(rect, 90f, 180f, true, paint)
+            }
             text.textSize = ts * 0.35f
             text.color = if (p.body.downed) Palette.BAD else 0xFFB8C7FF.toInt()
-            c.drawText(if (p.body.downed) "!" else "z", cx + ts * 0.35f, cy - ts * 0.2f, text)
+            c.drawText(if (p.body.downed) "!" else "z", xx(0.35f), yy(-0.2f), text)
         } else {
             paint.color = p.color
-            rect.set(cx - ts * 0.22f, cy - ts * 0.12f, cx + ts * 0.22f, cy + ts * 0.28f); c.drawRoundRect(rect, ts * 0.14f, ts * 0.14f, paint)
-            paint.color = p.skin; c.drawCircle(cx, cy - ts * 0.26f, ts * 0.17f, paint)
+            rect.set(xx(-0.22f), yy(-0.12f), xx(0.22f), yy(0.28f)); c.drawRoundRect(rect, ts * 0.14f * k, ts * 0.14f * k, paint)
+            val preg = p.pregnancy
+            if (preg != null && preg.progress(w) > 0.3f) {
+                paint.color = p.color
+                val bump = ts * 0.1f * k * (0.5f + preg.progress(w))
+                rect.set(xx(-0.05f), yy(0.02f), xx(0.05f) + bump, yy(0.26f)); c.drawOval(rect, paint)
+            }
+            val hx = cx; val hy = yy(-0.26f); val hr = ts * 0.17f * k
+            // Long hair falls behind the head and shoulders.
+            if (p.hair > 8f) {
+                paint.color = hairCol
+                val len = min(1f, p.hair / 30f) * ts * 0.34f * k
+                rect.set(hx - hr * 1.05f, hy - hr * 0.2f, hx + hr * 1.05f, hy + len); c.drawRoundRect(rect, hr * 0.6f, hr * 0.6f, paint)
+            }
+            paint.color = p.skin; c.drawCircle(hx, hy, hr, paint)
+            if (p.hair > 0.8f) {
+                paint.color = hairCol
+                val cap = if (p.hair < 3f) 150f else 190f
+                rect.set(hx - hr * 1.05f, hy - hr * 1.05f, hx + hr * 1.05f, hy + hr * 1.05f)
+                c.drawArc(rect, 180f - (cap - 180f) / 2f, cap, true, paint)
+            }
+            if (p.beard > 0.3f && !p.female && p.age >= 15) {
+                paint.color = hairCol
+                val bl = min(1f, p.beard / 8f) * hr * 0.9f + hr * 0.15f
+                rect.set(hx - hr * 0.8f, hy + hr * 0.05f, hx + hr * 0.8f, hy + hr * 0.1f + bl); c.drawArc(rect, 0f, 180f, true, paint)
+            }
+            if (p.sweat > 0.45f) {
+                paint.color = 0xFF7FD0FF.toInt()
+                c.drawCircle(hx + hr * 1.15f, hy - hr * 0.3f, ts * 0.035f, paint)
+                c.drawCircle(hx - hr * 1.2f, hy + hr * 0.1f, ts * 0.03f, paint)
+            }
             if (p.carry != CarryKind.NONE) {
                 val icon = Icon.forCarry(p.carry)
                 Icons.draw(c, icon, cx + ts * 0.3f, cy + ts * 0.05f, ts * 0.4f, Color.WHITE)
@@ -685,6 +726,14 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                 text.textSize = ts * 0.3f; text.color = Palette.BAD
                 c.drawText("✶", cx - ts * 0.35f, cy - ts * 0.3f, text)
             }
+            if (p.action?.type == ActionType.TEND_CHILD || p.action?.type == ActionType.LABOUR) {
+                text.textSize = ts * 0.3f; text.color = 0xFFE88AB4.toInt()
+                c.drawText("♥", cx + ts * 0.3f, cy - ts * 0.4f, text)
+            }
+        }
+        if (p.illness != null) {
+            paint.color = 0xFF9BD05C.toInt()
+            c.drawCircle(cx, cy - ts * 0.62f * k - ts * 0.08f, ts * 0.06f, paint)
         }
         paint.color = Palette.mood(p.mood)
         c.drawCircle(cx + ts * 0.22f, cy - ts * 0.42f, ts * 0.065f, paint)

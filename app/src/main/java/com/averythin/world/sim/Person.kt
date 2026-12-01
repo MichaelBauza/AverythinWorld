@@ -37,7 +37,11 @@ enum class ActionType(val label: String, val skill: Skill?) {
     EQUIP("Getting kit", null),
     DECORATE("Decorating", null),
     DRINK("Having a drink", null),
-    SMOKE("Having a smoke", null)
+    SMOKE("Having a smoke", null),
+    DRINK_WATER("Drinking water", null),
+    GROOM("Grooming", null),
+    TEND_CHILD("Looking after a child", null),
+    LABOUR("In labour", null)
 }
 
 class Action(
@@ -68,7 +72,7 @@ class Order(val type: OrderType, val tile: Int) : Serializable {
 class Person(
     val id: Int,
     val name: String,
-    val age: Int,
+    var age: Int,
     val female: Boolean,
     val personality: Personality,
     val color: Int,
@@ -128,6 +132,31 @@ class Person(
     var drinksSinceSleep = 0
     var madeCount = 0
     var insul = 0.18f                   // warmth of what they wear, refreshed regularly
+
+    // Life: years, hair, heat and thirst, illness, children
+    var birthTick = 0L
+    var motherId = -1
+    var fatherId = -1
+    var hair = 4f                       // cm
+    var hairWish = 4f
+    var hairColor = 0xFF4A3426.toInt()
+    var beard = 0f
+    var beardWish = 0f
+    var lastGroomTick = 0L
+    var hydration = 0.9f
+    var sweat = 0f
+    var wet = 0f                        // how soaked their clothes are
+    var felt = 15f                      // what the air and ground feel like on them right now
+    var illness: Illness? = null
+    var immuneUntil = 0L
+    var pregnancy: Pregnancy? = null
+    var lastBirthTick = -1000000L
+    var childrenBorn = 0
+    var birthWeight = 3.3f
+    var tendedTick = 0L
+    var ageNote = ""                    // last milestone, for the Past tab
+
+    val stage: LifeStage get() = Life.stageOf(age)
 
     val fullName: String get() = if (lastName.isEmpty()) name else "$name $lastName"
 
@@ -261,7 +290,8 @@ class Person(
 
         // Breakdowns: a long stretch of misery makes them sulk.
         val threshold = -45f + 10f * personality.neuroticism
-        if (!sulking) {
+        if (age < 10) { sulking = false; lowMoodTicks = 0 }
+        else if (!sulking) {
             if (mood < threshold) lowMoodTicks += 10 else lowMoodTicks = max(0, lowMoodTicks - 20)
             if (lowMoodTicks > 120) {
                 sulking = true
@@ -422,7 +452,7 @@ class Person(
     }
 
     companion object {
-        private const val serialVersionUID = 4L
+        private const val serialVersionUID = 5L
         fun verbFor(s: Skill): String = when (s) {
             Skill.FARMING -> "farming"
             Skill.SMITHING -> "smithing"
