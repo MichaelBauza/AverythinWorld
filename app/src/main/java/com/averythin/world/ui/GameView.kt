@@ -17,6 +17,15 @@ import android.view.View
 import com.averythin.world.sim.AState
 import com.averythin.world.sim.ActionType
 import com.averythin.world.sim.Animal
+import com.averythin.world.sim.Cell
+import com.averythin.world.sim.Levels
+import com.averythin.world.sim.Tile
+import com.averythin.world.sim.MIN_Z
+import com.averythin.world.sim.GROUND
+import com.averythin.world.sim.LEVEL_TILES
+import com.averythin.world.sim.canDigDown
+import com.averythin.world.sim.iz
+import com.averythin.world.sim.onLevel
 import com.averythin.world.sim.Species
 import com.averythin.world.sim.CarryKind
 import com.averythin.world.sim.Crop
@@ -51,8 +60,9 @@ enum class Tool(val label: String, val icon: Icon, val hint: String) {
     SELECT("Select", Icon.SELECT, "Tap a person to see their life. Tap anything else to learn about it."),
     CHOP("Chop", Icon.AXE, "Drag over trees to mark them for chopping."),
     HARVEST("Harvest", Icon.BASKET, "Drag over berry bushes to mark them for harvest."),
-    MINE("Mine", Icon.PICK, "Drag over boulders to mark them for mining. Some hold ore."),
+    MINE("Mine", Icon.PICK, "Drag over boulders, rock, ore and soil to mark them for mining. Tunnel into mountains or underground."),
     DIG("Dig sand", Icon.SHOVEL, "Drag over sand to have it dug up for glassmaking."),
+    DIG_DOWN("Dig down", Icon.DIG_DOWN, "Drag over floor or ground to dig stairs down to the level below. You are warned if water is near."),
     FIELD("Field", Icon.FIELD, "Drag over grass or dirt to lay out a field for the chosen crop."),
     UNFIELD("Clear field", Icon.REMOVE, "Drag over fields to plough them under."),
     REMOVE("Remove", Icon.REMOVE, "Drag over buildings to have them taken apart."),
@@ -71,13 +81,17 @@ interface GameHost {
     var buildKind: Structure
     var fieldCrop: Crop
     var followId: Int
+    var viewLevel: Int
     val frameAlpha: Float
+    fun onLevelChanged()
+    fun onFloodRisk(tiles: List<Int>, designation: Designation)
     fun onPersonTapped(p: Person?)
     fun onTileTapped(i: Int)
     fun onToast(text: String)
 }
 
 class GameView(context: Context, private val host: GameHost) : View(context) {
+    private val lv: Int get() = host.viewLevel
     private val baseTile = context.dp(30f)
     var zoom = 1f
     var camX = MAP_W / 2f
@@ -120,6 +134,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         if (f != null) {
             camX += (f.x - camX) * min(1f, dt * 5f)
             camY += (f.y - camY) * min(1f, dt * 5f)
+            if (f.z != host.viewLevel) { host.viewLevel = f.z; host.onLevelChanged() }
         } else if (abs(velX) + abs(velY) > 0.05f) {
             camX += velX * dt; camY += velY * dt
             val decay = 0.02f.pow(dt)
@@ -197,7 +212,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
 
     private fun screenToTile(x: Float, y: Float): Int {
         val tx = floor(worldX(x)).toInt(); val ty = floor(worldY(y)).toInt()
-        return if (inMap(tx, ty)) idx(tx, ty) else -1
+        return if (inMap(tx, ty)) idx(tx, ty, lv) else -1
     }
 
     private fun lineMode() = host.tool == Tool.BUILD && (host.buildKind == Structure.WALL_WOOD || host.buildKind == Structure.WALL_STONE)
@@ -210,12 +225,12 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         if (singleMode()) return listOf(dragEnd)
         if (lineMode()) {
             val out = ArrayList<Int>()
-            if (abs(x1 - x0) >= abs(y1 - y0)) for (x in min(x0, x1)..max(x0, x1)) out.add(idx(x, y0))
-            else for (y in min(y0, y1)..max(y0, y1)) out.add(idx(x0, y))
+            if (abs(x1 - x0) >= abs(y1 - y0)) for (x in min(x0, x1)..max(x0, x1)) out.add(idx(x, y0, lv))
+            else for (y in min(y0, y1)..max(y0, y1)) out.add(idx(x0, y, lv))
             return out
         }
         val out = ArrayList<Int>()
-        for (y in min(y0, y1)..max(y0, y1)) for (x in min(x0, x1)..max(x0, x1)) out.add(idx(x, y))
+        for (y in min(y0, y1)..max(y0, y1)) for (x in min(x0, x1)..max(x0, x1)) out.add(idx(x, y, lv))
         return out
     }
 
@@ -232,7 +247,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         val plan = HashMap<Int, Structure>()
         for (y in y0..y1) for (x in x0..x1) {
             val edge = x == x0 || x == x1 || y == y0 || y == y1
-            plan[idx(x, y)] = when {
+            plan[idx(x, y, lv)] = when {
                 edge && x == doorX && y == doorY -> Structure.DOOR
                 edge -> wall
                 else -> Structure.FLOOR
@@ -246,8 +261,9 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         return when (host.tool) {
             Tool.CHOP -> t.feature == Feature.TREE
             Tool.HARVEST -> t.feature == Feature.BUSH
-            Tool.MINE -> t.feature == Feature.BOULDER
-            Tool.DIG -> t.terrain == Terrain.SAND && t.feature == Feature.NONE && t.structure == null && t.blueprint == null
+            Tool.MINE -> t.feature == Feature.BOULDER || (t.cell.mineable && t.structure == null)
+            Tool.DIG_DOWN -> w.canDigDown(i) == null
+            Tool.DIG -> t.terrain == Terrain.SAND && t.cell == Cell.AIR && t.feature == Feature.NONE && t.structure == null && t.blueprint == null
             Tool.FIELD -> (t.terrain == Terrain.GRASS || t.terrain == Terrain.DIRT) && t.feature == Feature.NONE && t.structure == null &&
                 t.blueprint == null && !t.floored && t.itemCount == 0 && t.thing < 0
             Tool.UNFIELD -> t.crop != null
@@ -267,7 +283,22 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         when (host.tool) {
             Tool.CHOP -> tiles.forEach { if (w.designate(it, Designation.CHOP) && w.tiles[it].feature == Feature.TREE) n++ }
             Tool.HARVEST -> tiles.forEach { if (w.tiles[it].feature == Feature.BUSH && w.designate(it, Designation.HARVEST)) n++ }
-            Tool.MINE -> tiles.forEach { if (w.tiles[it].feature == Feature.BOULDER && w.designate(it, Designation.MINE)) n++ }
+            Tool.MINE, Tool.DIG_DOWN -> {
+                val d = if (host.tool == Tool.MINE) Designation.MINE else Designation.DIG_DOWN
+                val risky = ArrayList<Int>()
+                var worst = 0
+                for (it in tiles) {
+                    val t = w.tiles[it]
+                    val probe = if (d == Designation.DIG_DOWN) onLevel(it, iz(it) - 1) else it
+                    val ok = if (d == Designation.MINE) (t.feature == Feature.BOULDER || (t.cell.mineable && t.structure == null)) else w.canDigDown(it) == null
+                    if (!ok) continue
+                    val risk = if (t.feature == Feature.BOULDER) 0 else Levels.waterRisk(w, probe)
+                    if (risk >= 3 && !t.floodOk) { risky.add(it); continue }
+                    if (w.designate(it, d)) { n++; worst = max(worst, risk) }
+                }
+                if (risky.isNotEmpty()) { host.onFloodRisk(risky, d); return }
+                if (worst >= 1 && n > 0) host.onToast(Levels.riskText(worst))
+            }
             Tool.DIG -> tiles.forEach { if (w.designate(it, Designation.DIG)) n++ }
             Tool.FIELD -> {
                 tiles.forEach { if (w.setField(it, host.fieldCrop)) n++ }
@@ -319,9 +350,9 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         val t = screenToTile(x, y)
         if (t >= 0 && host.world.tiles[t].room >= 0) { peekRoom = host.world.tiles[t].room; peekUntil = SystemClock.uptimeMillis() + 7000L }
         val wx = worldX(x); val wy = worldY(y)
-        val hit = host.world.people.minByOrNull { hypot(it.x - wx, it.y - (wy + 0.15f)) }
+        val hit = host.world.people.filter { it.z == lv }.minByOrNull { hypot(it.x - wx, it.y - (wy + 0.15f)) }
         if (hit != null && hypot(hit.x - wx, hit.y - (wy + 0.15f)) < 0.75f) { host.onPersonTapped(hit); return }
-        val beast = host.world.animals.minByOrNull { hypot(it.x - wx, it.y - wy) }
+        val beast = if (lv == 0) host.world.animals.minByOrNull { hypot(it.x - wx, it.y - wy) } else null
         if (beast != null && hypot(beast.x - wx, beast.y - wy) < 0.8f) { host.onTileTapped(beast.tile); invalidate(); return }
         val sel = host.world.person(host.selectedId)
         if (sel != null && t >= 0) {
@@ -334,6 +365,78 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
     // ------------------------------------------------------------------ drawing
 
     private fun hash(i: Int): Int { var h = i * 0x27d4eb2d; h = h xor (h ushr 15); return h }
+
+    private fun cellColor(c: Cell, i: Int): Int {
+        val j = (hash(i) and 7) - 3
+        fun sh(base: Int): Int {
+            val r = ((base shr 16) and 255) + j; val g = ((base shr 8) and 255) + j; val b = (base and 255) + j
+            return Color.rgb(r.coerceIn(0, 255), g.coerceIn(0, 255), b.coerceIn(0, 255))
+        }
+        return when (c) {
+            Cell.ROCK, Cell.IRON_ORE, Cell.COAL, Cell.GEMS -> sh(0x62666E)
+            Cell.DIRT -> sh(0x6E5539)
+            Cell.SAND -> sh(0xC9B67F)
+            Cell.WATER -> 0xFF2F5F94.toInt()
+            Cell.OPEN -> sh(0x40392F)
+            Cell.AIR -> 0xFF26303A.toInt()
+        }
+    }
+
+    /** One map cell of the viewed level: ground on the surface, rock and ore inside mountains, cavities, water, or open air. */
+    private fun drawCell(c: Canvas, w: World, t: Tile, i: Int, x: Int, y: Int, l: Float, tp: Float, ts: Float, now: Long, season: Season) {
+        val cell = t.cell
+        if (cell == Cell.AIR) {
+            if (t.terrain != Terrain.AIR) {
+                paint.color = terrainColor(t.terrain, i, season)
+                c.drawRect(l, tp, l + ts + 1, tp + ts + 1, paint)
+                if (t.terrain == Terrain.WATER) {
+                    paint.color = 0x2EFFFFFF
+                    val wave = sin((now / 650.0 + x * 0.7 + y * 0.4)).toFloat()
+                    c.drawRect(l + ts * 0.2f, tp + ts * (0.45f + wave * 0.1f), l + ts * 0.7f, tp + ts * (0.5f + wave * 0.1f), paint)
+                }
+                return
+            }
+            // Open air: a faint view of whatever lies one level down.
+            paint.color = if (lv > 0) 0xFF2B3B4B.toInt() else 0xFF1B2128.toInt()
+            c.drawRect(l, tp, l + ts + 1, tp + ts + 1, paint)
+            if (lv > MIN_Z) {
+                val b = w.tiles[idx(x, y, lv - 1)]
+                val col = if (b.cell != Cell.AIR) cellColor(b.cell, i) else if (b.terrain != Terrain.AIR) terrainColor(b.terrain, i, season) else 0
+                if (col != 0) { paint.color = (0x66 shl 24) or (col and 0xFFFFFF); c.drawRect(l, tp, l + ts + 1, tp + ts + 1, paint) }
+            }
+            return
+        }
+        paint.color = cellColor(cell, i)
+        c.drawRect(l, tp, l + ts + 1, tp + ts + 1, paint)
+        when (cell) {
+            Cell.WATER -> {
+                paint.color = 0x2EFFFFFF
+                val wave = sin((now / 650.0 + x * 0.7 + y * 0.4)).toFloat()
+                c.drawRect(l + ts * 0.2f, tp + ts * (0.45f + wave * 0.1f), l + ts * 0.7f, tp + ts * (0.5f + wave * 0.1f), paint)
+            }
+            Cell.OPEN -> {
+                paint.color = 0x14000000
+                c.drawRect(l + ts * 0.1f, tp + ts * 0.1f, l + ts * 0.9f, tp + ts * 0.9f, paint)
+            }
+            Cell.IRON_ORE, Cell.COAL, Cell.GEMS, Cell.ROCK, Cell.DIRT, Cell.SAND -> {
+                val h = hash(i * 3 + 1)
+                // Texture speckles
+                paint.color = 0x18000000
+                c.drawCircle(l + ts * (0.2f + (h and 7) / 12f), tp + ts * (0.2f + ((h shr 3) and 7) / 12f), ts * 0.08f, paint)
+                if (cell == Cell.IRON_ORE || cell == Cell.COAL || cell == Cell.GEMS) {
+                    paint.color = when (cell) { Cell.IRON_ORE -> 0xFFD08A4E.toInt(); Cell.COAL -> 0xFF15181B.toInt(); else -> 0xFF6BE0F2.toInt() }
+                    for (k in 0 until 4) {
+                        val hh = hash(i * 11 + k * 5)
+                        c.drawCircle(l + ts * (0.2f + (hh and 15) / 24f), tp + ts * (0.2f + ((hh shr 4) and 15) / 24f), ts * (if (cell == Cell.GEMS) 0.055f else 0.075f), paint)
+                    }
+                }
+                // A lit edge on the side that faces an open cell, so tunnels read as cut into the rock.
+                if (inMap(x, y + 1) && !w.tiles[idx(x, y + 1, lv)].cell.solid) { paint.color = 0x55000000; c.drawRect(l, tp + ts * 0.86f, l + ts + 1, tp + ts + 1, paint) }
+                if (inMap(x, y - 1) && !w.tiles[idx(x, y - 1, lv)].cell.solid) { paint.color = 0x22FFFFFF; c.drawRect(l, tp, l + ts + 1, tp + ts * 0.08f, paint) }
+            }
+            Cell.AIR -> {}
+        }
+    }
 
     private fun terrainColor(t: Terrain, i: Int, season: Season): Int {
         val v = (hash(i) and 0x7) - 4
@@ -348,6 +451,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             Terrain.SAND -> 0xFFD9C893.toInt()
             Terrain.WATER -> 0xFF3F74AD.toInt()
             Terrain.ROCKY -> 0xFF8D8D85.toInt()
+            Terrain.AIR -> 0xFF26303A.toInt()
         }
         return Color.rgb((Color.red(base) + v).coerceIn(0, 255), (Color.green(base) + v).coerceIn(0, 255), (Color.blue(base) + v).coerceIn(0, 255))
     }
@@ -363,21 +467,28 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         val season = w.season
         val buildView = host.tool == Tool.BUILD || host.tool == Tool.ROOM || host.tool == Tool.REMOVE
 
-        // Ground and floors
+        // Ground, rock, water and floors on the level being viewed
+        lighting.level = lv
         for (y in y0..y1) for (x in x0..x1) {
-            val i = idx(x, y); val t = w.tiles[i]
+            val i = idx(x, y, lv); val t = w.tiles[i]
             val l = sx(x.toFloat()); val tp = sy(y.toFloat())
-            paint.color = terrainColor(t.terrain, i, season)
-            canvas.drawRect(l, tp, l + ts + 1, tp + ts + 1, paint)
-            if (t.terrain == Terrain.WATER) {
-                paint.color = 0x2EFFFFFF
-                val wave = sin((now / 650.0 + x * 0.7 + y * 0.4)).toFloat()
-                canvas.drawRect(l + ts * 0.2f, tp + ts * (0.45f + wave * 0.1f), l + ts * 0.7f, tp + ts * (0.5f + wave * 0.1f), paint)
-            }
+            drawCell(canvas, w, t, i, x, y, l, tp, ts, now, season)
             if (t.floored) {
                 paint.color = 0xFFC4925C.toInt(); canvas.drawRect(l, tp, l + ts + 1, tp + ts + 1, paint)
                 paint.color = 0x22000000
                 for (k in 1..2) canvas.drawRect(l, tp + ts * k / 3f, l + ts, tp + ts * k / 3f + ts * 0.03f, paint)
+            }
+            val m = w.moist[i].toInt()
+            if (m > 0 && !t.water && t.cell != Cell.WATER) {
+                paint.color = ((m * 13) shl 24) or 0x2F7FD8
+                canvas.drawRect(l, tp, l + ts + 1, tp + ts + 1, paint)
+            }
+            if (t.water) {
+                paint.color = 0xB03F74AD.toInt()
+                canvas.drawRect(l, tp, l + ts + 1, tp + ts + 1, paint)
+                paint.color = 0x38FFFFFF
+                val wave = sin((now / 500.0 + x * 0.9 + y * 0.5)).toFloat()
+                canvas.drawRect(l + ts * 0.15f, tp + ts * (0.4f + wave * 0.1f), l + ts * 0.75f, tp + ts * (0.46f + wave * 0.1f), paint)
             }
             t.crop?.let { drawField(canvas, it, t.cropGrowth, l, tp, ts, season) }
             if (t.stockpile) {
@@ -390,7 +501,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         }
         // Room overlay while building
         if (buildView) for (y in y0..y1) for (x in x0..x1) {
-            val room = w.rooms[w.tiles[idx(x, y)].room] ?: continue
+            val room = w.rooms[w.tiles[idx(x, y, lv)].room] ?: continue
             paint.color = when (room.quality) { "Awful" -> 0x30E05A4F; "Dull" -> 0x30E8C547; "Decent" -> 0x306CCB5F; else -> 0x305FD3C4 }
             canvas.drawRect(sx(x.toFloat()), sy(y.toFloat()), sx(x + 1f), sy(y + 1f), paint)
         }
@@ -400,7 +511,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
 
         // Features, structures, items, marks
         for (y in y0..y1) for (x in x0..x1) {
-            val i = idx(x, y); val t = w.tiles[i]
+            val i = idx(x, y, lv); val t = w.tiles[i]
             val cx = sx(x + 0.5f); val cy = sy(y + 0.5f)
             when (t.feature) {
                 Feature.TREE -> drawTree(canvas, cx, cy, ts, season)
@@ -452,11 +563,13 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                     Designation.HARVEST -> 0xFFFF6B8A.toInt()
                     Designation.DECONSTRUCT -> 0xFFE05A4F.toInt()
                     Designation.DIG -> 0xFFE3D197.toInt()
+                    Designation.DIG_DOWN -> 0xFFB58AF0.toInt()
                     else -> 0xFF9AD0FF.toInt()
                 }
                 rect.set(cx - ts * 0.42f, cy - ts * 0.42f, cx + ts * 0.42f, cy + ts * 0.42f)
                 canvas.drawRoundRect(rect, ts * 0.15f, ts * 0.15f, paint)
                 paint.style = Paint.Style.FILL
+                if (t.designation == Designation.DIG_DOWN) Icons.draw(canvas, Icon.DIG_DOWN, cx, cy, ts * 0.5f, 0xFFD9C2FF.toInt())
             }
         }
 
@@ -493,7 +606,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         }
 
         // Order marker
-        if (orderMarkTile >= 0 && now - orderMarkTime < 900) {
+        if (orderMarkTile >= 0 && iz(orderMarkTile) == lv && now - orderMarkTime < 900) {
             val k = (now - orderMarkTime) / 900f
             paint.style = Paint.Style.STROKE; paint.strokeWidth = ts * 0.08f
             paint.color = Color.argb(((1 - k) * 255).toInt(), 255, 220, 90)
@@ -504,10 +617,11 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         // Selected person's path
         val sel = w.person(host.selectedId)
         val path = sel?.path
-        if (sel != null && path != null && sel.pathPos < path.size) {
+        if (sel != null && path != null && sel.pathPos < path.size && sel.z == lv) {
             paint.color = 0x99FFE08A.toInt()
             var px = sx(sel.x); var py = sy(sel.y)
             for (k in sel.pathPos until path.size) {
+                if (iz(path[k]) != lv) break
                 val nx = sx(ix(path[k]) + 0.5f); val ny = sy(iy(path[k]) + 0.5f)
                 canvas.drawCircle(nx, ny, ts * 0.045f, paint)
                 px = nx; py = ny
@@ -518,6 +632,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         }
 
         for (p in w.dead) {
+            if (p.z != lv) continue
             val cx = sx(p.x); val cy = sy(p.y)
             if (cx < -ts || cx > width + ts || cy < -ts || cy > height + ts) continue
             paint.color = 0xFF555555.toInt()
@@ -527,25 +642,26 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             canvas.drawCircle(cx + ts * 0.32f, cy + ts * 0.02f, ts * 0.12f, paint)
         }
 
-        for (i in w.tiles.indices) {
+        val levelBase = (lv + GROUND) * LEVEL_TILES
+        for (i in levelBase until levelBase + LEVEL_TILES) {
             val cc = w.tiles[i].carcass ?: continue
             val cx = sx(ix(i) + 0.5f); val cy = sy(iy(i) + 0.5f)
             if (cx < -ts || cx > width + ts || cy < -ts || cy > height + ts) continue
             drawCarcass(canvas, cc.species, cx, cy, ts)
         }
         val alpha = host.frameAlpha
-        for (a in w.animals) drawAnimal(canvas, a, alpha, ts)
-        for (p in w.people) drawPerson(canvas, w, p, alpha, p.id == host.selectedId, ts)
+        if (lv == 0) for (a in w.animals) drawAnimal(canvas, a, alpha, ts)
+        for (p in w.people) if (p.z == lv) drawPerson(canvas, w, p, alpha, p.id == host.selectedId, ts)
 
         updateRoofs(w, now, buildView)
-        drawRoofs(canvas, w, x0, y0, x1, y1, ts)
+        if (lv >= 0) drawRoofs(canvas, w, x0, y0, x1, y1, ts)
         lighting.update(w, now, alpha, { id -> roofAlpha[id] ?: 1f })
         lighting.draw(canvas, w, sx(0f), sy(0f), sx(MAP_W.toFloat()), sy(MAP_H.toFloat()), width.toFloat(), height.toFloat())
-        drawWeather(canvas, w, now)
+        if (lv >= 0) drawWeather(canvas, w, now)
         bubbleCount = 0
         if (showThoughts && zoom >= 0.5f) {
-            for (p in w.people) if (p.id != host.selectedId) drawThought(canvas, w, p, alpha, false, ts, now)
-            w.person(host.selectedId)?.let { drawThought(canvas, w, it, alpha, true, ts, now) }
+            for (p in w.people) if (p.id != host.selectedId && p.z == lv) drawThought(canvas, w, p, alpha, false, ts, now)
+            w.person(host.selectedId)?.let { if (it.z == lv) drawThought(canvas, w, it, alpha, true, ts, now) }
             if (bubbles.size > w.people.size + 8) bubbles.keys.retainAll(w.people.map { it.id }.toSet())
         }
         drawFloaters(canvas, w, ts)
@@ -783,7 +899,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         c.drawCircle(cx - ts * 0.12f, cy - ts * 0.18f, ts * 0.17f, paint)
     }
 
-    private fun wallAt(w: World, x: Int, y: Int): Boolean = inMap(x, y) && w.tile(x, y).isWallLike
+    private fun wallAt(w: World, x: Int, y: Int, z: Int): Boolean = inMap(x, y) && w.tiles[idx(x, y, z)].isWallLike
 
     private fun drawStructure(c: Canvas, w: World, i: Int, s: Structure, cx: Float, cy: Float, ts: Float, now: Long) {
         val h = ts / 2f
@@ -791,7 +907,8 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             Structure.WALL_WOOD, Structure.WALL_STONE -> {
                 val x = ix(i); val y = iy(i)
                 val stone = s == Structure.WALL_STONE
-                val nN = wallAt(w, x, y - 1); val nS = wallAt(w, x, y + 1); val nE = wallAt(w, x + 1, y); val nW = wallAt(w, x - 1, y)
+                val z = iz(i)
+                val nN = wallAt(w, x, y - 1, z); val nS = wallAt(w, x, y + 1, z); val nE = wallAt(w, x + 1, y, z); val nW = wallAt(w, x - 1, y, z)
                 val front = if (stone) 0xFF6A6F76.toInt() else 0xFF6B4427.toInt()
                 val rim = if (stone) 0xFF8D9298.toInt() else 0xFF8C5C35.toInt()
                 val top = if (stone) 0xFFAEB3B9.toInt() else 0xFFB07A45.toInt()
@@ -840,6 +957,25 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                     paint.color = 0xFFF2994A.toInt(); c.drawCircle(cx, cy - ts * 0.3f, ts * 0.13f * f, paint)
                     paint.color = 0xFFFFD166.toInt(); c.drawCircle(cx, cy - ts * 0.28f, ts * 0.07f * f, paint)
                 }
+            }
+            Structure.STAIRS -> {
+                val up = w.tiles[i].link >= 0 && iz(w.tiles[i].link) > iz(i)
+                paint.color = 0xFF5A4630.toInt(); c.drawRect(cx - h * 0.85f, cy - h * 0.9f, cx + h * 0.85f, cy + h * 0.9f, paint)
+                for (k in 0 until 5) {
+                    val yy = cy - h * 0.8f + k * h * 0.34f
+                    paint.color = if (up) Color.argb(255, 150 + k * 18, 110 + k * 14, 70 + k * 10) else Color.argb(255, 240 - k * 22, 190 - k * 18, 130 - k * 14)
+                    c.drawRect(cx - h * 0.75f, yy, cx + h * 0.75f, yy + h * 0.28f, paint)
+                }
+                Icons.draw(c, if (up) Icon.LEVEL_UP else Icon.LEVEL_DOWN, cx, cy, ts * 0.5f, 0xE0FFFFFF.toInt())
+            }
+            Structure.LADDER -> {
+                val up = w.tiles[i].link >= 0 && iz(w.tiles[i].link) > iz(i)
+                paint.color = 0xFF8C5C35.toInt()
+                c.drawRect(cx - h * 0.5f, cy - h * 0.95f, cx - h * 0.34f, cy + h * 0.95f, paint)
+                c.drawRect(cx + h * 0.34f, cy - h * 0.95f, cx + h * 0.5f, cy + h * 0.95f, paint)
+                paint.color = 0xFFB07A45.toInt()
+                for (k in 0 until 5) { val yy = cy - h * 0.8f + k * h * 0.4f; c.drawRect(cx - h * 0.5f, yy, cx + h * 0.5f, yy + h * 0.1f, paint) }
+                Icons.draw(c, if (up) Icon.LEVEL_UP else Icon.LEVEL_DOWN, cx + h * 0.0f, cy, ts * 0.38f, 0xCCFFFFFF.toInt())
             }
             Structure.BED -> {
                 val owner = w.person(w.tiles[i].owner)
@@ -1052,7 +1188,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
 
     private fun drawRoofs(c: Canvas, w: World, x0: Int, y0: Int, x1: Int, y1: Int, ts: Float) {
         for (y in y0..y1) for (x in x0..x1) {
-            val i = idx(x, y); val t = w.tiles[i]
+            val i = idx(x, y, lv); val t = w.tiles[i]
             if (t.room < 0) continue
             val a = roofAlpha[t.room] ?: 1f
             if (a <= 0.01f) continue
@@ -1076,10 +1212,10 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             val eave = ((a * 0x55).toInt() shl 24)
             paint.color = eave
             val e = ts * 0.1f
-            if (inMap(x, y - 1) && w.tiles[idx(x, y - 1)].room != t.room) c.drawRect(l, tp, l + ts, tp + e, paint)
-            if (inMap(x, y + 1) && w.tiles[idx(x, y + 1)].room != t.room) c.drawRect(l, tp + ts - e, l + ts, tp + ts, paint)
-            if (inMap(x - 1, y) && w.tiles[idx(x - 1, y)].room != t.room) c.drawRect(l, tp, l + e, tp + ts, paint)
-            if (inMap(x + 1, y) && w.tiles[idx(x + 1, y)].room != t.room) c.drawRect(l + ts - e, tp, l + ts, tp + ts, paint)
+            if (inMap(x, y - 1) && w.tiles[idx(x, y - 1, lv)].room != t.room) c.drawRect(l, tp, l + ts, tp + e, paint)
+            if (inMap(x, y + 1) && w.tiles[idx(x, y + 1, lv)].room != t.room) c.drawRect(l, tp + ts - e, l + ts, tp + ts, paint)
+            if (inMap(x - 1, y) && w.tiles[idx(x - 1, y, lv)].room != t.room) c.drawRect(l, tp, l + e, tp + ts, paint)
+            if (inMap(x + 1, y) && w.tiles[idx(x + 1, y, lv)].room != t.room) c.drawRect(l + ts - e, tp, l + ts, tp + ts, paint)
         }
     }
 

@@ -153,10 +153,10 @@ fun World.canHoldThing(i: Int): Boolean {
 /** Put a thing down on or near tile [i]. */
 fun World.dropThingNear(th: Thing, i: Int) {
     th.owner = -1
-    val cx = ix(i); val cy = iy(i)
+    val cx = ix(i); val cy = iy(i); val cz = iz(i)
     for (r in 0..8) for (y in cy - r..cy + r) for (x in cx - r..cx + r) {
         if (!inMap(x, y) || max(kotlin.math.abs(x - cx), kotlin.math.abs(y - cy)) != r) continue
-        val j = idx(x, y)
+        val j = idx(x, y, cz)
         if (canHoldThing(j)) { tiles[j].thing = th.id; th.tile = j; return }
     }
     // Nowhere: it lies where it fell, crowding the tile.

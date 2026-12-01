@@ -49,6 +49,9 @@ import com.averythin.world.ui.Tab
 import com.averythin.world.ui.Tool
 import com.averythin.world.ui.CraftPanel
 import com.averythin.world.sim.Crop
+import com.averythin.world.sim.Designation
+import com.averythin.world.sim.MAX_Z
+import com.averythin.world.sim.MIN_Z
 import com.averythin.world.ui.TouchAwareLayout
 import com.averythin.world.ui.WRAP
 import com.averythin.world.ui.chip
@@ -68,6 +71,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     override var buildKind = Structure.WALL_WOOD
     override var fieldCrop = Crop.GRAIN
     override var followId = -1
+    override var viewLevel = 0
     override var frameAlpha = 0f
 
     private enum class Tray { NONE, ORDERS, BUILD, STORAGE }
@@ -78,6 +82,9 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     private lateinit var hud: HudView
     private lateinit var portraits: PortraitStrip
     private lateinit var speedCtl: SpeedControl
+    private lateinit var levelBox: LinearLayout
+    private lateinit var levelLabel: TextView
+    private lateinit var levelSub: TextView
     private lateinit var alertRow: LinearLayout
     private lateinit var toastCol: LinearLayout
     private lateinit var trayBox: LinearLayout
@@ -127,8 +134,8 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     private var historyYears = 150
     private val handler = Handler(Looper.getMainLooper())
 
-    private val saveFile by lazy { File(filesDir, "world7.sav") }
-    private val manualFile by lazy { File(filesDir, "world7_manual.sav") }
+    private val saveFile by lazy { File(filesDir, "world8.sav") }
+    private val manualFile by lazy { File(filesDir, "world8_manual.sav") }
     private val prefs by lazy { getSharedPreferences("averythin", Context.MODE_PRIVATE) }
 
     companion object { const val TICKS_PER_SECOND = 10f }
@@ -148,18 +155,19 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         world = w
         ready = true
         seenLog = w.logCount
-        selectedId = -1; followId = -1
+        selectedId = -1; followId = -1; viewLevel = 0
         hud.bind(w); portraits.bind(w); portraits.selectedId = -1
         sheet.visibility = View.GONE
         game.centerOn(w.campX + 0.5f, w.campY + 0.5f)
         newWorldCard.visibility = View.GONE
+        updateLevelUi()
         if (fresh) {
             val col = w.realm.colony(w.realm.playerColony)
             val origin = w.realm.colony(col?.parent ?: -1)
             toast("Year ${w.year}: ${w.people.size} settlers${origin?.let { " from ${it.name}" } ?: ""} found ${col?.name} in ${w.home.name}.", Palette.ACCENT)
             save()
         }
-        if (!prefs.getBoolean("guide_v7", false)) showGuide(0)
+        if (!prefs.getBoolean("guide_v8", false)) showGuide(0)
     }
 
     private fun showNewWorld() {
@@ -245,6 +253,24 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         toastCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         top.addView(toastCol, lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
         root.addView(top, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
+
+        // ---------- level control, right edge
+        levelBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+            background = rounded(0x99101418.toInt(), 22f)
+            setPadding(dpi(4f), dpi(6f), dpi(4f), dpi(6f))
+        }
+        levelBox.addView(IconButton(this, Icon.LEVEL_UP, "", false, 38f).apply { setOnClickListener { stepLevel(1) } })
+        levelLabel = label("Ground", 12.5f, Palette.TEXT, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dpi(4f), dpi(4f), dpi(4f), 0)
+            setOnClickListener { setLevel(0) }
+        }
+        levelBox.addView(levelLabel, lp(dpi(52f), WRAP))
+        levelSub = label("", 10.5f, Palette.TEXT_DIM).apply { gravity = Gravity.CENTER; setPadding(dpi(2f), 0, dpi(2f), dpi(4f)) }
+        levelBox.addView(levelSub, lp(dpi(52f), WRAP))
+        levelBox.addView(IconButton(this, Icon.LEVEL_DOWN, "", false, 38f).apply { setOnClickListener { stepLevel(-1) } })
+        root.addView(levelBox, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = dpi(6f) })
 
         // ---------- bottom: cards above a floating dock
         val bottom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(8f), 0, dpi(8f), dpi(8f)) }
@@ -489,7 +515,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         when (tray) {
             Tray.ORDERS -> {
                 trayTitle.text = "Work orders"
-                for (t in listOf(Tool.CHOP, Tool.HARVEST, Tool.MINE, Tool.DIG)) toolBtn(t, t.label.removeSuffix(" sand"))
+                for (t in listOf(Tool.CHOP, Tool.HARVEST, Tool.MINE, Tool.DIG, Tool.DIG_DOWN)) toolBtn(t, t.label.removeSuffix(" sand"))
                 for (c in Crop.values()) {
                     val active = tool == Tool.FIELD && fieldCrop == c
                     trayRow.addView(IconButton(this, Icon.forCrop(c), c.label, active, 46f).apply {
@@ -614,6 +640,52 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         else { chronicle.root.visibility = View.GONE; if (selectedId >= 0) sheet.visibility = View.VISIBLE }
     }
 
+    // ================================================================== levels
+
+    private fun stepLevel(d: Int) = setLevel(viewLevel + d)
+
+    private fun setLevel(z: Int) {
+        val n = z.coerceIn(MIN_Z, MAX_Z)
+        if (n == viewLevel) { updateLevelUi(); return }
+        viewLevel = n
+        followId = -1
+        onLevelChanged()
+    }
+
+    override fun onLevelChanged() {
+        updateLevelUi()
+        if (this::game.isInitialized) game.invalidate()
+    }
+
+    private fun updateLevelUi() {
+        if (!this::levelLabel.isInitialized) return
+        levelLabel.text = when {
+            viewLevel == 0 -> "Ground"
+            viewLevel > 0 -> "Level +$viewLevel"
+            else -> "Level $viewLevel"
+        }
+        levelLabel.setTextColor(if (viewLevel == 0) Palette.TEXT else if (viewLevel > 0) 0xFF9AD0FF.toInt() else 0xFFE0B77A.toInt())
+        if (!ready) { levelSub.text = ""; return }
+        val here = world.people.count { it.z == viewLevel }
+        levelSub.text = if (viewLevel == 0) "$here here" else "$here here\ntap: ground"
+    }
+
+    override fun onFloodRisk(tiles: List<Int>, designation: Designation) {
+        val n = tiles.size
+        val where = if (designation == Designation.DIG_DOWN) "Digging down here" else "Mining here"
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Water ahead")
+            .setMessage("$where would breach water. The level it floods will fill up, and so will every connected tunnel and shaft below it, up to the height of the water. Anyone caught inside may drown. ${if (n > 1) "$n tiles are marked as dangerous. " else ""}Dig anyway?")
+            .setPositiveButton("Dig anyway") { _, _ ->
+                var done = 0
+                for (i in tiles) { world.tiles[i].floodOk = true; if (world.designate(i, designation)) done++ }
+                if (done > 0) toast("Marked $done to ${if (designation == Designation.DIG_DOWN) "dig down" else "mine"}, knowing the water risk.", Palette.BAD)
+                game.invalidate()
+            }
+            .setNegativeButton("Leave it", null)
+            .show()
+    }
+
     // ================================================================== guide
 
     private val guideSteps = listOf(
@@ -627,11 +699,13 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         "Build a home" to "Open Build and drag out a Room. Then add beds, a table and a stove. Rooms keep out the rain and hold heat, and nice rooms lift spirits.",
         "Life goes on" to "People age, grow hair, sweat in the heat and catch colds in the cold. Couples may have children, who need feeding and care for years before they can work. A mother must eat and drink well to carry a healthy baby. Elders slow down and eventually pass on.",
         "The wild" to "Deer, boar and rabbits roam the land, and wolves and bears prowl the edges. Anyone with a bow or a blade may hunt; tap an animal to mark it. Fights are told blow by blow. Armour, fire and company keep people alive. Butcher kills for meat and hides, then tan them into leather and fur.",
+        "Up and down" to "The world has 21 levels: ground (0), ten above and ten below. Use ▲ and ▼ at the right edge to look at other levels; tap the level name to return to ground. Mountains rise from the plain. Build up with floors on walls, stairs and ladders. Mine or Dig down to make tunnels and underground rooms; stone, ore, coal and gems are hidden in the rock. Anyone underground carries a torch.",
+        "Mind the water" to "Rivers, lakes and underground pools lie in the rock. Blue-tinted tiles are damp, so water is near. You get a warning before a dig comes close, and a confirmation before you open a wall into water. A breach floods that level and the shafts below it up to the height of the water, and people can drown.",
         "Time" to "Pause or speed up time at the top right. Tap anything on the map to learn about it. The game saves itself when you leave."
     )
 
     private fun showGuide(step: Int) {
-        if (step >= guideSteps.size) { guide.visibility = View.GONE; prefs.edit().putBoolean("guide_v7", true).apply(); return }
+        if (step >= guideSteps.size) { guide.visibility = View.GONE; prefs.edit().putBoolean("guide_v8", true).apply(); return }
         guide.removeAllViews()
         guide.visibility = View.VISIBLE
         guide.addView(label("${step + 1} / ${guideSteps.size}", 11f, Palette.ACCENT, true))
@@ -686,6 +760,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
 
     private fun select(p: Person?) {
         selectedId = p?.id ?: -1
+        if (p != null && p.z != viewLevel) { viewLevel = p.z; onLevelChanged() }
         portraits.selectedId = selectedId; portraits.invalidate()
         if (p == null) { sheet.visibility = View.GONE; followId = -1; return }
         if (tray != Tray.NONE) openTray(Tray.NONE)
@@ -746,6 +821,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
 
     private fun refreshUi() {
         hud.invalidate()
+        updateLevelUi()
         refreshSound()
         portraits.invalidate()
         refreshAlerts()

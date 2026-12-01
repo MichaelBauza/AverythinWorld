@@ -369,7 +369,8 @@ object Ai {
                     t.structure?.isBench == true -> ActionType.CRAFT
                     t.crop != null && t.cropGrowth >= 1f -> ActionType.REAP
                     t.crop != null && t.cropGrowth < 0f -> ActionType.SOW
-                    t.designation == Designation.DIG -> ActionType.DIG
+                    t.designation == Designation.DIG || t.designation == Designation.DIG_DOWN -> ActionType.DIG
+                    t.cell.mineable -> ActionType.MINE
                     t.itemCount > 0 && !t.stockpile -> ActionType.HAUL
                     t.thing >= 0 && !t.stockpile -> ActionType.HAUL
                     else -> return null
@@ -464,7 +465,7 @@ object Ai {
         var best = -1; var bestS = -Float.MAX_VALUE
         for (i in world.tiles.indices) {
             val t = world.tiles[i]
-            if (!t.passable || world.people.any { it !== p && it.action?.target == i }) continue
+            if (t.room < 0 || !t.passable || world.people.any { it !== p && it.action?.target == i }) continue
             val room = world.roomAt(i)
             var s = (if (t.structure == Structure.STOOL) 15f else 0f) + (room?.score ?: -100f)
             if (s < -50f) continue
@@ -549,14 +550,16 @@ object Ai {
         val sandWanted = world.tiles.any { it.structure == Structure.KILN } && world.total(CarryKind.SAND) < 9 && world.total(CarryKind.GLASS) < 6
         val benchBill = HashMap<Structure, Bill?>()
         var bestRecipe = ""
-        val thingStore = world.tiles.indices.any { world.tiles[it].stockpile && world.canHoldThing(it) }
+        val sps = world.stockpileTiles()
+        val thingStore = sps.any { world.canHoldThing(it) }
         val storable = BooleanArray(CarryKind.values().size)
-        for (k in CarryKind.values()) storable[k.ordinal] = k != CarryKind.NONE &&
-            world.tiles.indices.any { world.tiles[it].stockpile && world.canHold(it, k) }
+        for (k in CarryKind.values()) storable[k.ordinal] = k != CarryKind.NONE && sps.any { world.canHold(it, k) }
         // Work is chosen by priority first (1 before 2 before 3 before 4), then by how suitable the job is.
         val lvScore = FloatArray(5) { -Float.MAX_VALUE }; val lvAct = arrayOfNulls<Action>(5); val lvRecipe = arrayOfNulls<String>(5)
         for (i in world.tiles.indices) {
             val t = world.tiles[i]
+            if (t.designation == Designation.NONE && t.blueprint == null && t.feature == Feature.NONE && t.structure == null && t.itemCount == 0 &&
+                t.crop == null && t.carcass == null && t.thing < 0 && t.terrain != Terrain.SAND) continue
             if (t.reservedBy >= 0 && t.reservedBy != p.id) continue
             if (p.failedTargets.containsKey(i)) continue
             val dCamp = hypot((ix(i) - world.campX).toFloat(), (iy(i) - world.campY).toFloat())
@@ -571,7 +574,13 @@ object Ai {
                 t.structure?.isBench == true && benchBill.getOrPut(t.structure!!) { Craft.nextBill(world, t.structure!!, p) } != null -> ActionType.CRAFT
                 t.crop != null && t.cropGrowth >= 1f -> ActionType.REAP
                 t.crop != null && t.cropGrowth < 0f && world.season != Season.WINTER -> ActionType.SOW
-                t.terrain == Terrain.SAND && t.feature == Feature.NONE && t.structure == null && t.blueprint == null && t.crop == null &&
+                t.designation == Designation.DIG_DOWN -> {
+                    if (world.canDigDown(i) == null && (t.floodOk || Levels.waterRisk(world, onLevel(i, iz(i) - 1)) < 3)) ActionType.DIG else continue
+                }
+                t.designation == Designation.MINE && t.cell.mineable -> {
+                    if (t.structure == null && (t.floodOk || Levels.waterRisk(world, i) < 3)) ActionType.MINE else continue
+                }
+                t.terrain == Terrain.SAND && t.cell == Cell.AIR && t.feature == Feature.NONE && t.structure == null && t.blueprint == null && t.crop == null &&
                     (t.designation == Designation.DIG || ((sandWanted || only == WorkType.MINING) && dCamp < 32f)) -> ActionType.DIG
                 t.feature == Feature.TREE && (t.designation == Designation.CHOP || ((autoWood || only == WorkType.WOOD) && dCamp < (if (world.fireLit) 20f else 32f))) -> ActionType.CHOP
                 t.feature == Feature.BUSH && t.berries > 0 && (t.designation == Designation.HARVEST || ((autoFood || only == WorkType.FORAGE) && dCamp < 22f)) -> ActionType.HARVEST
@@ -623,7 +632,7 @@ object Ai {
                 ActionType.HAUL -> sc -= 12f
                 else -> {}
             }
-            val d = hypot(ix(i) + 0.5f - p.x, iy(i) + 0.5f - p.y)
+            val d = hypot(ix(i) + 0.5f - p.x, iy(i) + 0.5f - p.y) + 5f * abs(iz(i) - p.z)
             sc -= d * 0.35f
             val slot = if (only != null) 3 else lvl.coerceIn(1, 4)
             if (sc > lvScore[slot]) { lvScore[slot] = sc; lvAct[slot] = Action(type, i); lvRecipe[slot] = recipeHere ?: "" }
@@ -816,8 +825,70 @@ object Ai {
         return d.toInt().coerceAtLeast(10)
     }
 
+    /** Mine out a solid cell: rock, ore, coal, sand, soil or gems. */
+    private fun mineRock(world: World, p: Person, a: Action) {
+        val t = world.tiles[a.target]
+        if (!t.cell.mineable || t.structure != null) { t.designation = Designation.NONE; world.cancelAction(p); return }
+        if (!t.floodOk && Levels.waterRisk(world, a.target) >= 3) {
+            if (a.ordered) { p.say(world, "Water behind that"); world.log("${p.name} won't dig there: water is right behind the wall. Mark it again to confirm.") }
+            t.designation = Designation.NONE; world.cancelAction(p); return
+        }
+        if (a.stage == 0) {
+            if (walkTo(world, p, a, a.target, true)) { a.stage = 1; a.duration = dur(world, p, Skill.MINING, digWork(t.cell)) }
+            return
+        }
+        val st = p.skill(Skill.MINING)
+        p.gainXp(world, Skill.MINING, 1f)
+        if (st.passion == Passion.PASSIONATE) p.addNeed(Need.FUN, 1f / 600f)
+        accidentDuringWork(world, p, ActionType.MINE)
+        if (p.body.dead || p.body.downed) return
+        if (++a.timer < a.duration) return
+        val (kind, n) = yieldOf(t.cell, st.level)
+        val cell = t.cell
+        if (kind != CarryKind.NONE) {
+            if (p.carry != CarryKind.NONE) dropCarry(world, p)
+            p.carry = kind; p.carryAmount = n
+            p.carryQuality = clamp(0.35f + 0.03f * st.level + world.rng.nextFloat() * 0.2f, 0.1f, 1f)
+        }
+        world.openCell(a.target, p)
+        if (cell == Cell.GEMS) world.log("${p.name} dug out ${if (n > 1) "$n gems" else "a gem"}.", LogKind.WORK)
+        Gear.wearTool(world, p, Skill.MINING, 0.005f)
+        if (st.passion == Passion.PASSIONATE || p.has(Quirk.WORKHORSE)) p.remember(world, MemoryKind.GOOD_WORK)
+        world.cancelAction(p)
+    }
+
+    private fun digDownJob(world: World, p: Person, a: Action) {
+        val t = world.tiles[a.target]
+        val below = onLevel(a.target, iz(a.target) - 1)
+        if (world.canDigDown(a.target) != null) { t.designation = Designation.NONE; world.cancelAction(p); return }
+        if (!t.floodOk && world.tiles[below].cell.mineable && Levels.waterRisk(world, below) >= 3) {
+            if (a.ordered) { p.say(world, "Water below"); world.log("${p.name} won't dig down there: water is right below. Mark it again to confirm.") }
+            t.designation = Designation.NONE; world.cancelAction(p); return
+        }
+        if (a.stage == 0) {
+            if (walkTo(world, p, a, a.target, false)) { a.stage = 1; a.duration = dur(world, p, Skill.MINING, digWork(world.tiles[below].cell) + 40f) }
+            return
+        }
+        val st = p.skill(Skill.MINING)
+        p.gainXp(world, Skill.MINING, 1f)
+        accidentDuringWork(world, p, ActionType.MINE)
+        if (p.body.dead || p.body.downed) return
+        if (++a.timer < a.duration) return
+        val (kind, n) = yieldOf(world.tiles[below].cell, st.level)
+        if (kind != CarryKind.NONE) {
+            if (p.carry != CarryKind.NONE) dropCarry(world, p)
+            p.carry = kind; p.carryAmount = n
+            p.carryQuality = clamp(0.35f + 0.03f * st.level + world.rng.nextFloat() * 0.2f, 0.1f, 1f)
+        }
+        world.digDown(a.target, p)
+        Gear.wearTool(world, p, Skill.MINING, 0.005f)
+        p.remember(world, MemoryKind.BUILT_SOMETHING, what = "a stair down")
+        world.cancelAction(p)
+    }
+
     private fun work(world: World, p: Person, a: Action) {
         val t = world.tiles[a.target]
+        if (a.type == ActionType.MINE && t.cell.mineable) { mineRock(world, p, a); return }
         val wanted = when (a.type) { ActionType.CHOP -> Feature.TREE; ActionType.HARVEST -> Feature.BUSH; else -> Feature.BOULDER }
         if (t.feature != wanted || (a.type == ActionType.HARVEST && t.berries <= 0)) { world.cancelAction(p); return }
         val adjacent = wanted != Feature.BUSH
@@ -1220,6 +1291,7 @@ object Ai {
 
     private fun dig(world: World, p: Person, a: Action) {
         val t = world.tiles[a.target]
+        if (t.designation == Designation.DIG_DOWN) { digDownJob(world, p, a); return }
         if (t.terrain != Terrain.SAND || t.feature != Feature.NONE || t.structure != null) { t.designation = Designation.NONE; world.cancelAction(p); return }
         if (a.stage == 0) {
             if (walkTo(world, p, a, a.target, false)) { a.stage = 1; a.duration = dur(world, p, Skill.MINING, 45f) }
@@ -1400,7 +1472,7 @@ object Ai {
     /** Walk toward [goal]; returns true once there. Handles path failures. */
     fun walkTo(world: World, p: Person, a: Action, goal: Int, adjacent: Boolean): Boolean {
         if (goal < 0) return true
-        val atGoal = if (adjacent) max(abs(p.tileX - ix(goal)), abs(p.tileY - iy(goal))) <= 1 else p.tile == goal
+        val atGoal = if (adjacent) max(abs(p.tileX - ix(goal)), abs(p.tileY - iy(goal))) <= 1 && p.z == iz(goal) else p.tile == goal
         val path = p.path
         if (atGoal && (path == null || p.pathPos >= path.size)) return true
         if (path == null || a.dest != goal) {
@@ -1432,9 +1504,21 @@ object Ai {
         if (world.weather == Weather.SNOW && world.tiles[next].room < 0) speed *= 0.85f
         else if (world.weather.wet && world.tiles[next].terrain == Terrain.DIRT) speed *= 0.9f
         speed /= world.tiles[next].terrainCost()
+        if (world.tiles[p.tile].structure == Structure.LADDER && iz(next) != p.z) speed *= 0.6f
         val tx = ix(next) + 0.5f; val ty = iy(next) + 0.5f
         val dx = tx - p.x; val dy = ty - p.y
         val d = sqrt(dx * dx + dy * dy)
+        if (iz(next) != p.z) {
+            if (world.tiles[p.tile].link == next) {
+                // Up or down stairs or a ladder: arrive on the new level straight away.
+                p.x = tx; p.y = ty; p.z = iz(next)
+                p.pathPos++
+                onEnterTile(world, p)
+                p.gainXp(world, Skill.ATHLETICS, 0.3f)
+                return
+            }
+            p.z = iz(next)      // walking up or down a slope
+        }
         if (d <= speed) {
             p.x = tx; p.y = ty
             p.pathPos++
@@ -1450,7 +1534,7 @@ object Ai {
         for (y in p.tileY - r..p.tileY + r) for (x in p.tileX - r..p.tileX + r) {
             if (!inMap(x, y)) continue
             if ((x - p.tileX) * (x - p.tileX) + (y - p.tileY) * (y - p.tileY) > r * r) continue
-            val i = idx(x, y)
+            val i = idx(x, y, p.z)
             if (!p.explored.get(i)) {
                 p.explored.set(i)
                 if (world.tiles[i].passable) { p.exploredCount++; p.exploredThisHour++ }

@@ -22,7 +22,7 @@ object Social {
         return Relation(b.id, clamp(opinion, -100f, 100f), 0.05f + world.rng.nextFloat() * 0.2f, chem, compat)
     }
 
-    fun dist(a: Person, b: Person) = hypot(a.x - b.x, a.y - b.y)
+    fun dist(a: Person, b: Person) = hypot(a.x - b.x, a.y - b.y) + 5f * kotlin.math.abs(a.z - b.z)
 
     private fun canTalk(p: Person) = !p.asleep && !p.body.downed && p.action?.type != ActionType.FIGHT && p.action?.type != ActionType.FIGHT_BEAST &&
         p.action?.type != ActionType.BEING_TREATED && p.action?.type != ActionType.TREAT

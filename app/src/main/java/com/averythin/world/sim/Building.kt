@@ -1,6 +1,7 @@
 package com.averythin.world.sim
 
 import java.util.ArrayDeque
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -49,11 +50,10 @@ fun World.takeItemAt(i: Int, k: CarryKind, n: Int): Int {
 
 fun World.nearestStack(from: Int, k: CarryKind, exclude: Set<Int> = emptySet()): Int {
     var best = -1; var bestD = Float.MAX_VALUE
-    val fx = ix(from); val fy = iy(from)
     for (i in tiles.indices) {
         val t = tiles[i]
         if (t.item != k || t.itemCount <= 0 || i in exclude) continue
-        val d = hypot((ix(i) - fx).toFloat(), (iy(i) - fy).toFloat()) - (if (t.stockpile) 0f else 3f)
+        val d = dist(from, i) - (if (t.stockpile) 0f else 3f)
         if (d < bestD) { bestD = d; best = i }
     }
     return best
@@ -67,11 +67,10 @@ fun World.takeNearest(from: Int, k: CarryKind, n: Int): Int {
 /** Best stockpile tile to store [k], or -1. Prefers topping up existing stacks. */
 fun World.storageSpot(from: Int, k: CarryKind): Int {
     var best = -1; var bestD = Float.MAX_VALUE
-    val fx = ix(from); val fy = iy(from)
-    for (i in tiles.indices) {
+    for (i in stockpileTiles()) {
         val t = tiles[i]
         if (!t.stockpile || !canHold(i, k)) continue
-        var d = hypot((ix(i) - fx).toFloat(), (iy(i) - fy).toFloat())
+        var d = dist(from, i)
         if (t.item == k && t.itemCount > 0) d -= 4f
         if (d < bestD) { bestD = d; best = i }
     }
@@ -81,12 +80,12 @@ fun World.storageSpot(from: Int, k: CarryKind): Int {
 /** Drop items on or around a tile, spiralling outward until all are placed. */
 fun World.dropNear(i: Int, k: CarryKind, n: Int, quality: Float = 0.5f) {
     var left = n
-    val cx = ix(i); val cy = iy(i)
+    val cx = ix(i); val cy = iy(i); val cz = iz(i)
     for (r in 0..6) {
         for (y in cy - r..cy + r) for (x in cx - r..cx + r) {
             if (left <= 0) return
             if (!inMap(x, y) || max(kotlin.math.abs(x - cx), kotlin.math.abs(y - cy)) != r) continue
-            val j = idx(x, y)
+            val j = idx(x, y, cz)
             if (canHold(j, k)) left = addItemAt(j, k, left, quality)
         }
     }
@@ -104,7 +103,18 @@ fun World.setStockpile(i: Int, on: Boolean): Boolean {
 /** Null if [s] can be placed on tile [i], otherwise the reason it can't. */
 fun World.canPlace(i: Int, s: Structure): String? {
     val t = tiles[i]
+    if (t.cell.solid) return "Dig it out first"
+    if (t.water) return "Flooded"
     if (t.terrain == Terrain.WATER) return "Can't build on water"
+    if (t.terrain == Terrain.AIR && !t.floored) {
+        // Building in the air: floors need something to hold them up; walls can stand on a wall below.
+        if (s.isFloor) { if (!floorSupported(i)) return "Nothing holds a floor up here" }
+        else if (s == Structure.WALL_WOOD || s == Structure.WALL_STONE) {
+            val below = if (iz(i) > MIN_Z) tiles[onLevel(i, iz(i) - 1)] else null
+            if (below == null || !below.isWallLike) return "Walls need a floor or a wall beneath"
+        } else return "Build a floor here first"
+    }
+    if ((s == Structure.STAIRS || s == Structure.LADDER)) canLink(i, s)?.let { return it }
     if (t.feature == Feature.CAMPFIRE) return "That's the campfire"
     if (t.feature != Feature.NONE) return "Clear the ${t.feature.label.lowercase()} first"
     if (t.crop != null) return "That is a farm plot"
@@ -150,8 +160,10 @@ fun World.materialsMissing(i: Int): Pair<Int, Int> {
 fun World.completeBlueprint(i: Int, builder: Person? = null) {
     val t = tiles[i]
     val s = t.blueprint ?: return
-    if (s.isFloor) t.floored = true else t.structure = s
-    if (!s.isFloor) {
+    if (s == Structure.STAIRS || s == Structure.LADDER) {
+        completeLink(i, s, builder)
+    } else if (s.isFloor) t.floored = true else t.structure = s
+    if (!s.isFloor && s != Structure.STAIRS && s != Structure.LADDER) {
         t.builtBy = builder?.fullName ?: ""
         t.builtById = builder?.id ?: -1
         t.builtQuality = buildQuality(builder, rng)
@@ -166,7 +178,7 @@ fun World.completeBlueprint(i: Int, builder: Person? = null) {
         // Nudge anyone standing in the new wall to a free neighbour.
         for (p in people) if (p.tile == i) {
             val n = neighbours(i).firstOrNull { tiles[it].passable }
-            if (n != null) { p.x = ix(n) + 0.5f; p.y = iy(n) + 0.5f; p.prevX = p.x; p.prevY = p.y; p.path = null }
+            if (n != null) { p.x = ix(n) + 0.5f; p.y = iy(n) + 0.5f; p.z = iz(n); p.prevX = p.x; p.prevY = p.y; p.path = null }
         }
     }
     roomsDirty = true
@@ -175,6 +187,11 @@ fun World.completeBlueprint(i: Int, builder: Person? = null) {
 fun World.deconstruct(i: Int) {
     val t = tiles[i]
     val s = t.structure
+    if (s != null && t.isStairLike) {
+        val l = t.link
+        t.link = -1
+        if (l >= 0) { tiles[l].link = -1; if (tiles[l].structure == s) tiles[l].structure = null }
+    }
     if (s != null) {
         t.structure = null
         t.owner = -1
@@ -190,13 +207,18 @@ fun World.deconstruct(i: Int) {
 }
 
 fun World.neighbours(i: Int): List<Int> {
-    val x = ix(i); val y = iy(i)
+    val x = ix(i); val y = iy(i); val z = iz(i)
     val out = ArrayList<Int>(8)
-    for (dy in -1..1) for (dx in -1..1) if ((dx != 0 || dy != 0) && inMap(x + dx, y + dy)) out.add(idx(x + dx, y + dy))
+    for (dy in -1..1) for (dx in -1..1) if ((dx != 0 || dy != 0) && inMap(x + dx, y + dy)) out.add(idx(x + dx, y + dy, z))
     return out
 }
 
 // ==================================================================== rooms
+
+/** A cell that walls a room in: a wall or door, solid earth, or water. */
+private fun roomBarrier(t: Tile): Boolean = t.isWallLike || t.cell.solid || t.water
+/** Open sky: air with no floor under it. Anything touching it is outdoors. */
+private fun openSky(t: Tile): Boolean = t.terrain == Terrain.AIR && !t.floored && t.link < 0
 
 fun World.rebuildRooms() {
     roomsDirty = false
@@ -206,7 +228,10 @@ fun World.rebuildRooms() {
     var nextRoom = 1
     val queue = ArrayDeque<Int>()
     for (start in tiles.indices) {
-        if (seen[start] || tiles[start].isWallLike) continue
+        if (seen[start]) continue
+        val st = tiles[start]
+        if (roomBarrier(st) || openSky(st)) { seen[start] = true; continue }
+        val z = iz(start)
         val region = ArrayList<Int>()
         var edge = false
         queue.add(start); seen[start] = true
@@ -219,8 +244,11 @@ fun World.rebuildRooms() {
             for (k in 0 until 4) {
                 val nx = ns[k * 2]; val ny = ns[k * 2 + 1]
                 if (!inMap(nx, ny)) continue
-                val n = idx(nx, ny)
-                if (seen[n] || tiles[n].isWallLike) continue
+                val n = idx(nx, ny, z)
+                if (seen[n]) continue
+                val nt = tiles[n]
+                if (roomBarrier(nt)) continue
+                if (openSky(nt)) { edge = true; continue }
                 seen[n] = true
                 queue.add(n)
             }
@@ -309,7 +337,7 @@ fun World.claimBed(p: Person): Int {
     return -1
 }
 
-fun World.dist(a: Int, b: Int): Float = hypot((ix(a) - ix(b)).toFloat(), (iy(a) - iy(b)).toFloat())
+fun World.dist(a: Int, b: Int): Float = hypot((ix(a) - ix(b)).toFloat(), (iy(a) - iy(b)).toFloat()) + 5f * abs(iz(a) - iz(b))
 
 /** A free spot next to a table within [range] of [from], or -1. */
 fun World.tableSeat(from: Int, range: Float, p: Person): Int {

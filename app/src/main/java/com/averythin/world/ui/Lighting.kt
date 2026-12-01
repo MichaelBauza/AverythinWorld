@@ -21,7 +21,9 @@ import com.averythin.world.sim.Weather
 import com.averythin.world.sim.World
 import com.averythin.world.sim.idx
 import com.averythin.world.sim.inMap
+import com.averythin.world.sim.Cell
 import com.averythin.world.sim.ix
+import com.averythin.world.sim.iz
 import com.averythin.world.sim.iy
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -51,6 +53,8 @@ class LightSource(
  */
 class Lighting {
     companion object {
+        private const val GROUND_OFF = com.averythin.world.sim.GROUND
+        private const val LEVEL_T = com.averythin.world.sim.LEVEL_TILES
         const val R = 8                       // light map pixels per tile
         private const val MAX_RADIUS = 9
         private const val TMP_TILES = MAX_RADIUS * 2 + 3
@@ -83,12 +87,15 @@ class Lighting {
     private val dst = Rect()
     private val dstF = RectF()
 
+    /** The level being looked at: underground it is always dark, and lights only reach their own level. */
+    var level = 0
     val lights = ArrayList<LightSource>()
     private var last = 0L
     private val busy = HashSet<Int>()
 
     /** Outdoor darkness 0..~0.75 (higher is darker). */
     fun ambient(w: World): Float {
+        if (level < 0) return (0.6f + 0.015f * -level).coerceAtMost(0.75f)
         val d = (1f - w.daylight) * 0.62f + (if (w.weather == Weather.STORM) 0.12f else if (w.weather == Weather.RAIN) 0.06f else 0f)
         return d.coerceIn(0f, 0.75f)
     }
@@ -102,12 +109,16 @@ class Lighting {
             val a = p.action ?: continue
             if (a.type == ActionType.COOK || a.type == ActionType.CRAFT) busy.add(a.target)
         }
-        val night = w.daylight < 0.65f
-        if (w.fireLit) {
+        val night = w.daylight < 0.65f || level < 0
+        if (level < 0) for (p in w.people) {
+            // Below the ground everyone carries a little torch.
+            if (p.z == level && !p.body.dead && !p.asleep) lights.add(LightSource(p.x, p.y, 3.2f, 0xFFFFC066.toInt(), 0.6f, p.tile, w.tiles[p.tile].room, p.id))
+        }
+        if (w.fireLit && level == 0) {
             val ct = w.campTile()
             lights.add(LightSource(w.campX + 0.5f, w.campY + 0.5f, 7.5f, 0xFFFFAA50.toInt(), 1f, ct, w.tiles[ct].room, 1))
         }
-        for (i in w.tiles.indices) {
+        for (i in (level + GROUND_OFF) * LEVEL_T until (level + GROUND_OFF + 1) * LEVEL_T) {
             val t = w.tiles[i]
             val s = t.structure ?: continue
             val x = ix(i) + 0.5f; val y = iy(i) + 0.5f
@@ -138,6 +149,7 @@ class Lighting {
 
         // Rooms keep the sun out: dim inside unless the roof is open.
         for (room in w.rooms.values) {
+            if (room.tiles.isEmpty() || iz(room.tiles[0]) != level) continue
             val roof = roofOf(room.id)
             val inside = a + (max(a, 0.32f) - a) * (1f - roof)
             if (inside <= a + 0.01f) continue
@@ -171,12 +183,18 @@ class Lighting {
         val reach = rad + 1.5f
         for (yy in y0 until y0 + size) for (xx in x0 until x0 + size) {
             if (!inMap(xx, yy)) continue
-            val i = idx(xx, yy)
+            val i = idx(xx, yy, level)
             if (i == l.tile) continue
             val t = w.tiles[i]
             val s = t.structure
             var k = 0f; var half = 0.5f
             when {
+                t.cell.solid -> {
+                    // Earth only throws a shadow where it has an open face.
+                    if (!(inMap(xx + 1, yy) && !w.tiles[idx(xx + 1, yy, level)].cell.solid || inMap(xx - 1, yy) && !w.tiles[idx(xx - 1, yy, level)].cell.solid ||
+                            inMap(xx, yy + 1) && !w.tiles[idx(xx, yy + 1, level)].cell.solid || inMap(xx, yy - 1) && !w.tiles[idx(xx, yy - 1, level)].cell.solid)) continue
+                    k = 1f
+                }
                 s == Structure.WALL_WOOD || s == Structure.WALL_STONE -> k = 1f
                 t.feature == Feature.TREE -> { k = 0.78f; half = 0.28f }
                 t.feature == Feature.BOULDER -> { k = 0.9f; half = 0.4f }
@@ -189,14 +207,14 @@ class Lighting {
             castBox(cx - half, cy - half, cx + half, cy + half, l.x, l.y, rad + 2f, x0, y0, k)
         }
         for (p in w.people) {
-            if (p.body.dead) continue
+            if (p.body.dead || p.z != level) continue
             val px = p.prevX + (p.x - p.prevX) * alpha; val py = p.prevY + (p.y - p.prevY) * alpha
             if (hypot(px - l.x, py - l.y) > reach) continue
             if (p.tile == l.tile && hypot(px - l.x, py - l.y) < 0.4f) continue
             val half = if (p.age < 13) 0.12f else 0.16f
             castBox(px - half, py - half, px + half, py + half, l.x, l.y, rad + 1f, x0, y0, if (p.asleep) 0.35f else 0.55f)
         }
-        for (an in w.animals) {
+        if (level == 0) for (an in w.animals) {
             val px = an.prevX + (an.x - an.prevX) * alpha; val py = an.prevY + (an.y - an.prevY) * alpha
             if (hypot(px - l.x, py - l.y) > reach) continue
             castBox(px - 0.2f, py - 0.2f, px + 0.2f, py + 0.2f, l.x, l.y, rad + 1f, x0, y0, 0.4f)
@@ -264,7 +282,7 @@ class Lighting {
         if (ambient(w) > 0.004f || w.rooms.isNotEmpty()) c.drawBitmap(dark, null, dstF, screenP)
         if (ambient(w) > 0.06f) c.drawBitmap(glow, null, dstF, screenP)
         val d = w.daylight
-        if (d in 0.03f..0.97f) {
+        if (level >= 0 && d in 0.03f..0.97f) {
             val bell = 1f - kotlin.math.abs(d - 0.5f) * 2f
             val clear = when (w.weather) { Weather.CLEAR -> 1f; Weather.CLOUDY -> 0.6f; else -> 0.25f }
             val warm = if (w.hourF < 12f) Color.rgb(255, 170, 90) else Color.rgb(255, 120, 60)
@@ -284,6 +302,7 @@ class Lighting {
      * longer the lower the sun is, and fainter under cloud.
      */
     fun drawSkyShadows(c: Canvas, w: World, camX: Float, camY: Float, ts: Float, viewW: Float, viewH: Float, alpha: Float) {
+        if (level < 0) return
         val h = w.hourF
         val clear = skyClear(w)
         // Sun: rises in the east about 6, crosses the south, sets in the west about 20.
@@ -321,7 +340,7 @@ class Lighting {
 
         c.saveLayerAlpha(0f, 0f, viewW, viewH, (layerAlpha * 255).toInt().coerceIn(0, 255))
         for (yy in y0..y1) for (xx in x0..x1) {
-            val i = idx(xx, yy)
+            val i = idx(xx, yy, level)
             val t2 = w.tiles[i]
             val s = t2.structure
             val bx = xx.toFloat(); val by = yy.toFloat()
@@ -350,7 +369,7 @@ class Lighting {
             }
         }
         for (p in w.people) {
-            if (p.body.dead) continue
+            if (p.body.dead || p.z != level) continue
             val px = X(p.prevX + (p.x - p.prevX) * alpha); val py = Y(p.prevY + (p.y - p.prevY) * alpha + 0.12f)
             if (px < -ts * 4 || px > viewW + ts * 4 || py < -ts * 4 || py > viewH + ts * 4) continue
             val k = when { p.age < 1 -> 0.5f; p.age < 13 -> 0.62f + 0.03f * (p.age - 3).coerceAtLeast(0); p.age < 18 -> 0.96f; else -> 1f }
@@ -364,7 +383,7 @@ class Lighting {
                 c.drawCircle(px + sxv * ts * hgt, py + syv * ts * hgt, ts * 0.12f * k, sunP)
             }
         }
-        for (an in w.animals) {
+        if (level == 0) for (an in w.animals) {
             val px = X(an.prevX + (an.x - an.prevX) * alpha); val py = Y(an.prevY + (an.y - an.prevY) * alpha + 0.1f)
             if (px < -ts * 4 || px > viewW + ts * 4 || py < -ts * 4 || py > viewH + ts * 4) continue
             pole(c, px, py, sxv * ts * 0.5f, syv * ts * 0.5f, ts * 0.32f)

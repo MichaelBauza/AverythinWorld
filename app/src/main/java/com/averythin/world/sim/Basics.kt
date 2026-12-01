@@ -4,6 +4,12 @@ import java.io.Serializable
 
 const val MAP_W = 64
 const val MAP_H = 64
+const val LEVELS = 21                 // ten below, ground, ten above
+const val GROUND = 10                 // array offset of level 0
+const val LEVEL_TILES = MAP_W * MAP_H
+const val TOTAL_TILES = LEVELS * LEVEL_TILES
+const val MIN_Z = -GROUND
+const val MAX_Z = LEVELS - 1 - GROUND
 const val TICKS_PER_HOUR = 60
 const val TICKS_PER_DAY = 1440
 const val DAYS_PER_SEASON = 10
@@ -14,7 +20,21 @@ enum class Terrain(val passable: Boolean, val label: String) {
     DIRT(true, "Dirt"),
     SAND(true, "Sand"),
     WATER(false, "Water"),
-    ROCKY(true, "Rocky ground")
+    ROCKY(true, "Rocky ground"),
+    AIR(false, "Open air")
+}
+
+/** What fills a cell of the 3D world. Everything above the surface is AIR; below it is earth. */
+enum class Cell(val label: String, val solid: Boolean, val mineable: Boolean) {
+    AIR("Open air", false, false),
+    OPEN("Cavity", false, false),
+    DIRT("Soil", true, true),
+    ROCK("Rock", true, true),
+    IRON_ORE("Iron ore", true, true),
+    COAL("Coal", true, true),
+    SAND("Sand", true, true),
+    GEMS("Gems", true, true),
+    WATER("Water", true, false)
 }
 
 enum class Feature(val label: String, val blocks: Boolean) {
@@ -26,7 +46,7 @@ enum class Feature(val label: String, val blocks: Boolean) {
 }
 
 enum class Designation(val label: String) {
-    NONE(""), CHOP("Chop"), HARVEST("Harvest"), MINE("Mine"), DECONSTRUCT("Remove"), DIG("Dig sand")
+    NONE(""), CHOP("Chop"), HARVEST("Harvest"), MINE("Mine"), DECONSTRUCT("Remove"), DIG("Dig sand"), DIG_DOWN("Dig down")
 }
 
 /** What a farm plot grows. */
@@ -55,6 +75,8 @@ enum class Structure(
     TABLE("Table", 5, 0, 110, true, 1f, false, "People enjoy eating at a table."),
     STOOL("Stool", 2, 0, 50, false, 0.4f, false, "A place to sit. Adds a little comfort to a room."),
     TORCH("Torch", 1, 0, 40, false, 0.2f, false, "Lights up the dark from dusk to dawn. Walls and people cast shadows against it."),
+    STAIRS("Stairs", 5, 2, 120, false, 0.3f, false, "Joins this floor to the one above. Build them on a floor with open air overhead."),
+    LADDER("Ladder", 3, 0, 70, false, 0f, false, "A cheap, slow way up to the floor above."),
     STOVE("Stove", 2, 6, 150, true, 0f, false, "Cooks berries into meals. Needs a cook."),
     HEARTH("Hearth", 0, 8, 150, true, 1.5f, false, "Warms the room it is in."),
     WORKBENCH("Workbench", 6, 0, 140, true, 0f, false, "Carpentry and carving: clubs, statuettes."),
@@ -101,10 +123,20 @@ class Tile(var terrain: Terrain) : Serializable {
     var stockpile: Boolean = false
     var room: Int = -1              // room id, -1 = outdoors
 
-    val passable: Boolean get() = terrain.passable && !feature.blocks && structure?.blocks != true
+    var cell: Cell = Cell.AIR
+    var link: Int = -1              // the other end of stairs or a ladder (tile index on the next level)
+    var surface: Boolean = false    // a walkable top of the ground: grass, sand, mountain slopes
+    var water: Boolean = false      // flooded: an open cell filled with water
+    var floodOk: Boolean = false    // the player confirmed digging here despite the water warning
+
+    val passable: Boolean get() {
+        if (water || cell.solid || feature.blocks || structure?.blocks == true) return false
+        return if (terrain == Terrain.AIR) (floored || link >= 0) else terrain.passable
+    }
+    val isStairLike: Boolean get() = structure == Structure.STAIRS || structure == Structure.LADDER
     val isWallLike: Boolean get() = structure == Structure.WALL_WOOD || structure == Structure.WALL_STONE || structure == Structure.DOOR
 
-    companion object { private const val serialVersionUID = 5L }
+    companion object { private const val serialVersionUID = 6L }
 }
 
 /** An enclosed area bounded by walls and doors. Recomputed when building changes. */
@@ -182,6 +214,7 @@ enum class CarryKind(val label: String, val stackMax: Int, val value: Int = 1) {
     ORE("iron ore", 50, 3), IRON("iron", 40, 8), SAND("sand", 50, 1), GLASS("glass", 30, 7),
     GRAIN("grain", 50, 2), LEAF("tobacco leaf", 40, 3), FIBRE("flax", 50, 2), CLOTH("cloth", 40, 6),
     ALE("ale", 30, 5), CIGAR("cigars", 30, 12), CIGARETTE("cigarettes", 40, 2),
+    COAL("coal", 50, 2), GEM("gems", 20, 30),
     MEAT("raw meat", 40, 3), HIDE("hides", 30, 4), PELT("pelts", 30, 8), LEATHER("leather", 30, 8), FUR("cured fur", 30, 14)
 }
 
@@ -200,9 +233,14 @@ class LogEntry(val tick: Long, val text: String, val kind: LogKind = LogKind.GEN
 class Floater(val x: Float, val y: Float, val text: String, val color: Int, val until: Long)
 
 fun clamp(v: Float, lo: Float, hi: Float): Float = if (v < lo) lo else if (v > hi) hi else v
-fun idx(x: Int, y: Int): Int = y * MAP_W + x
+/** Tile index on the ground level (z = 0). */
+fun idx(x: Int, y: Int): Int = GROUND * LEVEL_TILES + y * MAP_W + x
+fun idx(x: Int, y: Int, z: Int): Int = (z + GROUND) * LEVEL_TILES + y * MAP_W + x
 fun ix(i: Int): Int = i % MAP_W
-fun iy(i: Int): Int = i / MAP_W
+fun iy(i: Int): Int = (i / MAP_W) % MAP_H
+fun iz(i: Int): Int = i / LEVEL_TILES - GROUND
+fun onLevel(i: Int, z: Int): Int = idx(ix(i), iy(i), z)
+fun inZ(z: Int): Boolean = z in MIN_Z..MAX_Z
 fun inMap(x: Int, y: Int): Boolean = x in 0 until MAP_W && y in 0 until MAP_H
 
 fun timeString(tick: Long): String {

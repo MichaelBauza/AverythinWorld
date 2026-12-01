@@ -21,7 +21,7 @@ class Fight(val a: Int, val b: Int, var ticksLeft: Int, val reason: String = "")
 
 class World(val seed: Long) : Serializable {
     companion object Gen {
-        private const val serialVersionUID = 7L
+        private const val serialVersionUID = 8L
         /** Simulate [historyYears] of world history, then found the player's colony with people from it. */
         fun create(seed: Long, historyYears: Int = 150): World {
             val w = World(seed)
@@ -55,7 +55,39 @@ class World(val seed: Long) : Serializable {
     }
 
     val rng = Random(seed)
-    val tiles: Array<Tile> = Array(MAP_W * MAP_H) { Tile(Terrain.GRASS) }
+    /** Every cell of the world: levels -10..+10, each MAP_W x MAP_H. Index with idx(x, y, z). Saved by writeObject. */
+    @Transient var tiles: Array<Tile> = Array(TOTAL_TILES) { Tile(if (iz(it) == 0) Terrain.GRASS else Terrain.AIR) }
+    /** What every cell was when the world was made, mountain heights by column, and how damp each cell is. */
+    val geo = ByteArray(TOTAL_TILES)
+    val mh = ByteArray(LEVEL_TILES)
+    val moist = ByteArray(TOTAL_TILES)
+    val floods = ArrayList<Flood>()
+    @Transient var floodChanged = false
+
+    private fun writeObject(out: java.io.ObjectOutputStream) {
+        out.defaultWriteObject()
+        for (k in 0 until LEVEL_TILES) out.writeObject(tiles[GROUND * LEVEL_TILES + k])
+        for (i in 0 until TOTAL_TILES) {
+            if (i / LEVEL_TILES == GROUND) continue
+            if (Levels.isPlain(this, i, tiles[i])) continue
+            out.writeInt(i)
+            out.writeObject(tiles[i])
+        }
+        out.writeInt(-1)
+    }
+
+    private fun readObject(inp: java.io.ObjectInputStream) {
+        inp.defaultReadObject()
+        val arr = arrayOfNulls<Tile>(TOTAL_TILES)
+        for (k in 0 until LEVEL_TILES) arr[GROUND * LEVEL_TILES + k] = inp.readObject() as Tile
+        while (true) {
+            val i = inp.readInt()
+            if (i < 0) break
+            arr[i] = inp.readObject() as Tile
+        }
+        @Suppress("UNCHECKED_CAST")
+        tiles = Array(TOTAL_TILES) { arr[it] ?: Levels.natural(this, it) }
+    }
     val people = ArrayList<Person>()
     val dead = ArrayList<Person>()
     val logEntries = ArrayList<LogEntry>()
@@ -109,6 +141,24 @@ class World(val seed: Long) : Serializable {
 
     fun tile(x: Int, y: Int): Tile = tiles[idx(x, y)]
 
+    @Transient private var spTick = -1L
+    @Transient private var spList = IntArray(0)
+    /** Every stockpile tile, listed once per tick so the AI need not scan all 86,000 cells for them. */
+    fun stockpileTiles(): IntArray {
+        if (spTick != tick) {
+            spTick = tick
+            var n = 0
+            val tmp = IntArray(1024)
+            var arr = tmp
+            for (i in tiles.indices) if (tiles[i].stockpile) {
+                if (n == arr.size) arr = arr.copyOf(n * 2)
+                arr[n++] = i
+            }
+            spList = arr.copyOf(n)
+        }
+        return spList
+    }
+
     // Stock totals across every stack on the map.
     val berries: Int get() = total(CarryKind.FOOD)
     val meals: Int get() = total(CarryKind.MEAL)
@@ -137,6 +187,8 @@ class World(val seed: Long) : Serializable {
         for (p in ArrayList(people)) Ai.step(this, p)
         Social.updateFights(this)
         Beasts.update(this)
+        if (floods.isNotEmpty() && tick % 2 == 0L) Levels.floodStep(this)
+        if (floodChanged) { floodChanged = false; Levels.rescue(this); roomsDirty = true }
         if (roomsDirty) rebuildRooms()
         if (tick % 10 == 0L) {
             for (p in people) {
@@ -455,7 +507,8 @@ class World(val seed: Long) : Serializable {
         val ok = when (d) {
             Designation.CHOP -> t.feature == Feature.TREE
             Designation.HARVEST -> t.feature == Feature.BUSH
-            Designation.MINE -> t.feature == Feature.BOULDER
+            Designation.MINE -> t.feature == Feature.BOULDER || (t.cell.mineable && t.structure == null && t.blueprint == null)
+            Designation.DIG_DOWN -> canDigDown(i) == null
             Designation.DIG -> t.terrain == Terrain.SAND && t.feature == Feature.NONE && t.structure == null && t.blueprint == null && t.crop == null
             Designation.DECONSTRUCT -> t.structure != null || t.floored
             Designation.NONE -> true
@@ -466,12 +519,13 @@ class World(val seed: Long) : Serializable {
 
     fun orderPerson(p: Person, tile: Int) {
         val t = tiles[tile]
-        val work = t.feature == Feature.TREE || t.feature == Feature.BUSH || t.feature == Feature.BOULDER ||
+        val work = t.feature == Feature.TREE || t.feature == Feature.BUSH || t.feature == Feature.BOULDER || t.cell.mineable || t.designation == Designation.DIG_DOWN ||
             t.blueprint != null || t.designation == Designation.DECONSTRUCT || t.structure == Structure.STOVE ||
             t.structure?.isBench == true || t.crop != null || t.designation == Designation.DIG ||
             (t.itemCount > 0 && !t.stockpile) || (t.thing >= 0 && !t.stockpile && things[t.thing]?.placed != true)
         val type = if (work) OrderType.WORK else OrderType.MOVE
         if (type == OrderType.MOVE && !t.passable) return
+        if (type == OrderType.WORK && (t.cell.mineable || t.designation == Designation.DIG_DOWN) && t.designation == Designation.NONE) t.designation = if (t.cell.mineable) Designation.MINE else t.designation
         p.order = Order(type, tile)
         if (p.asleep) {
             p.asleep = false
@@ -584,7 +638,8 @@ class World(val seed: Long) : Serializable {
             var have = near.count { tiles[it].vein }
             for (i in near) { if (have >= 3) break; if (!tiles[i].vein) { tiles[i].vein = true; have++ } }
         }
-        passableCount = tiles.count { it.passable }
+        Levels.build(this)
+        passableCount = tiles.count { it.passable && it.surface }.coerceAtLeast(1)
         Beasts.populate(this)
 
         val founders = realm.colony(realm.playerColony)!!.members.mapNotNull { realm.fig(it) }

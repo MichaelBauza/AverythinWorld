@@ -17,7 +17,7 @@ enum class Icon {
     PAUSE, PLAY, FF, FFF, WALL, STONE_WALL, DOOR, FLOOR, BED, TABLE, STOOL, TORCH, STOVE, HEARTH, ROOM, CHECK, HEART, CROSS, PERSON,
     ORE, IRON, SAND, GLASS, GRAIN, TOBACCO, FLAX, CLOTH, ALE, CIGAR, CIGARETTE,
     WORKBENCH, FORGE, KILN, LOOM, BREWERY, RACK, FIELD, SHOVEL, ITEM, ORDERS,
-    MEAT, HIDE, LEATHER, FUR, TANRACK, BOW, HUNT;
+    MEAT, HIDE, LEATHER, FUR, TANRACK, BOW, HUNT, STAIRS, LADDER, DIG_DOWN, LEVEL_UP, LEVEL_DOWN;
 
     companion object {
         fun forStructure(s: Structure): Icon = when (s) {
@@ -29,6 +29,8 @@ enum class Icon {
             Structure.TABLE -> TABLE
             Structure.STOOL -> STOOL
             Structure.TORCH -> TORCH
+            Structure.STAIRS -> STAIRS
+            Structure.LADDER -> LADDER
             Structure.STOVE -> STOVE
             Structure.HEARTH -> HEARTH
             Structure.WORKBENCH -> WORKBENCH
@@ -45,6 +47,7 @@ enum class Icon {
             CarryKind.GRAIN -> GRAIN; CarryKind.LEAF -> TOBACCO; CarryKind.FIBRE -> FLAX; CarryKind.CLOTH -> CLOTH
             CarryKind.ALE -> ALE; CarryKind.CIGAR -> CIGAR; CarryKind.CIGARETTE -> CIGARETTE
             CarryKind.MEAT -> MEAT; CarryKind.HIDE -> HIDE; CarryKind.PELT -> HIDE; CarryKind.LEATHER -> LEATHER; CarryKind.FUR -> FUR
+            CarryKind.COAL -> ORE; CarryKind.GEM -> GLASS
             CarryKind.NONE -> MEAL
         }
         fun forCrop(c: Crop): Icon = when (c) { Crop.GRAIN -> GRAIN; Crop.TOBACCO -> TOBACCO; Crop.FLAX -> FLAX }
@@ -375,6 +378,25 @@ object Icons {
                 stroke(color, sw); c.drawCircle(cx, cy, 7f * u, p); c.drawCircle(cx, cy, 2f * u, p)
                 c.drawLine(X(12f), Y(2f), X(12f), Y(7f), p); c.drawLine(X(12f), Y(17f), X(12f), Y(22f), p)
                 c.drawLine(X(2f), Y(12f), X(7f), Y(12f), p); c.drawLine(X(17f), Y(12f), X(22f), Y(12f), p)
+            }
+            Icon.STAIRS -> {
+                fill(color)
+                for (k in 0 until 4) { r.set(X(3f + k * 4.5f), Y(18f - k * 4.5f), X(21f), Y(21f - k * 4.5f)); c.drawRect(r, p) }
+            }
+            Icon.LADDER -> {
+                stroke(color, sw); c.drawLine(X(8f), Y(3f), X(8f), Y(21f), p); c.drawLine(X(16f), Y(3f), X(16f), Y(21f), p)
+                for (k in 0 until 4) c.drawLine(X(8f), Y(6f + k * 4.2f), X(16f), Y(6f + k * 4.2f), p)
+            }
+            Icon.DIG_DOWN -> {
+                stroke(color, sw * 1.1f); c.drawLine(X(12f), Y(3f), X(12f), Y(16f), p)
+                path.reset(); path.moveTo(X(6f), Y(11f)); path.lineTo(X(12f), Y(18f)); path.lineTo(X(18f), Y(11f)); c.drawPath(path, p)
+                c.drawLine(X(4f), Y(21f), X(20f), Y(21f), p)
+            }
+            Icon.LEVEL_UP -> {
+                stroke(color, sw * 1.2f); path.reset(); path.moveTo(X(5f), Y(15f)); path.lineTo(X(12f), Y(7f)); path.lineTo(X(19f), Y(15f)); c.drawPath(path, p)
+            }
+            Icon.LEVEL_DOWN -> {
+                stroke(color, sw * 1.2f); path.reset(); path.moveTo(X(5f), Y(9f)); path.lineTo(X(12f), Y(17f)); path.lineTo(X(19f), Y(9f)); c.drawPath(path, p)
             }
             Icon.PERSON -> { fill(color); c.drawCircle(cx, Y(7.5f), 4f * u, p); r.set(X(5f), Y(13f), X(19f), Y(25f)); c.drawRoundRect(r, 6 * u, 6 * u, p) }
         }

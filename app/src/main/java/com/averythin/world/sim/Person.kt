@@ -33,7 +33,7 @@ enum class ActionType(val label: String, val skill: Skill?) {
     CRAFT("Crafting", Skill.CARPENTRY),       // the real skill comes from the recipe
     SOW("Sowing", Skill.FARMING),
     REAP("Harvesting crops", Skill.FARMING),
-    DIG("Digging sand", Skill.MINING),
+    DIG("Digging", Skill.MINING),
     EQUIP("Getting kit", null),
     DECORATE("Decorating", null),
     DRINK("Having a drink", null),
@@ -92,7 +92,7 @@ class Person(
     val ambitions = ArrayList<Ambition>()
     val emotions = FloatArray(Emotion.values().size)
     val body = Body()
-    val explored = BitSet(MAP_W * MAP_H)
+    val explored = BitSet(TOTAL_TILES)
     var exploredCount = 0
     var exploredThisHour = 0
 
@@ -171,7 +171,9 @@ class Person(
 
     val tileX: Int get() = x.toInt().coerceIn(0, MAP_W - 1)
     val tileY: Int get() = y.toInt().coerceIn(0, MAP_H - 1)
-    val tile: Int get() = idx(tileX, tileY)
+    /** Which level this person is on: 0 is the ground, negative is below it, positive above. */
+    var z: Int = 0
+    val tile: Int get() = idx(tileX, tileY, z)
     val pronoun: String get() = if (female) "she" else "he"
 
     fun need(n: Need): Float = needs[n.ordinal]

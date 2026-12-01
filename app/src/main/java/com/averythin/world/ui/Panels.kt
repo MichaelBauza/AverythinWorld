@@ -8,6 +8,14 @@ import android.graphics.RectF
 import android.view.View
 import com.averythin.world.sim.AState
 import com.averythin.world.sim.Beasts
+import com.averythin.world.sim.Cell
+import com.averythin.world.sim.Levels
+import com.averythin.world.sim.MIN_Z
+import com.averythin.world.sim.canDigDown
+import com.averythin.world.sim.digWarning
+import com.averythin.world.sim.iz
+import com.averythin.world.sim.onLevel
+import com.averythin.world.sim.yieldOf
 import com.averythin.world.sim.Designation
 import com.averythin.world.sim.TICKS_PER_HOUR
 import com.averythin.world.sim.animalAt
@@ -128,6 +136,35 @@ fun describeTile(w: World, i: Int): TileInfo {
             lines.add(if (w.fireLit) "Burning. Warms and lights everyone nearby." else "Out. It relights when there's wood in storage.")
             lines.add("${w.wood} wood in storage.")
         }
+        t.cell == Cell.WATER -> {
+            title = "Underground water"; icon = Icon.DIG_DOWN
+            lines.add("Solid water: a river bed, lake bed or buried pool. Do not break into it from below the water line.")
+        }
+        t.cell.solid -> {
+            title = t.cell.label; icon = Icon.PICK
+            val (k, n) = yieldOf(t.cell, 0)
+            lines.add(when (t.cell) {
+                Cell.DIRT -> "Soil. Easy to dig; it yields nothing."
+                Cell.ROCK -> "Solid rock. Mining it gives about $n stone and opens the cell as a tunnel."
+                Cell.IRON_ORE -> "Iron ore. Mining it gives about $n ore for the forge."
+                Cell.COAL -> "Coal. Mining it gives about $n coal."
+                Cell.SAND -> "Sand. Digging gives about $n sand for glassmaking."
+                Cell.GEMS -> "A seam of gems. Mining it gives a few."
+                else -> ""
+            })
+            val risk = Levels.waterRisk(w, i)
+            if (risk > 0) lines.add(Levels.riskText(risk))
+            if (t.designation == Designation.MINE) actions.add(TileAction("Unmark", Icon.CANCEL) { t.designation = Designation.NONE })
+            else actions.add(TileAction("Mark to mine", Icon.PICK) {
+                if (risk >= 3) t.floodOk = false
+                w.designate(i, Designation.MINE)
+            })
+            if (risk >= 3) lines.add("Marking it asks for confirmation from the dig tool; people will not open it until you confirm.")
+        }
+        t.water -> {
+            title = "Flooded"; icon = Icon.DIG_DOWN
+            lines.add("Water has flooded this space. Nobody can walk here, and anyone caught in it may drown.")
+        }
         t.terrain == Terrain.WATER -> { title = "Water"; lines.add("People come here to wash.") }
         else -> {
             title = t.terrain.label; if (t.floored) lines.add("Wood floor.")
@@ -139,6 +176,19 @@ fun describeTile(w: World, i: Int): TileInfo {
                 actions.add(TileAction("Make field", Icon.FIELD) { w.setField(i, Crop.GRAIN) })
         }
     }
+    val z = iz(i)
+    if (z != 0) lines.add(0, if (z > 0) "Level +$z, above the ground." else "Level $z, below the ground.")
+    if (s == Structure.STAIRS || s == Structure.LADDER) {
+        val to = if (t.link >= 0) iz(t.link) else null
+        if (to != null) lines.add("Leads ${if (to > z) "up" else "down"} to level ${if (to > 0) "+$to" else "$to"}.")
+    }
+    if (!t.cell.solid && !t.water && w.canDigDown(i) == null) {
+        val risk = Levels.waterRisk(w, onLevel(i, z - 1))
+        if (risk > 0) lines.add("Below: " + Levels.riskText(risk))
+        if (t.designation == Designation.DIG_DOWN) actions.add(TileAction("Unmark dig", Icon.CANCEL) { t.designation = Designation.NONE })
+        else actions.add(TileAction("Dig down", Icon.DIG_DOWN) { if (risk < 3) w.designate(i, Designation.DIG_DOWN) })
+    }
+    if (!t.cell.solid && !t.water && w.moist[i] > 0) lines.add("The ground here is damp.")
     w.things[t.thing]?.let { th ->
         icon = icon ?: Icon.ITEM
         lines.add("${th.indefinite().replaceFirstChar { it.uppercase() }} lies here" + if (th.placed) ", set out as decoration." else ".")
