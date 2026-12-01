@@ -10,6 +10,13 @@ import com.averythin.world.sim.Designation
 import com.averythin.world.sim.Feature
 import com.averythin.world.sim.Person
 import com.averythin.world.sim.Structure
+import com.averythin.world.sim.Crop
+import com.averythin.world.sim.Recipes
+import com.averythin.world.sim.Thing
+import com.averythin.world.sim.ThingCat
+import com.averythin.world.sim.qualityRank
+import com.averythin.world.sim.structureValue
+import com.averythin.world.sim.thing
 import com.averythin.world.sim.Terrain
 import com.averythin.world.sim.World
 import com.averythin.world.sim.cancelBlueprint
@@ -70,11 +77,30 @@ fun describeTile(w: World, i: Int): TileInfo {
             title = s.label
             icon = Icon.forStructure(s)
             lines.add(s.desc)
+            if (t.builtQuality > 0f) lines.add("${qualityRank(t.builtQuality)} work" +
+                (if (t.builtBy.isNotEmpty()) " by ${t.builtBy}" else "") + (if (t.builtYear > 0) ", year ${t.builtYear}" else "") +
+                " · worth about ${structureValue(s, t.builtQuality)}")
+            if (s.isBench) {
+                val n = w.bills.count { b -> Recipes.get(b.recipe)?.bench == s }
+                lines.add(if (n == 0) "No orders yet. Open Craft to set some." else "$n standing order" + (if (n > 1) "s" else "") + " for this kind of workshop.")
+            }
             if (s == Structure.BED) lines.add(w.person(t.owner)?.let { "Belongs to ${it.name}." } ?: "Not claimed yet.")
             if (t.designation == Designation.DECONSTRUCT) {
                 lines.add("Marked to be taken apart.")
                 actions.add(TileAction("Keep it", Icon.CANCEL) { t.designation = Designation.NONE })
             } else actions.add(TileAction("Take apart", Icon.REMOVE) { w.designate(i, Designation.DECONSTRUCT) })
+        }
+        t.crop != null -> {
+            val c = t.crop!!
+            title = "${c.label} field"; icon = Icon.forCrop(c)
+            lines.add(when {
+                t.cropGrowth < 0f -> "Bare soil. A farmer will sow it."
+                t.cropGrowth >= 1f -> "Ripe: ready to harvest (about ${c.perPlot} ${c.yields.label})."
+                else -> "Growing: ${(t.cropGrowth * 100).toInt()}% of the way to harvest."
+            })
+            if (w.season == com.averythin.world.sim.Season.WINTER) lines.add("Nothing grows in winter.")
+            actions.add(TileAction("Plough under", Icon.REMOVE) { w.setField(i, null) })
+            for (o in Crop.values()) if (o != c) actions.add(TileAction(o.label, Icon.forCrop(o)) { w.setField(i, o) })
         }
         t.feature == Feature.TREE -> {
             title = "Tree"; icon = Icon.WOOD
@@ -90,7 +116,7 @@ fun describeTile(w: World, i: Int): TileInfo {
         }
         t.feature == Feature.BOULDER -> {
             title = "Boulder"; icon = Icon.STONE
-            lines.add("Mining gives stone for stone walls, stoves and hearths.")
+            lines.add("Mining gives stone for stone walls, stoves and hearths." + if (t.vein) " Flecks of ore show in this one: it will yield iron ore." else "")
             if (t.designation == Designation.MINE) actions.add(TileAction("Unmark", Icon.CANCEL) { t.designation = Designation.NONE })
             else actions.add(TileAction("Mark to mine", Icon.PICK) { w.designate(i, Designation.MINE) })
         }
@@ -100,7 +126,20 @@ fun describeTile(w: World, i: Int): TileInfo {
             lines.add("${w.wood} wood in storage.")
         }
         t.terrain == Terrain.WATER -> { title = "Water"; lines.add("People come here to wash.") }
-        else -> { title = t.terrain.label; if (t.floored) lines.add("Wood floor.") }
+        else -> {
+            title = t.terrain.label; if (t.floored) lines.add("Wood floor.")
+            if (t.terrain == Terrain.SAND) {
+                lines.add("Sand can be dug and fired into glass.")
+                if (t.designation == Designation.DIG) actions.add(TileAction("Unmark", Icon.CANCEL) { t.designation = Designation.NONE })
+                else if (t.thing < 0) actions.add(TileAction("Dig sand", Icon.SHOVEL) { w.designate(i, Designation.DIG) })
+            } else if ((t.terrain == Terrain.GRASS || t.terrain == Terrain.DIRT) && t.thing < 0 && t.itemCount == 0)
+                actions.add(TileAction("Make field", Icon.FIELD) { w.setField(i, Crop.GRAIN) })
+        }
+    }
+    w.things[t.thing]?.let { th ->
+        icon = icon ?: Icon.ITEM
+        lines.add("${th.indefinite().replaceFirstChar { it.uppercase() }} lies here" + if (th.placed) ", set out as decoration." else ".")
+        lines.addAll(thingLines(w, th))
     }
     if (t.itemCount > 0) {
         lines.add("${t.itemCount} ${t.item.label}" + if (t.stockpile) " in storage" else " lying here (someone will carry it to storage)")
@@ -115,4 +154,17 @@ fun describeTile(w: World, i: Int): TileInfo {
     if (t.floored && s == null && bp == null && t.designation != Designation.DECONSTRUCT)
         actions.add(TileAction("Remove floor", Icon.REMOVE) { w.designate(i, Designation.DECONSTRUCT) })
     return TileInfo(title, lines, actions, icon)
+}
+
+
+/** Who made a thing, how good it is, what it is worth, its state. */
+fun thingLines(w: World, th: Thing): List<String> {
+    val out = ArrayList<String>()
+    out.add("Made by ${th.makerName} in year ${th.year}" + (if (th.origin.isNotEmpty()) " (${th.origin})" else "") + ".")
+    out.add("${th.rank} quality · worth ${th.value} · ${th.condition}")
+    if (th.kind.cat == ThingCat.WEAPON) out.add("Hits for ${(th.kind.power * 100).toInt()}% force" + if (th.kills > 0) " · has killed ${th.kills}" else "")
+    if (th.kind.cat == ThingCat.CLOTHING) out.add("Warmth ${(th.kind.warmth * 100).toInt()}% on the ${th.kind.slot?.label?.lowercase() ?: "body"}")
+    if (th.kind.cat == ThingCat.DECOR) out.add("Adds beauty to the room it stands in.")
+    if (th.owner >= 0) w.person(th.owner)?.let { out.add("Held by ${it.name}.") }
+    return out
 }

@@ -38,15 +38,17 @@ class Region(val index: Int, val x: Int, val y: Int, val biome: Biome, val eleva
 // ==================================================================== people, places and events of the past
 
 enum class Occupation(val label: String, val skill: Skill, val second: Skill?) {
-    FARMER("farmer", Skill.FORAGING, Skill.ATHLETICS),
+    FARMER("farmer", Skill.FARMING, Skill.FORAGING),
     FORAGER("forager", Skill.FORAGING, null),
     FISHER("fisher", Skill.FORAGING, Skill.ATHLETICS),
     HUNTER("hunter", Skill.ATHLETICS, Skill.FORAGING),
     WOODCUTTER("woodcutter", Skill.WOODCUTTING, Skill.ATHLETICS),
     MINER("miner", Skill.MINING, Skill.ATHLETICS),
-    BUILDER("builder", Skill.CONSTRUCTION, Skill.WOODCUTTING),
-    SMITH("smith", Skill.MINING, Skill.CONSTRUCTION),
-    CRAFTER("crafter", Skill.CONSTRUCTION, null),
+    BUILDER("builder", Skill.CONSTRUCTION, Skill.CARPENTRY),
+    SMITH("smith", Skill.SMITHING, Skill.MINING),
+    CRAFTER("crafter", Skill.CARPENTRY, Skill.GLASSWORK),
+    WEAVER("weaver", Skill.TAILORING, Skill.FARMING),
+    BREWER("brewer", Skill.BREWING, Skill.FARMING),
     COOK("cook", Skill.COOKING, Skill.FORAGING),
     HEALER("healer", Skill.MEDICINE, Skill.SOCIAL),
     TRADER("trader", Skill.SOCIAL, null),
@@ -192,6 +194,21 @@ class Realm(val seed: Long) : Serializable {
         return e
     }
 
+    // ---------------------------------------------------------------- objects made in play
+
+    /** Rough skill level of a figure in their trade, from their years of practice. */
+    fun skillOfFigure(f: HFigure): Int = (3 + max(0, f.age(historyYears) - 16) / 3).coerceAtMost(14)
+
+    /** Enter a made object into the world's record: who made it, when, and how well. */
+    fun makeArtifact(kind: ThingKind, th: Thing, maker: HFigure, year: Int, col: HColony?, important: Boolean = false): HArtifact {
+        val body = "${th.rank.lowercase()} ${kind.title}"
+        val name = (if (body.first() in "aeiou") "an " else "a ") + body
+        val a = HArtifact(artifacts.size, name, kind.label, kind.material, th.rank.lowercase(), maker.id, year, col?.id ?: -1)
+        artifacts.add(a)
+        record(year, th.day, HType.CRAFTED, maker.id, a.id, colony = col?.id ?: -1, importance = if (important) 2 else 1)
+        return a
+    }
+
     // ---------------------------------------------------------------- kinship
 
     fun siblings(f: HFigure): List<Int> = figures.filter { it.id != f.id && ((f.mother >= 0 && it.mother == f.mother) || (f.father >= 0 && it.father == f.father)) }.map { it.id }
@@ -317,6 +334,8 @@ class Realm(val seed: Long) : Serializable {
                 Occupation.BUILDER -> 1.2f
                 Occupation.SMITH -> 0.4f + b.rocks * 0.3f
                 Occupation.CRAFTER -> 1f
+                Occupation.WEAVER -> 0.9f
+                Occupation.BREWER -> 0.5f
                 Occupation.COOK -> 0.8f
                 Occupation.HEALER -> 0.5f
                 Occupation.TRADER -> 0.5f
@@ -441,7 +460,7 @@ class Realm(val seed: Long) : Serializable {
                             col.works.add(what)
                             record(year, d(), HType.BUILT, f.id, colony = col.id, note = what, importance = 2)
                         }
-                        Occupation.CRAFTER, Occupation.SMITH, Occupation.COOK, Occupation.HUNTER -> {
+                        Occupation.CRAFTER, Occupation.SMITH, Occupation.COOK, Occupation.HUNTER, Occupation.WEAVER, Occupation.BREWER -> {
                             val art = Lore.artifact(rng, artifacts.size, f, year, col, regions[col.region].biome)
                             artifacts.add(art)
                             record(year, d(), HType.CRAFTED, f.id, art.id, colony = col.id, importance = 2)

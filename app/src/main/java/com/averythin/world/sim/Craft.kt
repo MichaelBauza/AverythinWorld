@@ -1,0 +1,314 @@
+package com.averythin.world.sim
+
+import java.io.Serializable
+import kotlin.math.max
+import kotlin.math.min
+
+/** Something a workshop can make from materials on hand. */
+class Recipe(
+    val id: String,
+    val label: String,
+    val bench: Structure,
+    val inputs: List<Pair<CarryKind, Int>>,
+    val skill: Skill,
+    val minLevel: Int,
+    val work: Int,
+    val outKind: CarryKind? = null,
+    val outN: Int = 0,
+    val thing: ThingKind? = null,
+    val blurb: String = ""
+) {
+    val isThing: Boolean get() = thing != null
+    fun inputText(): String = inputs.joinToString(" + ") { "${it.second} ${it.first.label}" }
+    fun outputText(): String = if (thing != null) thing.title else "$outN ${outKind!!.label}"
+}
+
+object Recipes {
+    val all: List<Recipe> = listOf(
+        Recipe("smelt", "Smelt iron", Structure.FORGE, listOf(CarryKind.ORE to 3, CarryKind.WOOD to 1), Skill.SMITHING, 0, 130, CarryKind.IRON, 2,
+            blurb = "Roast ore with wood fuel until iron runs out."),
+        Recipe("glass", "Melt glass", Structure.KILN, listOf(CarryKind.SAND to 3, CarryKind.WOOD to 1), Skill.GLASSWORK, 0, 110, CarryKind.GLASS, 2,
+            blurb = "Fire sand hot enough to turn to glass."),
+        Recipe("cloth", "Weave cloth", Structure.LOOM, listOf(CarryKind.FIBRE to 3), Skill.TAILORING, 0, 90, CarryKind.CLOTH, 2,
+            blurb = "Spin and weave flax into linen."),
+        Recipe("ale", "Brew ale", Structure.BREWERY, listOf(CarryKind.GRAIN to 4), Skill.BREWING, 0, 150, CarryKind.ALE, 4,
+            blurb = "Mash and ferment grain."),
+        Recipe("cigar", "Roll cigars", Structure.CURING_RACK, listOf(CarryKind.LEAF to 2), Skill.BREWING, 3, 120, CarryKind.CIGAR, 2,
+            blurb = "Cure and roll whole leaf. Needs a practised hand."),
+        Recipe("cigarette", "Roll cigarettes", Structure.CURING_RACK, listOf(CarryKind.LEAF to 2), Skill.BREWING, 0, 70, CarryKind.CIGARETTE, 6,
+            blurb = "Chopped leaf rolled thin."),
+
+        Recipe("axe", "Forge an axe", Structure.FORGE, listOf(CarryKind.IRON to 1, CarryKind.WOOD to 1), Skill.SMITHING, 1, 160, thing = ThingKind.AXE),
+        Recipe("pickaxe", "Forge a pickaxe", Structure.FORGE, listOf(CarryKind.IRON to 2, CarryKind.WOOD to 1), Skill.SMITHING, 1, 190, thing = ThingKind.PICKAXE),
+        Recipe("hammer", "Forge a hammer", Structure.FORGE, listOf(CarryKind.IRON to 1, CarryKind.WOOD to 1), Skill.SMITHING, 1, 130, thing = ThingKind.HAMMER),
+        Recipe("sickle", "Forge a sickle", Structure.FORGE, listOf(CarryKind.IRON to 1, CarryKind.WOOD to 1), Skill.SMITHING, 1, 120, thing = ThingKind.SICKLE),
+        Recipe("knife", "Forge a kitchen knife", Structure.FORGE, listOf(CarryKind.IRON to 1, CarryKind.WOOD to 1), Skill.SMITHING, 1, 120, thing = ThingKind.KNIFE),
+        Recipe("scalpel", "Forge a scalpel", Structure.FORGE, listOf(CarryKind.IRON to 1), Skill.SMITHING, 3, 150, thing = ThingKind.SCALPEL),
+        Recipe("club", "Carve a club", Structure.WORKBENCH, listOf(CarryKind.WOOD to 3), Skill.CARPENTRY, 0, 90, thing = ThingKind.CLUB),
+        Recipe("dagger", "Forge a dagger", Structure.FORGE, listOf(CarryKind.IRON to 1, CarryKind.WOOD to 1), Skill.SMITHING, 2, 150, thing = ThingKind.DAGGER),
+        Recipe("spear", "Make a spear", Structure.FORGE, listOf(CarryKind.IRON to 1, CarryKind.WOOD to 2), Skill.SMITHING, 2, 170, thing = ThingKind.SPEAR),
+        Recipe("sword", "Forge a sword", Structure.FORGE, listOf(CarryKind.IRON to 3, CarryKind.WOOD to 1), Skill.SMITHING, 5, 260, thing = ThingKind.SWORD),
+
+        Recipe("shirt", "Sew a shirt", Structure.LOOM, listOf(CarryKind.CLOTH to 2), Skill.TAILORING, 0, 100, thing = ThingKind.SHIRT),
+        Recipe("trousers", "Sew trousers", Structure.LOOM, listOf(CarryKind.CLOTH to 2), Skill.TAILORING, 0, 100, thing = ThingKind.TROUSERS),
+        Recipe("shoes", "Make shoes", Structure.LOOM, listOf(CarryKind.CLOTH to 2, CarryKind.WOOD to 1), Skill.TAILORING, 1, 110, thing = ThingKind.SHOES),
+        Recipe("hat", "Sew a hat", Structure.LOOM, listOf(CarryKind.CLOTH to 1), Skill.TAILORING, 0, 60, thing = ThingKind.HAT),
+        Recipe("coat", "Sew a coat", Structure.LOOM, listOf(CarryKind.CLOTH to 4), Skill.TAILORING, 3, 170, thing = ThingKind.COAT),
+
+        Recipe("vase", "Blow a glass vase", Structure.KILN, listOf(CarryKind.GLASS to 2), Skill.GLASSWORK, 2, 150, thing = ThingKind.GLASS_VASE),
+        Recipe("goblet", "Blow a goblet", Structure.KILN, listOf(CarryKind.GLASS to 1), Skill.GLASSWORK, 1, 100, thing = ThingKind.GOBLET),
+        Recipe("statuette", "Carve a statuette", Structure.WORKBENCH, listOf(CarryKind.STONE to 3), Skill.CARPENTRY, 3, 170, thing = ThingKind.STATUETTE)
+    )
+    private val byId = all.associateBy { it.id }
+    fun get(id: String): Recipe? = byId[id]
+    fun forBench(s: Structure): List<Recipe> = all.filter { it.bench == s }
+    fun forThing(k: ThingKind): Recipe? = all.firstOrNull { it.thing == k }
+}
+
+/** A standing order: make [count] more of a recipe, or keep [count] in stock. */
+class Bill(val recipe: String, var count: Int, var keep: Boolean, var auto: Boolean = false) : Serializable {
+    var made = 0
+    var paused = false
+    var worker = -1
+    companion object { private const val serialVersionUID = 1L }
+}
+
+// ==================================================================== quality of made things
+
+object Craft {
+
+    /** How good something comes out, from the maker's skill, talent, passion and a little luck. */
+    fun quality(world: World, p: Person, r: Recipe): Float {
+        val st = p.skill(r.skill)
+        var q = 0.2f + 0.04f * st.level + (world.rng.nextFloat() - 0.5f) * 0.24f
+        if (st.passion == Passion.PASSIONATE) q += 0.04f
+        q += (st.talent - 1f) * 0.08f
+        q += p.mood / 600f
+        if (p.body.manipulation < 0.8f) q -= (0.8f - p.body.manipulation) * 0.3f
+        if (r.minLevel > st.level) q -= 0.08f * (r.minLevel - st.level)
+        if (world.rng.nextFloat() < 0.03f) q += 0.2f   // a flash of inspiration
+        return clamp(q, 0.02f, 1f)
+    }
+
+    fun canCraft(p: Person, r: Recipe): Boolean = p.skill(r.skill).level >= r.minLevel || p.skill(r.skill).level + 2 >= r.minLevel
+
+    fun benchCount(world: World, s: Structure): Int = world.tiles.count { it.structure == s }
+
+    /** Count of a recipe's product the colony has right now (for keep-in-stock orders). */
+    fun stockOf(world: World, r: Recipe): Int {
+        r.thing?.let { k -> return world.things.values.count { it.kind == k && it.wear < 0.9f } }
+        return world.total(r.outKind!!)
+    }
+
+    fun materialsAvailable(world: World, r: Recipe, reserved: Map<CarryKind, Int> = emptyMap()): Boolean =
+        r.inputs.all { (k, n) -> world.total(k) - (reserved[k] ?: 0) >= n }
+
+    /** The bill a worker at a bench should work on, or null. */
+    fun nextBill(world: World, bench: Structure, p: Person?): Bill? {
+        for (b in world.bills) {
+            if (b.paused) continue
+            val r = Recipes.get(b.recipe) ?: continue
+            if (r.bench != bench) continue
+            if (b.worker >= 0 && b.worker != p?.id && world.person(b.worker)?.action?.type == ActionType.CRAFT) continue
+            if (b.keep) { if (stockOf(world, r) >= b.count) continue } else if (b.made >= b.count) continue
+            if (!materialsAvailable(world, r, world.reservedMaterials(p))) continue
+            if (p != null && !canCraft(p, r)) continue
+            return b
+        }
+        return null
+    }
+
+    /** Keep the colony supplied: standing orders for what people lack and what the colony runs on. */
+    fun autoBills(world: World) {
+        val ppl = world.people.size
+        fun want(id: String, n: Int) {
+            val r = Recipes.get(id) ?: return
+            if (benchCount(world, r.bench) == 0) return
+            val existing = world.bills.firstOrNull { it.recipe == id && it.keep }
+            if (existing != null) { if (existing.auto) existing.count = n; return }
+            if (world.bills.any { it.recipe == id && it.auto }) return
+            if (n > 0) world.bills.add(Bill(id, n, true, auto = true))
+        }
+        want("smelt", 6)
+        want("glass", 4)
+        want("cloth", 8 + ppl)
+        // Clothing for everyone who lacks it.
+        val lacking = HashMap<ThingKind, Int>()
+        for (k in ThingKind.values()) if (k.cat == ThingCat.CLOTHING) {
+            val needed = if (k == ThingKind.COAT && world.temperature > 8f && world.season != Season.AUTUMN && world.season != Season.WINTER) 0 else if (k == ThingKind.HAT) ppl / 2 else ppl
+            val have = world.people.count { Gear.worn(world, it, k.slot!!)?.kind == k } + world.things.values.count { it.owner < 0 && it.kind == k }
+            lacking[k] = max(0, needed - have)
+        }
+        for ((k, n) in lacking) if (n > 0) want(Recipes.forThing(k)!!.id, world.things.values.count { it.kind == k && it.owner < 0 } + n)
+        // Tools for the skills people use.
+        for (k in ThingKind.values()) if (k.cat == ThingCat.TOOL) {
+            val users = world.people.count { p -> k.skills.any { s -> p.skill(s).level >= 2 || p.skill(s).passion != Passion.NONE } }
+            val have = world.things.values.count { it.kind == k && it.wear < 0.8f }
+            if (users > 0 && have < min(users, 3)) want(Recipes.forThing(k)!!.id, have + 1)
+        }
+        want("ale", ppl)
+        want("cigarette", ppl * 2)
+        if (world.people.any { it.skill(Skill.BREWING).level >= 4 }) want("cigar", max(2, ppl / 2))
+        // Something nice for the rooms people live in.
+        val decorHave = world.things.values.count { it.kind.cat == ThingCat.DECOR }
+        val homes = world.rooms.values.count { it.tiles.size >= 5 && it.role != "Workshop" && it.role != "Storeroom" }
+        if (homes > 0 && decorHave < homes * 2) {
+            if (world.total(CarryKind.GLASS) >= 3) want(if (world.people.any { it.skill(Skill.GLASSWORK).level >= 2 }) "vase" else "goblet", decorHave + 1)
+            if (world.total(CarryKind.STONE) >= 14 && benchCount(world, Structure.WORKBENCH) > 0 && world.people.any { it.skill(Skill.CARPENTRY).level >= 3 }) want("statuette", decorHave + 1)
+        }
+    }
+}
+
+// ==================================================================== gear: clothes, tools and weapons
+
+object Gear {
+    fun things(world: World, p: Person): List<Thing> = p.gear.mapNotNull { world.thing(it) }
+
+    fun worn(world: World, p: Person, slot: Slot): Thing? =
+        things(world, p).filter { it.kind.slot == slot }.maxByOrNull { it.kind.warmth * (0.6f + 0.8f * it.effective) + it.effective * 0.01f }
+
+    fun tool(world: World, p: Person, skill: Skill): Thing? =
+        things(world, p).filter { it.kind.cat == ThingCat.TOOL && skill in it.kind.skills }.maxByOrNull { it.effective }
+
+    fun weapon(world: World, p: Person): Thing? =
+        things(world, p).filter { it.kind.cat == ThingCat.WEAPON }.maxByOrNull { it.kind.power * (0.7f + 0.6f * it.effective) }
+
+    fun insulation(world: World, p: Person): Float {
+        var s = 0f
+        for (slot in Slot.values()) worn(world, p, slot)?.let { s += it.kind.warmth * (0.6f + 0.8f * it.effective) }
+        return s
+    }
+
+    /** 0..1 look of what they wear: fine clothes lift the mood. */
+    fun finery(world: World, p: Person): Float {
+        var s = 0f; var n = 0
+        for (slot in Slot.values()) worn(world, p, slot)?.let { s += it.kind.beauty * it.effective; n++ }
+        return if (n == 0) 0f else s / 2.5f
+    }
+
+    fun bareSlots(world: World, p: Person): Int = listOf(Slot.BODY, Slot.LEGS, Slot.FEET).count { worn(world, p, it) == null }
+
+    /** Work speed multiplier from the tool in hand. Bare hands are slow. */
+    fun speed(world: World, p: Person, skill: Skill): Float {
+        if (skill == Skill.SOCIAL || skill == Skill.ATHLETICS) return 1f
+        val needs = ThingKind.values().any { it.cat == ThingCat.TOOL && skill in it.skills }
+        if (!needs) return 1f
+        val t = tool(world, p, skill) ?: return 0.72f
+        return 0.9f + 0.55f * t.effective
+    }
+
+    fun wearTool(world: World, p: Person, skill: Skill, amount: Float) {
+        val t = tool(world, p, skill) ?: return
+        t.wear += amount
+        if (t.wear >= 1f) breakThing(world, p, t)
+    }
+
+    fun breakThing(world: World, p: Person, t: Thing) {
+        world.log("${p.name}'s ${t.name} ${if (t.kind.pair) "were" else "was"} worn out and thrown away.", LogKind.WORK)
+        world.destroyThing(t)
+    }
+
+    /** What a person wants to pick up, in order of how much it would help. */
+    fun wanted(world: World, p: Person): Thing? {
+        val free = world.things.values.filter { it.owner < 0 && it.tile >= 0 && !it.placed && it.wear < 0.9f && world.tiles[it.tile].reservedBy < 0 }
+        var best: Thing? = null; var bestV = 0f
+        for (t in free) {
+            val k = t.kind
+            var v = 0f
+            when (k.cat) {
+                ThingCat.CLOTHING -> {
+                    val cur = worn(world, p, k.slot!!)
+                    val curV = if (cur == null) 0f else cur.kind.warmth * (0.6f + 0.8f * cur.effective) + 0.001f
+                    val newV = k.warmth * (0.6f + 0.8f * t.effective)
+                    if (cur == null) v = 30f + newV * 100f else if (newV > curV * 1.25f && newV - curV > 0.01f) v = 8f + (newV - curV) * 80f
+                }
+                ThingCat.TOOL -> {
+                    val relevant = k.skills.maxOfOrNull { s -> p.skill(s).level + (if (p.skill(s).passion != Passion.NONE) 3 else 0) } ?: 0
+                    if (relevant >= 2) {
+                        val cur = k.skills.mapNotNull { tool(world, p, it) }.filter { it.kind == k }.maxByOrNull { it.effective }
+                        if (cur == null) v = 18f + relevant else if (t.effective > cur.effective + 0.15f) v = 6f
+                    }
+                }
+                ThingCat.WEAPON -> {
+                    val fighter = p.skill(Skill.ATHLETICS).level >= 3 || p.personality.agreeableness < -0.2f
+                    if (fighter && weapon(world, p) == null) v = 10f
+                }
+                ThingCat.DECOR -> {}
+            }
+            if (v <= 0f) continue
+            v -= world.dist(p.tile, t.tile) * 0.25f
+            if (v > bestV) { bestV = v; best = t }
+        }
+        return best
+    }
+
+    /** The first items settlers arrive with: made by real craftspeople in their home town. */
+    fun startingKit(world: World) {
+        val realm = world.realm
+        val year = realm.historyYears
+        val rng = world.rng
+        val col = realm.colony(realm.playerColony) ?: return
+        val origin = realm.colony(col.parent)
+        val coldStart = world.climate < 8f
+        for (p in world.people) {
+            val f = realm.fig(p.figureId) ?: continue
+            val kit = ArrayList<ThingKind>()
+            kit += ThingKind.SHIRT; kit += ThingKind.TROUSERS; kit += ThingKind.SHOES
+            if (coldStart || rng.nextFloat() < 0.4f) kit += ThingKind.COAT
+            if (rng.nextFloat() < 0.4f) kit += ThingKind.HAT
+            when (f.occupation) {
+                Occupation.WOODCUTTER, Occupation.BUILDER -> kit += if (f.occupation == Occupation.WOODCUTTER) ThingKind.AXE else ThingKind.HAMMER
+                Occupation.MINER -> kit += ThingKind.PICKAXE
+                Occupation.FARMER, Occupation.FORAGER, Occupation.FISHER -> kit += ThingKind.SICKLE
+                Occupation.COOK -> kit += ThingKind.KNIFE
+                Occupation.HEALER -> kit += ThingKind.SCALPEL
+                Occupation.SMITH -> kit += ThingKind.HAMMER
+                Occupation.SOLDIER -> kit += if (rng.nextBoolean()) ThingKind.SWORD else ThingKind.SPEAR
+                Occupation.HUNTER -> kit += if (rng.nextBoolean()) ThingKind.SPEAR else ThingKind.DAGGER
+                else -> {}
+            }
+            for (k in kit) {
+                val th = madeInHistory(world, k, p, f, origin)
+                th.owner = p.id
+                p.gear.add(th.id)
+            }
+        }
+    }
+
+    /** Make an old belonging, credited to a real craftsperson from the home colony's past (or to the owner or kin). */
+    private fun madeInHistory(world: World, k: ThingKind, owner: Person, ownerFig: HFigure, origin: HColony?): Thing {
+        val realm = world.realm
+        val rng = world.rng
+        val histEnd = realm.historyYears
+        val trades: Set<Occupation> = when (k.cat) {
+            ThingCat.CLOTHING -> setOf(Occupation.WEAVER, Occupation.CRAFTER)
+            ThingCat.TOOL, ThingCat.WEAPON -> setOf(Occupation.SMITH)
+            else -> setOf(Occupation.CRAFTER)
+        }
+        val town = origin?.id ?: ownerFig.colony
+        // A craftsperson who really lived in the owner's home town and was grown by the time of making.
+        val pool = realm.figures.filter { f -> f.occupation in trades && f.colony == town &&
+            (f.alive || f.died >= histEnd - 15) && f.born + 16 <= histEnd - 1 }
+        val kin = realm.kinIds(ownerFig).mapNotNull { realm.fig(it) }.filter { it.born + 16 < histEnd && (it.alive || it.died >= histEnd - 15) }
+        val maker: HFigure? = when {
+            rng.nextFloat() < 0.35f && k.cat == ThingCat.CLOTHING -> (kin.filter { it.female } + listOf(ownerFig)).randomOrNull(rng)
+            pool.isNotEmpty() -> pool[rng.nextInt(pool.size)]
+            else -> ownerFig
+        }
+        val lastYear = min(histEnd - 1, maker?.let { if (it.alive) histEnd else it.died } ?: histEnd - 1)
+        val firstYear = max((maker?.born ?: 0) + 16, histEnd - 14)
+        val made = if (lastYear >= firstYear) firstYear + rng.nextInt(lastYear - firstYear + 1) else histEnd - 1
+        val q = clamp(0.16f + 0.036f * (maker?.let { realm.skillOfFigure(it) } ?: 3) + (rng.nextFloat() - 0.5f) * 0.26f, 0.08f, 0.95f)
+        val th = Thing(world.nextThing++, k, q, maker?.name ?: owner.fullName, if (maker?.id == owner.figureId) owner.id else -1, maker?.id ?: -1, made, rng.nextInt(DAYS_PER_YEAR))
+        th.wear = clamp(0.02f + (histEnd - made) * 0.015f + rng.nextFloat() * 0.08f, 0f, 0.4f)
+        th.origin = origin?.name ?: ""
+        world.things[th.id] = th
+        if (maker != null) {
+            val art = realm.makeArtifact(k, th, maker, made, origin ?: realm.colony(maker.colony))
+            th.artifact = art.id
+        }
+        return th
+    }
+}
+
+private fun <T> List<T>.randomOrNull(rng: java.util.Random): T? = if (isEmpty()) null else this[rng.nextInt(size)]

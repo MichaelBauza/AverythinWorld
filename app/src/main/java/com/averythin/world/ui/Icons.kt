@@ -7,12 +7,16 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.view.View
 import com.averythin.world.sim.Structure
+import com.averythin.world.sim.CarryKind
+import com.averythin.world.sim.Crop
 import com.averythin.world.sim.Weather
 
 enum class Icon {
     SELECT, AXE, PICK, BASKET, HAMMER, ZONE, ZONE_OFF, LOG, REMOVE, CANCEL, CLOSE, FOLLOW,
     BERRY, MEAL, WOOD, STONE, SUN, MOON, CLOUD, RAIN, STORM, SNOW,
-    PAUSE, PLAY, FF, FFF, WALL, STONE_WALL, DOOR, FLOOR, BED, TABLE, STOOL, STOVE, HEARTH, ROOM, CHECK, HEART, CROSS, PERSON;
+    PAUSE, PLAY, FF, FFF, WALL, STONE_WALL, DOOR, FLOOR, BED, TABLE, STOOL, STOVE, HEARTH, ROOM, CHECK, HEART, CROSS, PERSON,
+    ORE, IRON, SAND, GLASS, GRAIN, TOBACCO, FLAX, CLOTH, ALE, CIGAR, CIGARETTE,
+    WORKBENCH, FORGE, KILN, LOOM, BREWERY, RACK, FIELD, SHOVEL, ITEM, ORDERS;
 
     companion object {
         fun forStructure(s: Structure): Icon = when (s) {
@@ -25,7 +29,21 @@ enum class Icon {
             Structure.STOOL -> STOOL
             Structure.STOVE -> STOVE
             Structure.HEARTH -> HEARTH
+            Structure.WORKBENCH -> WORKBENCH
+            Structure.FORGE -> FORGE
+            Structure.KILN -> KILN
+            Structure.LOOM -> LOOM
+            Structure.BREWERY -> BREWERY
+            Structure.CURING_RACK -> RACK
         }
+        fun forCarry(k: CarryKind): Icon = when (k) {
+            CarryKind.FOOD -> BERRY; CarryKind.WOOD -> WOOD; CarryKind.STONE -> STONE; CarryKind.MEAL -> MEAL
+            CarryKind.ORE -> ORE; CarryKind.IRON -> IRON; CarryKind.SAND -> SAND; CarryKind.GLASS -> GLASS
+            CarryKind.GRAIN -> GRAIN; CarryKind.LEAF -> TOBACCO; CarryKind.FIBRE -> FLAX; CarryKind.CLOTH -> CLOTH
+            CarryKind.ALE -> ALE; CarryKind.CIGAR -> CIGAR; CarryKind.CIGARETTE -> CIGARETTE
+            CarryKind.NONE -> MEAL
+        }
+        fun forCrop(c: Crop): Icon = when (c) { Crop.GRAIN -> GRAIN; Crop.TOBACCO -> TOBACCO; Crop.FLAX -> FLAX }
         fun forWeather(w: Weather, night: Boolean): Icon = when (w) {
             Weather.CLEAR -> if (night) MOON else SUN
             Weather.CLOUDY -> CLOUD
@@ -218,6 +236,99 @@ object Icons {
                 path.cubicTo(X(20f), Y(4f), X(22f), Y(13f), X(12f), Y(20f)); c.drawPath(path, p)
             }
             Icon.CROSS -> { fill(color); r.set(X(9.5f), Y(4f), X(14.5f), Y(20f)); c.drawRect(r, p); r.set(X(4f), Y(9.5f), X(20f), Y(14.5f)); c.drawRect(r, p) }
+            Icon.ORE -> {
+                fill(0xFF7A6A5A.toInt()); path.reset(); path.moveTo(X(4f), Y(17f)); path.lineTo(X(6f), Y(8f)); path.lineTo(X(13f), Y(5f)); path.lineTo(X(20f), Y(10f)); path.lineTo(X(20f), Y(18f)); path.close(); c.drawPath(path, p)
+                fill(0xFFE0A458.toInt()); c.drawCircle(X(10f), Y(11f), 2f * u, p); c.drawCircle(X(15f), Y(14f), 1.6f * u, p)
+            }
+            Icon.IRON -> {
+                fill(0xFF9AA4AE.toInt()); r.set(X(3f), Y(9f), X(21f), Y(16f)); c.drawRoundRect(r, 1.5f * u, 1.5f * u, p)
+                fill(0x55FFFFFF); r.set(X(5f), Y(10f), X(19f), Y(12f)); c.drawRect(r, p)
+            }
+            Icon.SAND -> {
+                fill(0xFFE3D197.toInt()); path.reset(); path.moveTo(X(2f), Y(19f)); path.quadTo(X(12f), Y(4f), X(22f), Y(19f)); path.close(); c.drawPath(path, p)
+                fill(0x33000000); c.drawCircle(X(12f), Y(16f), 1.2f * u, p); c.drawCircle(X(16f), Y(17f), 1f * u, p)
+            }
+            Icon.GLASS -> {
+                fill(0x889AD7F2.toInt()); path.reset(); path.moveTo(X(5f), Y(4f)); path.lineTo(X(19f), Y(4f)); path.lineTo(X(15f), Y(20f)); path.lineTo(X(9f), Y(20f)); path.close(); c.drawPath(path, p)
+                stroke(0xFFCFEFFF.toInt(), sw * 0.6f); c.drawPath(path, p)
+            }
+            Icon.GRAIN -> {
+                stroke(0xFFC9A64B.toInt(), sw * 0.7f); c.drawLine(X(12f), Y(22f), X(12f), Y(5f), p)
+                fill(0xFFE6C15A.toInt())
+                for (k in 0..3) { r.set(X(8.5f), Y(4f + k * 4f), X(12f), Y(7.5f + k * 4f)); c.drawOval(r, p); r.set(X(12f), Y(4f + k * 4f), X(15.5f), Y(7.5f + k * 4f)); c.drawOval(r, p) }
+            }
+            Icon.TOBACCO -> {
+                fill(0xFF7BA350.toInt()); path.reset(); path.moveTo(X(12f), Y(21f)); path.cubicTo(X(2f), Y(14f), X(5f), Y(4f), X(12f), Y(2f)); path.cubicTo(X(19f), Y(4f), X(22f), Y(14f), X(12f), Y(21f)); c.drawPath(path, p)
+                stroke(0xFF4E7332.toInt(), sw * 0.6f); c.drawLine(X(12f), Y(20f), X(12f), Y(5f), p)
+            }
+            Icon.FLAX -> {
+                stroke(0xFF6CA05A.toInt(), sw * 0.6f); c.drawLine(X(12f), Y(22f), X(12f), Y(8f), p); c.drawLine(X(12f), Y(18f), X(8f), Y(12f), p); c.drawLine(X(12f), Y(16f), X(16f), Y(10f), p)
+                fill(0xFF7DA6F0.toInt()); c.drawCircle(X(12f), Y(6f), 3f * u, p); c.drawCircle(X(8f), Y(10f), 2.2f * u, p); c.drawCircle(X(16f), Y(8f), 2.2f * u, p)
+            }
+            Icon.CLOTH -> {
+                fill(0xFFE8E2D0.toInt()); r.set(X(4f), Y(5f), X(20f), Y(19f)); c.drawRoundRect(r, 2 * u, 2 * u, p)
+                stroke(0x33000000, u * 0.8f); for (k in 1..4) { c.drawLine(X(4f), Y(5f + k * 2.8f), X(20f), Y(5f + k * 2.8f), p); c.drawLine(X(4f + k * 3.2f), Y(5f), X(4f + k * 3.2f), Y(19f), p) }
+            }
+            Icon.ALE -> {
+                fill(0xFFD59B3A.toInt()); r.set(X(5f), Y(7f), X(17f), Y(21f)); c.drawRoundRect(r, 2 * u, 2 * u, p)
+                fill(0xFFFFF3CF.toInt()); r.set(X(4f), Y(3.5f), X(18f), Y(9f)); c.drawRoundRect(r, 3 * u, 3 * u, p)
+                stroke(0xFFD59B3A.toInt(), sw); r.set(X(15f), Y(10f), X(21f), Y(17f)); c.drawArc(r, -90f, 180f, false, p)
+            }
+            Icon.CIGAR -> {
+                fill(0xFF8A5A33.toInt()); c.save(); c.rotate(-25f, cx, cy); r.set(X(3f), Y(10f), X(19f), Y(14f)); c.drawRoundRect(r, 2 * u, 2 * u, p)
+                fill(0xFFE05A4F.toInt()); r.set(X(14f), Y(10f), X(15.5f), Y(14f)); c.drawRect(r, p); fill(0xFFF2994A.toInt()); c.drawCircle(X(19.5f), Y(12f), 2f * u, p); c.restore()
+            }
+            Icon.CIGARETTE -> {
+                fill(0xFFF2F2F2.toInt()); c.save(); c.rotate(-25f, cx, cy); r.set(X(3f), Y(11f), X(20f), Y(13.5f)); c.drawRoundRect(r, u, u, p)
+                fill(0xFFE0A458.toInt()); r.set(X(3f), Y(11f), X(7f), Y(13.5f)); c.drawRect(r, p); fill(0xFFF2994A.toInt()); c.drawCircle(X(20.5f), Y(12.2f), 1.4f * u, p); c.restore()
+            }
+            Icon.WORKBENCH -> {
+                fill(WOOD_C); r.set(X(2f), Y(8f), X(22f), Y(12f)); c.drawRoundRect(r, u, u, p)
+                stroke(WOOD_D, sw); c.drawLine(X(5f), Y(12f), X(5f), Y(21f), p); c.drawLine(X(19f), Y(12f), X(19f), Y(21f), p)
+                stroke(0xFF9AA4AE.toInt(), sw * 0.8f); c.drawLine(X(8f), Y(6f), X(14f), Y(6f), p); c.drawLine(X(14f), Y(3f), X(14f), Y(7f), p)
+            }
+            Icon.FORGE -> {
+                fill(0xFF55595E.toInt()); r.set(X(3f), Y(10f), X(21f), Y(21f)); c.drawRoundRect(r, 2 * u, 2 * u, p)
+                fill(0xFFF2994A.toInt()); r.set(X(6f), Y(12f), X(18f), Y(18f)); c.drawRoundRect(r, u, u, p); fill(0xFFFFD166.toInt()); r.set(X(9f), Y(14f), X(15f), Y(18f)); c.drawRoundRect(r, u, u, p)
+                fill(0xFF9AA4AE.toInt()); r.set(X(5f), Y(5f), X(19f), Y(9f)); c.drawRoundRect(r, u, u, p); path.reset(); path.moveTo(X(19f), Y(6f)); path.lineTo(X(22f), Y(7f)); path.lineTo(X(19f), Y(8.5f)); path.close(); c.drawPath(path, p)
+            }
+            Icon.KILN -> {
+                fill(0xFFB4694A.toInt()); r.set(X(4f), Y(8f), X(20f), Y(21f)); c.drawRoundRect(r, 3 * u, 3 * u, p); r.set(X(4f), Y(3f), X(20f), Y(15f)); c.drawArc(r, 180f, 180f, true, p)
+                fill(0xFF2B2F33.toInt()); r.set(X(8f), Y(13f), X(16f), Y(21f)); c.drawRoundRect(r, 3 * u, 3 * u, p); fill(0xFFF2994A.toInt()); c.drawCircle(X(12f), Y(18f), 2.4f * u, p)
+            }
+            Icon.LOOM -> {
+                stroke(WOOD_D, sw); r.set(X(4f), Y(3f), X(20f), Y(21f)); c.drawRect(r, p)
+                stroke(0xFFE8E2D0.toInt(), sw * 0.5f); for (k in 0..5) c.drawLine(X(7f + k * 2f), Y(4f), X(7f + k * 2f), Y(20f), p)
+                fill(0xFF5B8DD6.toInt()); r.set(X(6f), Y(11f), X(18f), Y(14f)); c.drawRect(r, p)
+            }
+            Icon.BREWERY -> {
+                fill(WOOD_C); r.set(X(4f), Y(5f), X(20f), Y(21f)); c.drawRoundRect(r, 5 * u, 5 * u, p)
+                stroke(0xFF55595E.toInt(), sw * 0.8f); c.drawLine(X(4.3f), Y(10f), X(19.7f), Y(10f), p); c.drawLine(X(4.3f), Y(16f), X(19.7f), Y(16f), p)
+                fill(0xFFD59B3A.toInt()); c.drawCircle(X(12f), Y(13f), 2f * u, p)
+            }
+            Icon.RACK -> {
+                stroke(WOOD_D, sw); c.drawLine(X(4f), Y(4f), X(4f), Y(21f), p); c.drawLine(X(20f), Y(4f), X(20f), Y(21f), p)
+                c.drawLine(X(4f), Y(5f), X(20f), Y(5f), p); c.drawLine(X(4f), Y(13f), X(20f), Y(13f), p)
+                fill(0xFF7BA350.toInt()); for (k in 0..3) { r.set(X(6f + k * 3.6f), Y(6f), X(8.4f + k * 3.6f), Y(12f)); c.drawOval(r, p) }
+            }
+            Icon.FIELD -> {
+                fill(0xFF7A5A3A.toInt()); r.set(X(3f), Y(4f), X(21f), Y(20f)); c.drawRoundRect(r, 2 * u, 2 * u, p)
+                stroke(0xFF5E432A.toInt(), sw * 0.7f); for (k in 1..3) c.drawLine(X(3f), Y(4f + k * 4f), X(21f), Y(4f + k * 4f), p)
+                stroke(0xFF6CCB5F.toInt(), sw * 0.8f); for (k in 0..2) { c.drawLine(X(6f + k * 6f), Y(10f), X(6f + k * 6f), Y(14f), p) }
+            }
+            Icon.SHOVEL -> {
+                stroke(WOOD_D, sw * 1.1f); c.drawLine(X(8f), Y(5f), X(16f), Y(15f), p)
+                fill(0xFF9AA4AE.toInt()); path.reset(); path.moveTo(X(14f), Y(14f)); path.lineTo(X(19f), Y(12f)); path.lineTo(X(21f), Y(19f)); path.lineTo(X(15f), Y(21f)); path.close(); c.drawPath(path, p)
+            }
+            Icon.ITEM -> {
+                fill(color); path.reset(); path.moveTo(X(12f), Y(3f)); path.lineTo(X(15f), Y(9f)); path.lineTo(X(21f), Y(10f)); path.lineTo(X(16.5f), Y(14.5f)); path.lineTo(X(17.5f), Y(21f))
+                path.lineTo(X(12f), Y(18f)); path.lineTo(X(6.5f), Y(21f)); path.lineTo(X(7.5f), Y(14.5f)); path.lineTo(X(3f), Y(10f)); path.lineTo(X(9f), Y(9f)); path.close(); c.drawPath(path, p)
+            }
+            Icon.ORDERS -> {
+                stroke(color, sw); r.set(X(5f), Y(3f), X(19f), Y(21f)); c.drawRoundRect(r, 2 * u, 2 * u, p)
+                c.drawLine(X(8.5f), Y(8f), X(15.5f), Y(8f), p); c.drawLine(X(8.5f), Y(12f), X(15.5f), Y(12f), p)
+                fill(color); path.reset(); path.moveTo(X(8.5f), Y(15.5f)); path.lineTo(X(11f), Y(18f)); path.lineTo(X(15.5f), Y(14.5f)); stroke(color, sw); c.drawPath(path, p)
+            }
             Icon.PERSON -> { fill(color); c.drawCircle(cx, Y(7.5f), 4f * u, p); r.set(X(5f), Y(13f), X(19f), Y(25f)); c.drawRoundRect(r, 6 * u, 6 * u, p) }
         }
     }

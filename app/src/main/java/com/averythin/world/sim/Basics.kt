@@ -26,7 +26,14 @@ enum class Feature(val label: String, val blocks: Boolean) {
 }
 
 enum class Designation(val label: String) {
-    NONE(""), CHOP("Chop"), HARVEST("Harvest"), MINE("Mine"), DECONSTRUCT("Remove")
+    NONE(""), CHOP("Chop"), HARVEST("Harvest"), MINE("Mine"), DECONSTRUCT("Remove"), DIG("Dig sand")
+}
+
+/** What a farm plot grows. */
+enum class Crop(val label: String, val yields: CarryKind, val days: Float, val perPlot: Int) {
+    GRAIN("Grain", CarryKind.GRAIN, 7f, 6),
+    TOBACCO("Tobacco", CarryKind.LEAF, 8f, 4),
+    FLAX("Flax", CarryKind.FIBRE, 6f, 6)
 }
 
 /** Things people can build. Floors sit under other things; everything else occupies the tile. */
@@ -48,7 +55,15 @@ enum class Structure(
     TABLE("Table", 5, 0, 110, true, 1f, false, "People enjoy eating at a table."),
     STOOL("Stool", 2, 0, 50, false, 0.4f, false, "A place to sit. Adds a little comfort to a room."),
     STOVE("Stove", 2, 6, 150, true, 0f, false, "Cooks berries into meals. Needs a cook."),
-    HEARTH("Hearth", 0, 8, 150, true, 1.5f, false, "Warms the room it is in.")
+    HEARTH("Hearth", 0, 8, 150, true, 1.5f, false, "Warms the room it is in."),
+    WORKBENCH("Workbench", 6, 0, 140, true, 0f, false, "Carpentry and carving: clubs, statuettes."),
+    FORGE("Forge", 2, 10, 220, true, 0f, false, "Smelts ore into iron and forges tools and weapons."),
+    KILN("Glass kiln", 0, 8, 200, true, 0f, false, "Melts sand into glass and blows it into vessels."),
+    LOOM("Loom", 6, 0, 160, true, 0f, false, "Weaves flax into cloth and sews clothing."),
+    BREWERY("Brewing vat", 7, 0, 130, true, 0f, false, "Ferments grain into ale."),
+    CURING_RACK("Curing rack", 4, 0, 90, true, 0f, false, "Cures tobacco leaf into cigars and cigarettes.");
+
+    val isBench: Boolean get() = ordinal >= WORKBENCH.ordinal
 }
 
 class Tile(var terrain: Terrain) : Serializable {
@@ -66,6 +81,17 @@ class Tile(var terrain: Terrain) : Serializable {
     var matStone: Int = 0
     var owner: Int = -1             // bed owner
 
+    var vein: Boolean = false       // a boulder holding iron ore
+    var crop: Crop? = null          // farm plot
+    var cropGrowth: Float = -1f     // -1 = bare, 0..1 growing, 1 = ripe
+    var thing: Int = -1             // a crafted object lying here (id in World.things)
+
+    // Who built what stands here, how well, and when.
+    var builtBy: String = ""
+    var builtById: Int = -1
+    var builtQuality: Float = 0.5f
+    var builtYear: Int = 0
+
     var item: CarryKind = CarryKind.NONE
     var itemCount: Int = 0
     var itemQuality: Float = 0.5f   // for meals
@@ -75,7 +101,7 @@ class Tile(var terrain: Terrain) : Serializable {
     val passable: Boolean get() = terrain.passable && !feature.blocks && structure?.blocks != true
     val isWallLike: Boolean get() = structure == Structure.WALL_WOOD || structure == Structure.WALL_STONE || structure == Structure.DOOR
 
-    companion object { private const val serialVersionUID = 3L }
+    companion object { private const val serialVersionUID = 4L }
 }
 
 /** An enclosed area bounded by walls and doors. Recomputed when building changes. */
@@ -86,6 +112,7 @@ class Room(val id: Int) : Serializable {
     var stoves = 0
     var hearths = 0
     var stools = 0
+    var benches = 0
     var floorShare = 0f
     var stoneShare = 0f
     var score = 0f
@@ -99,7 +126,7 @@ class Room(val id: Int) : Serializable {
         else -> "Impressive"
     }
 
-    companion object { private const val serialVersionUID = 2L }
+    companion object { private const val serialVersionUID = 3L }
 }
 
 enum class Season(val label: String, val baseTemp: Float) {
@@ -124,7 +151,9 @@ enum class Emotion(val label: String) {
 
 enum class Skill(val label: String) {
     FORAGING("Foraging"), WOODCUTTING("Woodcutting"), MINING("Mining"), CONSTRUCTION("Building"),
-    COOKING("Cooking"), SOCIAL("Social"), ATHLETICS("Athletics"), MEDICINE("Medicine")
+    COOKING("Cooking"), SOCIAL("Social"), ATHLETICS("Athletics"), MEDICINE("Medicine"),
+    FARMING("Farming"), SMITHING("Smithing"), CARPENTRY("Carpentry"), TAILORING("Tailoring"),
+    BREWING("Brewing & curing"), GLASSWORK("Glasswork")
 }
 
 /** Medical procedures. minSkill = Medicine level needed; auto = healers do it without being asked. */
@@ -145,8 +174,11 @@ enum class Passion(val label: String, val learn: Float) {
     NONE("", 0.6f), INTERESTED("Interested", 1.0f), PASSIONATE("Passionate", 1.5f)
 }
 
-enum class CarryKind(val label: String, val stackMax: Int) {
-    NONE("", 0), FOOD("berries", 40), WOOD("wood", 50), STONE("stone", 50), MEAL("meals", 30)
+enum class CarryKind(val label: String, val stackMax: Int, val value: Int = 1) {
+    NONE("", 0), FOOD("berries", 40), WOOD("wood", 50), STONE("stone", 50), MEAL("meals", 30, 4),
+    ORE("iron ore", 50, 3), IRON("iron", 40, 8), SAND("sand", 50, 1), GLASS("glass", 30, 7),
+    GRAIN("grain", 50, 2), LEAF("tobacco leaf", 40, 3), FIBRE("flax", 50, 2), CLOTH("cloth", 40, 6),
+    ALE("ale", 30, 5), CIGAR("cigars", 30, 12), CIGARETTE("cigarettes", 40, 2)
 }
 
 enum class LogKind { GENERAL, COMBAT, TALK, BODY, SOCIAL, WORK, WORLD }

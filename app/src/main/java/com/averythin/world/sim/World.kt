@@ -14,12 +14,14 @@ class Fight(val a: Int, val b: Int, var ticksLeft: Int, val reason: String = "")
     var damageB = 0f
     val lines = ArrayList<String>()
     val wounds = ArrayList<String>()
-    companion object { private const val serialVersionUID = 2L }
+    var armedA = false      // has drawn a weapon
+    var armedB = false
+    companion object { private const val serialVersionUID = 3L }
 }
 
 class World(val seed: Long) : Serializable {
     companion object Gen {
-        private const val serialVersionUID = 3L
+        private const val serialVersionUID = 4L
         /** Simulate [historyYears] of world history, then found the player's colony with people from it. */
         fun create(seed: Long, historyYears: Int = 150): World {
             val w = World(seed)
@@ -59,6 +61,9 @@ class World(val seed: Long) : Serializable {
     val logEntries = ArrayList<LogEntry>()
     val fights = ArrayList<Fight>()
     val procedures = ArrayList<PlannedProcedure>()
+    val things = HashMap<Int, Thing>()
+    var nextThing = 0
+    val bills = ArrayList<Bill>()
     var tick: Long = 8L * TICKS_PER_HOUR
     var weather = Weather.CLEAR
     val rooms = HashMap<Int, Room>()
@@ -133,6 +138,7 @@ class World(val seed: Long) : Serializable {
         if (tick % 10 == 0L) {
             for (p in people) {
                 p.body.recompute()
+                p.insul = Gear.insulation(this, p)
                 p.updateFeelings(this)
             }
             Social.ambient(this)
@@ -234,6 +240,37 @@ class World(val seed: Long) : Serializable {
             if (awake && p.failedTargets.size > 6) breakOutIfTrapped(p)
         }
 
+        // Crops grow in the warm months.
+        val growth = when (season) { Season.SPRING -> 1f; Season.SUMMER -> 1.25f; Season.AUTUMN -> 0.6f; Season.WINTER -> 0f } * (if (weather.wet) 1.1f else 1f)
+        if (growth > 0f) for (t in tiles) {
+            val c = t.crop ?: continue
+            if (t.cropGrowth in 0f..0.999f) t.cropGrowth = (t.cropGrowth + growth / (c.days * 24f)).coerceAtMost(1f)
+        }
+        // Wear, fine clothes and habits.
+        for (p in people) {
+            val awake = !p.asleep && !p.body.downed
+            for (slot in Slot.values()) Gear.worn(this, p, slot)?.let {
+                it.wear += 0.00028f * (if (p.action?.type?.skill != null) 1.4f else 1f) * (if (weather.wet && !tiles[p.tile].let { t -> t.room >= 0 }) 1.5f else 1f)
+                if (it.wear >= 1f) Gear.breakThing(this, p, it)
+            }
+            if (awake && hour % 4 == 0) {
+                if (Gear.bareSlots(this, p) >= 2) p.remember(this, MemoryKind.NOTHING_TO_WEAR)
+                else if (Gear.finery(this, p) > 0.4f && rng.nextFloat() < 0.5f) p.remember(this, MemoryKind.WORE_FINE, scale = 0.5f + Gear.finery(this, p))
+            }
+            p.alcoholHabit = max(0f, p.alcoholHabit - 0.0016f)
+            p.tobaccoHabit = max(0f, p.tobaccoHabit - 0.0016f)
+            if (awake && hour % 6 == 0) {
+                if (p.alcoholHabit > 0.4f && tick - p.lastDrink > 12L * TICKS_PER_HOUR) p.remember(this, MemoryKind.CRAVING, what = "a drink")
+                if (p.tobaccoHabit > 0.4f && tick - p.lastSmoke > 12L * TICKS_PER_HOUR) p.remember(this, MemoryKind.CRAVING, what = "a smoke")
+            }
+            // Admiring fine things in the room.
+            val room = rooms[tiles[p.tile].room]
+            if (awake && room != null && hour % 3 == 1 && rng.nextFloat() < 0.35f) {
+                val d = room.tiles.mapNotNull { thing(tiles[it].thing)?.takeIf { th -> th.placed } }.maxByOrNull { it.kind.beauty * it.quality }
+                if (d != null) p.remember(this, MemoryKind.ADMIRED_DECOR, what = d.name, scale = 0.6f + d.quality)
+            }
+        }
+
         // Bushes
         for (t in tiles) if (t.feature == Feature.BUSH && t.berries == 0) {
             if (season != Season.WINTER) t.regrow -= TICKS_PER_HOUR
@@ -242,6 +279,7 @@ class World(val seed: Long) : Serializable {
     }
 
     private fun daily() {
+        Craft.autoBills(this)
         // The rest of the world lives on: each new year, every other colony has its year too.
         if (year > realm.year) {
             val before = realm.events.size
@@ -297,8 +335,30 @@ class World(val seed: Long) : Serializable {
         val a = p.action ?: return
         if (a.target >= 0 && tiles[a.target].reservedBy == p.id) tiles[a.target].reservedBy = -1
         a.plan?.let { if (it.doctor == p.id) it.doctor = -1 }
+        // A half-finished craft gives its materials back.
+        val got = a.fetched
+        if (a.type == ActionType.CRAFT && got != null) {
+            val r = Recipes.get(a.recipe)
+            if (r != null) for ((k, pair) in r.inputs.withIndex()) if (got[k] > 0) dropNear(p.tile, pair.first, got[k])
+            a.fetched = null
+        }
         p.action = null
         p.path = null
+    }
+
+    /** Materials that other people are on their way to fetch for a craft. */
+    fun reservedMaterials(except: Person?): Map<CarryKind, Int> {
+        val m = HashMap<CarryKind, Int>()
+        for (o in people) {
+            val a = o.action ?: continue
+            if (o === except || a.type != ActionType.CRAFT || a.fetched == null) continue
+            val r = Recipes.get(a.recipe) ?: continue
+            for ((i, pair) in r.inputs.withIndex()) {
+                val missing = pair.second - (a.fetched!![i])
+                if (missing > 0) m[pair.first] = (m[pair.first] ?: 0) + missing
+            }
+        }
+        return m
     }
 
     fun rollAmbition(p: Person): Ambition? {
@@ -337,6 +397,10 @@ class World(val seed: Long) : Serializable {
             if (t.owner == p.id) t.owner = -1
         }
         if (p.carry != CarryKind.NONE && p.carryAmount > 0) dropNear(p.tile, p.carry, p.carryAmount, p.carryQuality)
+        for (id in p.gear.toList()) thing(id)?.let { dropThingNear(it, p.tile) }
+        p.gear.clear()
+        thing(p.carryThing)?.let { dropThingNear(it, p.tile) }
+        p.carryThing = -1
         log("${p.name} has died (${p.body.causeOfDeath}).", LogKind.BODY)
         val killer = if (world_recent(p)) person(p.lastHurtBy) else null
         realm.fig(p.figureId)?.let { f ->
@@ -363,6 +427,7 @@ class World(val seed: Long) : Serializable {
             Designation.CHOP -> t.feature == Feature.TREE
             Designation.HARVEST -> t.feature == Feature.BUSH
             Designation.MINE -> t.feature == Feature.BOULDER
+            Designation.DIG -> t.terrain == Terrain.SAND && t.feature == Feature.NONE && t.structure == null && t.blueprint == null && t.crop == null
             Designation.DECONSTRUCT -> t.structure != null || t.floored
             Designation.NONE -> true
         }
@@ -374,7 +439,8 @@ class World(val seed: Long) : Serializable {
         val t = tiles[tile]
         val work = t.feature == Feature.TREE || t.feature == Feature.BUSH || t.feature == Feature.BOULDER ||
             t.blueprint != null || t.designation == Designation.DECONSTRUCT || t.structure == Structure.STOVE ||
-            (t.itemCount > 0 && !t.stockpile)
+            t.structure?.isBench == true || t.crop != null || t.designation == Designation.DIG ||
+            (t.itemCount > 0 && !t.stockpile) || (t.thing >= 0 && !t.stockpile && things[t.thing]?.placed != true)
         val type = if (work) OrderType.WORK else OrderType.MOVE
         if (type == OrderType.MOVE && !t.passable) return
         p.order = Order(type, tile)
@@ -383,6 +449,17 @@ class World(val seed: Long) : Serializable {
             p.remember(this, MemoryKind.WOKEN_UP)
         }
         cancelAction(p)
+    }
+
+    /** Mark a tile as a farm plot (or clear it). */
+    fun setField(i: Int, crop: Crop?): Boolean {
+        val t = tiles[i]
+        if (crop == null) { t.crop = null; t.cropGrowth = -1f; return true }
+        if ((t.terrain != Terrain.GRASS && t.terrain != Terrain.DIRT) || t.feature != Feature.NONE || t.structure != null ||
+            t.blueprint != null || t.floored || t.itemCount > 0 || t.thing >= 0) return false
+        if (t.crop != crop) { t.crop = crop; t.cropGrowth = -1f }
+        t.stockpile = false
+        return true
     }
 
     fun planProcedure(patient: Person, proc: Procedure, part: BodyPart?) {
@@ -465,12 +542,19 @@ class World(val seed: Long) : Serializable {
         // Make sure there is food, wood and water within reach.
         placeNear(Feature.BUSH, 5, 6, 10)
         placeNear(Feature.TREE, 8, 7, 14)
-        placeNear(Feature.BOULDER, 3, 8, 16)
+        placeNear(Feature.BOULDER, 5, 8, 16)
         if (tiles.none { it.terrain == Terrain.WATER }) {
             val px = (campX + 9).coerceAtMost(MAP_W - 4); val py = campY
             for (yy in py - 2..py + 2) for (xx in px - 2..px + 2) if (inMap(xx, yy)) { tile(xx, yy).terrain = Terrain.WATER; tile(xx, yy).feature = Feature.NONE }
         }
         for (t in tiles) if (t.feature == Feature.BUSH) t.berries = 4 + rng.nextInt(3)
+        // Iron veins: some boulders hold ore, and a few are always within reach of camp.
+        for (t in tiles) if (t.feature == Feature.BOULDER && rng.nextFloat() < 0.3f) t.vein = true
+        run {
+            val near = tiles.indices.filter { tiles[it].feature == Feature.BOULDER && hypot((ix(it) - campX).toFloat(), (iy(it) - campY).toFloat()) < 22f }.shuffled(rng)
+            var have = near.count { tiles[it].vein }
+            for (i in near) { if (have >= 3) break; if (!tiles[i].vein) { tiles[i].vein = true; have++ } }
+        }
         passableCount = tiles.count { it.passable }
 
         val founders = realm.colony(realm.playerColony)!!.members.mapNotNull { realm.fig(it) }
@@ -483,6 +567,7 @@ class World(val seed: Long) : Serializable {
         }
         for (a in people) for (o in people) if (a !== o) a.relations[o.id] = Social.newRelation(this, a, o)
         Settlers.bond(this)
+        Gear.startingKit(this)
         for (p in people) {
             Ai.markExplored(this, p)
             p.exploredThisHour = 0

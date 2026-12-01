@@ -6,6 +6,9 @@ import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.averythin.world.sim.Emotion
+import com.averythin.world.sim.Gear
+import com.averythin.world.sim.Slot
+import com.averythin.world.sim.ThingCat
 import com.averythin.world.sim.InjuryType
 import com.averythin.world.sim.Medicine
 import com.averythin.world.sim.Need
@@ -21,7 +24,7 @@ import com.averythin.world.sim.signed
 import kotlin.math.abs
 
 enum class Tab(val label: String) {
-    OVERVIEW("Overview"), HEALTH("Health"), MIND("Mind"), SKILLS("Skills"),
+    OVERVIEW("Overview"), HEALTH("Health"), MIND("Mind"), SKILLS("Skills"), ITEMS("Items"),
     PEOPLE("People"), PAST("Past"), MEMORIES("Memories"), DESIRES("Desires")
 }
 
@@ -57,6 +60,7 @@ class Inspector(private val ctx: Context, private val onPlan: (Person, Procedure
             Tab.HEALTH -> health(into, world, p)
             Tab.MIND -> mind(into, p)
             Tab.SKILLS -> skills(into, p)
+            Tab.ITEMS -> items(into, world, p)
             Tab.PEOPLE -> people(into, world, p)
             Tab.PAST -> past(into, world, p)
             Tab.MEMORIES -> memories(into, world, p)
@@ -185,6 +189,34 @@ class Inspector(private val ctx: Context, private val onPlan: (Person, Procedure
             into.add(BarView(ctx, st.progress(), if (st.passion == Passion.PASSIONATE) Palette.ACCENT else 0xFF8EC5FF.toInt()), 3f)
         }
         line(into, "♥ interested · ♥♥ passionate. People learn by doing, by watching someone better nearby, and from tips in conversation.", Palette.TEXT_DIM, 11f, 10f)
+    }
+
+    private fun items(into: LinearLayout, world: World, p: Person) {
+        val things = Gear.things(world, p)
+        header(into, "Wearing")
+        for (slot in Slot.values()) {
+            val t = Gear.worn(world, p, slot)
+            if (t != null) {
+                line(into, "${slot.label}: ${t.describe()}", Palette.TEXT, 13.5f, 6f)
+                line(into, "by ${t.makerName}, year ${t.year} · worth ${t.value} · ${t.condition}", Palette.TEXT_DIM, 11.5f, 1f)
+            } else if (slot == Slot.BODY || slot == Slot.LEGS || slot == Slot.FEET) line(into, "${slot.label}: nothing", Palette.BAD, 13.5f, 6f)
+        }
+        line(into, "Warmth from clothes: ${(Gear.insulation(world, p) * 100).toInt()}%", Palette.TEXT_DIM, 12f, 8f)
+        val others = things.filter { it.kind.cat == ThingCat.TOOL || it.kind.cat == ThingCat.WEAPON }
+        header(into, "Tools and weapons")
+        if (others.isEmpty()) line(into, "Nothing to work with yet. A tool speeds work; a weapon makes a fight deadlier.", Palette.TEXT_DIM, 12.5f)
+        for (t in others) {
+            line(into, t.describe().replaceFirstChar { it.uppercase() }, Palette.TEXT, 13.5f, 6f)
+            for (l in thingLines(world, t)) line(into, l, Palette.TEXT_DIM, 11.5f, 1f)
+        }
+        header(into, "Habits")
+        fun level(v: Float) = when { v < 0.05f -> "none"; v < 0.25f -> "occasional"; v < 0.55f -> "regular"; v < 0.8f -> "heavy"; else -> "dependent" }
+        line(into, "Drink: ${level(p.alcoholHabit)}" + if (p.tipsy(world)) " · tipsy now" else "", Palette.TEXT, 13.5f, 4f)
+        line(into, "Tobacco: ${level(p.tobaccoHabit)}", Palette.TEXT, 13.5f, 2f)
+        val made = world.things.values.filter { it.makerId == p.id }
+        header(into, "Made by ${p.name}")
+        if (made.isEmpty()) line(into, "Nothing yet.", Palette.TEXT_DIM, 12.5f)
+        for (t in made.sortedByDescending { it.value }.take(12)) line(into, "${t.describe().replaceFirstChar { it.uppercase() }} · worth ${t.value} · ${t.condition}", Palette.TEXT, 13f, 4f)
     }
 
     private fun people(into: LinearLayout, world: World, p: Person) {

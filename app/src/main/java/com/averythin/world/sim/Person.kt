@@ -29,7 +29,15 @@ enum class ActionType(val label: String, val skill: Skill?) {
     BUILD("Building", Skill.CONSTRUCTION),
     DECONSTRUCT("Taking apart", Skill.CONSTRUCTION),
     HAUL("Hauling", null),
-    COOK("Cooking", Skill.COOKING)
+    COOK("Cooking", Skill.COOKING),
+    CRAFT("Crafting", Skill.CARPENTRY),       // the real skill comes from the recipe
+    SOW("Sowing", Skill.FARMING),
+    REAP("Harvesting crops", Skill.FARMING),
+    DIG("Digging sand", Skill.MINING),
+    EQUIP("Getting kit", null),
+    DECORATE("Decorating", null),
+    DRINK("Having a drink", null),
+    SMOKE("Having a smoke", null)
 }
 
 class Action(
@@ -45,8 +53,10 @@ class Action(
     var dest = -1          // tile we are walking to
     var aux = -1           // secondary tile (a stack to fetch from, a table seat, a storage spot)
     var auxF = 0f
+    var recipe = ""        // what is being crafted
+    var fetched: IntArray? = null   // materials already taken for a craft job
 
-    companion object { private const val serialVersionUID = 2L }
+    companion object { private const val serialVersionUID = 3L }
 }
 
 enum class OrderType { MOVE, WORK }
@@ -107,6 +117,18 @@ class Person(
     var lastHurtBy = -1
     var lastHurtTick = -100000L
 
+    // Belongings and habits
+    val gear = ArrayList<Int>()          // ids of things owned: worn clothes, tools, weapons
+    var carryThing = -1                  // a made object being carried
+    var alcoholHabit = 0f                // 0..1: how much they've come to lean on a drink
+    var tobaccoHabit = 0f
+    var lastDrink = 0L
+    var lastSmoke = 0L
+    var tipsyUntil = 0L
+    var drinksSinceSleep = 0
+    var madeCount = 0
+    var insul = 0.18f                   // warmth of what they wear, refreshed regularly
+
     val fullName: String get() = if (lastName.isEmpty()) name else "$name $lastName"
 
     val tileX: Int get() = x.toInt().coerceIn(0, MAP_W - 1)
@@ -119,6 +141,8 @@ class Person(
     fun addNeed(n: Need, v: Float) { setNeed(n, needs[n.ordinal] + v) }
     fun skill(s: Skill): SkillState = skills[s.ordinal]
     fun has(q: Quirk) = personality.has(q)
+
+    fun tipsy(world: World): Boolean = world.tick < tipsyUntil
 
     fun partnerId(): Int = relations.values.firstOrNull { it.partner }?.other ?: -1
 
@@ -373,9 +397,9 @@ class Person(
         if (p >= 0) c.add(14f to "I'm lucky to have ${world.nameOf(p)}.")
         val amb = ambitions.firstOrNull { !it.done }
         if (amb != null) c.add(12f to "One day I'll ${amb.describe().replaceFirstChar { it.lowercase() }}.")
-        val a = action
-        if (a != null && a.type.skill != null && a.type.skill != Skill.SOCIAL && skill(a.type.skill).passion == Passion.PASSIONATE)
-            c.add(18f to "I love ${verbFor(a.type.skill)}.")
+        val sk = actionSkill()
+        if (sk != null && sk != Skill.SOCIAL && skill(sk).passion == Passion.PASSIONATE)
+            c.add(18f to "I love ${verbFor(sk)}.")
         if (c.isEmpty()) c.add(1f to if (mood > 10) "Life's not bad out here." else "Just getting by.")
         // Small random wobble so the inner voice doesn't sit on one line forever.
         thought = c.maxByOrNull { it.first * (0.8f + world.rng.nextFloat() * 0.4f) }!!.second
@@ -391,9 +415,21 @@ class Person(
         while (talks.size > 40) talks.removeAt(0)
     }
 
+    /** The skill their current action uses (crafting depends on the recipe). */
+    fun actionSkill(): Skill? {
+        val a = action ?: return null
+        return if (a.type == ActionType.CRAFT) Recipes.get(a.recipe)?.skill else a.type.skill
+    }
+
     companion object {
-        private const val serialVersionUID = 3L
+        private const val serialVersionUID = 4L
         fun verbFor(s: Skill): String = when (s) {
+            Skill.FARMING -> "farming"
+            Skill.SMITHING -> "smithing"
+            Skill.CARPENTRY -> "carpentry"
+            Skill.TAILORING -> "sewing and weaving"
+            Skill.BREWING -> "brewing and curing"
+            Skill.GLASSWORK -> "working glass"
             Skill.FORAGING -> "foraging"
             Skill.WOODCUTTING -> "cutting wood"
             Skill.MINING -> "mining"

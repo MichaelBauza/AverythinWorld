@@ -22,6 +22,8 @@ import com.averythin.world.sim.SaveGame
 import com.averythin.world.sim.Structure
 import com.averythin.world.sim.TICKS_PER_DAY
 import com.averythin.world.sim.World
+import com.averythin.world.sim.ix
+import com.averythin.world.sim.iy
 import com.averythin.world.sim.timeString
 import com.averythin.world.ui.AvatarView
 import com.averythin.world.ui.BarView
@@ -38,6 +40,8 @@ import com.averythin.world.ui.PortraitStrip
 import com.averythin.world.ui.SpeedControl
 import com.averythin.world.ui.Tab
 import com.averythin.world.ui.Tool
+import com.averythin.world.ui.CraftPanel
+import com.averythin.world.sim.Crop
 import com.averythin.world.ui.TouchAwareLayout
 import com.averythin.world.ui.WRAP
 import com.averythin.world.ui.chip
@@ -55,10 +59,12 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     override var selectedId = -1
     override var tool = Tool.SELECT
     override var buildKind = Structure.WALL_WOOD
+    override var fieldCrop = Crop.GRAIN
     override var followId = -1
     override var frameAlpha = 0f
 
     private enum class Tray { NONE, ORDERS, BUILD, STORAGE }
+    private lateinit var craft: CraftPanel
     private var tray = Tray.NONE
 
     private lateinit var game: GameView
@@ -106,7 +112,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     private var historyYears = 150
     private val handler = Handler(Looper.getMainLooper())
 
-    private val saveFile by lazy { File(filesDir, "world3.sav") }
+    private val saveFile by lazy { File(filesDir, "world4.sav") }
     private val prefs by lazy { getSharedPreferences("averythin", Context.MODE_PRIVATE) }
 
     companion object { const val TICKS_PER_SECOND = 10f }
@@ -136,7 +142,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
             toast("Year ${w.year}: ${w.people.size} settlers${origin?.let { " from ${it.name}" } ?: ""} found ${col?.name} in ${w.home.name}.", Palette.ACCENT)
             save()
         }
-        if (!prefs.getBoolean("guide_v3", false)) showGuide(0)
+        if (!prefs.getBoolean("guide_v4", false)) showGuide(0)
     }
 
     private fun showNewWorld() {
@@ -216,6 +222,8 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         bottom.addView(sheet, spaced(8f))
         chronicle = ChroniclePanel(this, { world }, { chronicle.root.visibility = View.GONE; if (selectedId >= 0) sheet.visibility = View.VISIBLE }, { showNewWorld() })
         bottom.addView(chronicle.root, spaced(8f))
+        craft = CraftPanel(this, { world }, { toggleCraft() }, { i -> toggleCraft(); game.centerOn(ix(i) + 0.5f, iy(i) + 0.5f); onTileTapped(i) })
+        bottom.addView(craft.root, spaced(8f))
         bottom.addView(buildDock(), lp(WRAP, WRAP).apply { gravity = Gravity.CENTER_HORIZONTAL })
         root.addView(bottom, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
 
@@ -241,6 +249,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         val build = IconButton(this, Icon.HAMMER, "Build").apply { setOnClickListener { openTray(if (tray == Tray.BUILD) Tray.NONE else Tray.BUILD) } }
         val storage = IconButton(this, Icon.ZONE, "Storage").apply { setOnClickListener { openTray(if (tray == Tray.STORAGE) Tray.NONE else Tray.STORAGE) } }
         dock.addView(orders); dock.addView(build); dock.addView(storage)
+        dock.addView(IconButton(this, Icon.WORKBENCH, "Craft").apply { setOnClickListener { toggleCraft() } })
         dockButtons = mapOf(Tray.ORDERS to orders, Tray.BUILD to build, Tray.STORAGE to storage)
         dock.addView(IconButton(this, Icon.LOG, "Chronicle").apply { setOnClickListener { toggleLog() } })
         return dock
@@ -265,6 +274,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         tray = t
         tileCard.visibility = View.GONE
         chronicle.root.visibility = View.GONE
+        if (::craft.isInitialized) craft.root.visibility = View.GONE
         tool = when (t) {
             Tray.NONE -> Tool.SELECT
             Tray.ORDERS -> Tool.CHOP
@@ -292,8 +302,15 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         when (tray) {
             Tray.ORDERS -> {
                 trayTitle.text = "Work orders"
-                for (t in listOf(Tool.CHOP, Tool.HARVEST, Tool.MINE, Tool.REMOVE, Tool.CANCEL)) toolBtn(t, t.label)
-                trayHint.text = tool.hint + " Two fingers move the map."
+                for (t in listOf(Tool.CHOP, Tool.HARVEST, Tool.MINE, Tool.DIG)) toolBtn(t, t.label.removeSuffix(" sand"))
+                for (c in Crop.values()) {
+                    val active = tool == Tool.FIELD && fieldCrop == c
+                    trayRow.addView(IconButton(this, Icon.forCrop(c), c.label, active, 46f).apply {
+                        setOnClickListener { tool = Tool.FIELD; fieldCrop = c; refreshTray(); game.invalidate() }
+                    })
+                }
+                for (t in listOf(Tool.UNFIELD, Tool.REMOVE, Tool.CANCEL)) toolBtn(t, if (t == Tool.UNFIELD) "Plough" else t.label)
+                trayHint.text = (if (tool == Tool.FIELD) "Drag to lay out ${fieldCrop.label.lowercase()} plots on grass or dirt. Sown in spring and summer, harvested when ripe." else tool.hint) + " Two fingers move the map."
             }
             Tray.BUILD -> {
                 trayTitle.text = "Build"
@@ -398,9 +415,15 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         }
     }
 
+    private fun toggleCraft() {
+        val show = craft.root.visibility != View.VISIBLE
+        if (show) { openTray(Tray.NONE); sheet.visibility = View.GONE; tileCard.visibility = View.GONE; chronicle.root.visibility = View.GONE; craft.show() }
+        else { craft.root.visibility = View.GONE; if (selectedId >= 0) sheet.visibility = View.VISIBLE }
+    }
+
     private fun toggleLog() {
         val show = chronicle.root.visibility != View.VISIBLE
-        if (show) { openTray(Tray.NONE); sheet.visibility = View.GONE; tileCard.visibility = View.GONE; chronicle.show() }
+        if (show) { openTray(Tray.NONE); craft.root.visibility = View.GONE; sheet.visibility = View.GONE; tileCard.visibility = View.GONE; chronicle.show() }
         else { chronicle.root.visibility = View.GONE; if (selectedId >= 0) sheet.visibility = View.VISIBLE }
     }
 
@@ -411,12 +434,13 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         "The world remembers" to "Everything that happens is written into history: fights blow by blow, injuries and their causes, loves, deaths. Open the Chronicle to read it, see the map, and learn about other colonies, which live on without you.",
         "Meet your people" to "Tap a portrait at the top, or a person on the map, to see what they think and feel. Tap their card for health, mind, skills, relationships and memories.",
         "Give them direction" to "With someone selected, tap a tree, bush, boulder or building plan to send them there. Or open Work and mark jobs that anyone can pick up.",
+        "Make things" to "Lay out fields, dig sand and mine ore. Build a workbench, forge, kiln, loom, brewery or curing rack, then open Craft to give orders. Every tool, garment and ornament is made by someone, and remembers who.",
         "Build a home" to "Open Build and drag out a Room. Then add beds, a table and a stove. Rooms keep out the rain and hold heat, and nice rooms lift spirits.",
         "Time" to "Pause or speed up time at the top right. Tap anything on the map to learn about it. The game saves itself when you leave."
     )
 
     private fun showGuide(step: Int) {
-        if (step >= guideSteps.size) { guide.visibility = View.GONE; prefs.edit().putBoolean("guide_v3", true).apply(); return }
+        if (step >= guideSteps.size) { guide.visibility = View.GONE; prefs.edit().putBoolean("guide_v4", true).apply(); return }
         guide.removeAllViews()
         guide.visibility = View.VISIBLE
         guide.addView(label("${step + 1} / ${guideSteps.size}", 11f, Palette.ACCENT, true))
@@ -531,6 +555,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         refreshToasts()
         refreshSheet(false)
         chronicle.refresh(false)
+        craft.refresh(false)
     }
 
     private fun refreshToasts() {
@@ -606,6 +631,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         when {
             guide.visibility == View.VISIBLE -> showGuide(guideSteps.size)
             newWorldCard.visibility == View.VISIBLE && ready -> newWorldCard.visibility = View.GONE
+            craft.root.visibility == View.VISIBLE -> toggleCraft()
             chronicle.root.visibility == View.VISIBLE -> toggleLog()
             tileCard.visibility == View.VISIBLE -> tileCard.visibility = View.GONE
             tray != Tray.NONE -> openTray(Tray.NONE)

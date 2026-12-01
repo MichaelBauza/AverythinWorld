@@ -65,8 +65,9 @@ object Social {
         val anger = a.emotions[Emotion.ANGER.ordinal]
         val opts = ArrayList<Pair<Float, Kind>>()
         opts.add(10f to Kind.CHAT)
-        opts.add(max(0.5f, 4f + 4f * pa.extraversion) to Kind.JOKE)
-        if (rab.familiarity > 0.3f && rab.opinion > 0) opts.add((4f + 4f * pa.openness) to Kind.DEEP_TALK)
+        val loose = if (a.tipsy(world)) 1.6f else 1f   // a drink loosens the tongue
+        opts.add(max(0.5f, 4f + 4f * pa.extraversion) * loose to Kind.JOKE)
+        if (rab.familiarity > 0.3f && rab.opinion > 0) opts.add((4f + 4f * pa.openness) * loose to Kind.DEEP_TALK)
         val tipSkill = Skill.values().filter { it != Skill.SOCIAL && a.skill(it).level >= b.skill(it).level + 3 }.randomOrNullR(world)
         if (tipSkill != null) opts.add((3f + 2f * pa.agreeableness) to Kind.TIPS)
         if (rab.opinion > 0) opts.add(max(0.3f, 2f + 4f * pa.agreeableness + (if (a.has(Quirk.KIND)) 5f else 0f)) to Kind.COMPLIMENT)
@@ -80,12 +81,13 @@ object Social {
         if (rab.opinion < 0) insultW += max(0f, -pa.agreeableness) * 1f
         insultW *= 1f + anger / 20f
         if (a.has(Quirk.KIND)) insultW = 0f
+        insultW *= loose
         if (insultW > 0) opts.add(insultW to Kind.INSULT)
-        if (rab.opinion < -20 && anger > 10) opts.add(4f to Kind.ARGUE)
+        if (rab.opinion < -20 && anger > (if (loose > 1f) 4f else 10f)) opts.add(4f * loose to Kind.ARGUE)
         val partnerId = a.partnerId()
         if (a.age >= 18 && b.age >= 18 && rab.chemistry > 0.55f && rab.opinion > 35 && rab.familiarity > 0.25f &&
             (partnerId < 0 || partnerId == b.id))
-            opts.add((5f + (if (a.has(Quirk.ROMANTIC)) 5f else 0f)) to Kind.FLIRT)
+            opts.add((5f + (if (a.has(Quirk.ROMANTIC)) 5f else 0f)) * loose to Kind.FLIRT)
 
         var roll = rng.nextFloat() * opts.sumOf { it.first.toDouble() }.toFloat()
         var kind = Kind.CHAT
@@ -215,7 +217,21 @@ object Social {
         world.cancelAction(a); world.cancelAction(b)
         a.action = Action(ActionType.FIGHT, person = b.id)
         b.action = Action(ActionType.FIGHT, person = a.id)
-        world.fights.add(Fight(a.id, b.id, 25 + world.rng.nextInt(30), reason))
+        val fight = Fight(a.id, b.id, 25 + world.rng.nextInt(30), reason)
+        world.fights.add(fight)
+        // Anyone who owns a weapon may reach for it when tempers are high.
+        val wa = Gear.weapon(world, a); val wb = Gear.weapon(world, b)
+        fun draws(p: Person, o: Person, other: Thing?): Boolean {
+            if (Gear.weapon(world, p) == null) return false
+            val bad = (p.relations[o.id]?.opinion ?: 0f) < -45f
+            var c = 0.08f + (if (bad) 0.25f else 0f) + (if (p.has(Quirk.ABRASIVE)) 0.1f else 0f) + (if (other != null) 0.35f else 0f) + (if (p.tipsy(world)) 0.1f else 0f)
+            c -= 0.12f * max(0f, p.personality.agreeableness)
+            return world.rng.nextFloat() < c
+        }
+        fight.armedA = draws(a, b, wb)
+        fight.armedB = draws(b, a, wa) || (fight.armedA && wb != null && world.rng.nextFloat() < 0.6f)
+        if (fight.armedA) world.log("${a.name} draws ${wa!!.indefinite()}!", LogKind.COMBAT)
+        if (fight.armedB) world.log("${b.name} draws ${wb!!.indefinite()}!", LogKind.COMBAT)
         a.lastFightTick = world.tick; b.lastFightTick = world.tick
         world.log("${a.name} attacks ${b.name} $reason!", LogKind.COMBAT)
         world.floater(a.x, a.y - 0.8f, "Fight!", 0xFFFF7A6B.toInt())

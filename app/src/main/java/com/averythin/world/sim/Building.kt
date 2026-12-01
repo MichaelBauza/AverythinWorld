@@ -18,8 +18,8 @@ fun World.total(k: CarryKind): Int {
 
 fun World.canHold(i: Int, k: CarryKind): Boolean {
     val t = tiles[i]
-    if (!t.passable || t.blueprint?.blocks == true || t.structure != null && t.structure != Structure.STOOL) return false
-    return t.itemCount == 0 || (t.item == k && t.itemCount < k.stackMax)
+    if (!t.passable || t.crop != null || t.blueprint?.blocks == true || t.structure != null && t.structure != Structure.STOOL) return false
+    return (t.itemCount == 0 && t.thing < 0) || (t.item == k && t.itemCount < k.stackMax)
 }
 
 /** Put items on a tile. Returns how many did NOT fit. */
@@ -107,9 +107,10 @@ fun World.canPlace(i: Int, s: Structure): String? {
     if (t.terrain == Terrain.WATER) return "Can't build on water"
     if (t.feature == Feature.CAMPFIRE) return "That's the campfire"
     if (t.feature != Feature.NONE) return "Clear the ${t.feature.label.lowercase()} first"
+    if (t.crop != null) return "That is a farm plot"
     if (s.isFloor) return if (t.floored) "Already has a floor" else null
     if (t.structure != null) return "Something is already built here"
-    if (s.blocks && t.itemCount > 0) return "Items are in the way"
+    if (s.blocks && (t.itemCount > 0 || t.thing >= 0)) return "Items are in the way"
     return null
 }
 
@@ -146,10 +147,16 @@ fun World.materialsMissing(i: Int): Pair<Int, Int> {
     return max(0, s.wood - t.matWood) to max(0, s.stone - t.matStone)
 }
 
-fun World.completeBlueprint(i: Int) {
+fun World.completeBlueprint(i: Int, builder: Person? = null) {
     val t = tiles[i]
     val s = t.blueprint ?: return
     if (s.isFloor) t.floored = true else t.structure = s
+    if (!s.isFloor) {
+        t.builtBy = builder?.fullName ?: ""
+        t.builtById = builder?.id ?: -1
+        t.builtQuality = buildQuality(builder, rng)
+        t.builtYear = year
+    }
     t.blueprint = null
     t.buildProgress = 0f
     t.matWood = 0; t.matStone = 0
@@ -171,6 +178,7 @@ fun World.deconstruct(i: Int) {
     if (s != null) {
         t.structure = null
         t.owner = -1
+        t.builtBy = ""; t.builtById = -1
         if (s.wood / 2 > 0) dropNear(i, CarryKind.WOOD, s.wood / 2)
         if (s.stone / 2 > 0) dropNear(i, CarryKind.STONE, s.stone / 2)
     } else if (t.floored) {
@@ -238,9 +246,10 @@ private fun World.scoreRoom(room: Room) {
             Structure.STOVE -> room.stoves++
             Structure.HEARTH -> room.hearths++
             Structure.STOOL -> room.stools++
-            else -> {}
+            else -> if (t.structure?.isBench == true) room.benches++
         }
-        t.structure?.let { beauty += it.beauty }
+        t.structure?.let { beauty += it.beauty * (0.6f + 0.8f * t.builtQuality) }
+        thing(t.thing)?.let { th -> if (th.placed) beauty += th.kind.beauty * (0.5f + th.quality) else if (!t.stockpile) clutter++ }
         if (t.itemCount > 0 && !t.stockpile) clutter++
         for (n in neighbours(i)) if (tiles[n].isWallLike && counted.add(n)) {
             walls++
@@ -260,6 +269,7 @@ private fun World.scoreRoom(room: Room) {
         room.beds == 1 || couple -> "Bedroom"
         room.beds >= 2 -> "Shared bedroom"
         room.stoves > 0 -> "Kitchen"
+        room.benches > 0 -> "Workshop"
         room.tables > 0 -> "Dining room"
         room.tiles.count { tiles[it].stockpile } > size / 2 -> "Storeroom"
         else -> "Room"

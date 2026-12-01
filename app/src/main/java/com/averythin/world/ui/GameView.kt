@@ -16,6 +16,7 @@ import android.view.ScaleGestureDetector
 import android.view.View
 import com.averythin.world.sim.ActionType
 import com.averythin.world.sim.CarryKind
+import com.averythin.world.sim.Crop
 import com.averythin.world.sim.Designation
 import com.averythin.world.sim.Feature
 import com.averythin.world.sim.MAP_H
@@ -46,7 +47,10 @@ enum class Tool(val label: String, val icon: Icon, val hint: String) {
     SELECT("Select", Icon.SELECT, "Tap a person to see their life. Tap anything else to learn about it."),
     CHOP("Chop", Icon.AXE, "Drag over trees to mark them for chopping."),
     HARVEST("Harvest", Icon.BASKET, "Drag over berry bushes to mark them for harvest."),
-    MINE("Mine", Icon.PICK, "Drag over boulders to mark them for mining."),
+    MINE("Mine", Icon.PICK, "Drag over boulders to mark them for mining. Some hold ore."),
+    DIG("Dig sand", Icon.SHOVEL, "Drag over sand to have it dug up for glassmaking."),
+    FIELD("Field", Icon.FIELD, "Drag over grass or dirt to lay out a field for the chosen crop."),
+    UNFIELD("Clear field", Icon.REMOVE, "Drag over fields to plough them under."),
     REMOVE("Remove", Icon.REMOVE, "Drag over buildings to have them taken apart."),
     CANCEL("Cancel", Icon.CANCEL, "Drag to cancel marks and unbuilt plans."),
     BUILD("Build", Icon.HAMMER, ""),
@@ -61,6 +65,7 @@ interface GameHost {
     var selectedId: Int
     var tool: Tool
     var buildKind: Structure
+    var fieldCrop: Crop
     var followId: Int
     val frameAlpha: Float
     fun onPersonTapped(p: Person?)
@@ -225,6 +230,10 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             Tool.CHOP -> t.feature == Feature.TREE
             Tool.HARVEST -> t.feature == Feature.BUSH
             Tool.MINE -> t.feature == Feature.BOULDER
+            Tool.DIG -> t.terrain == Terrain.SAND && t.feature == Feature.NONE && t.structure == null && t.blueprint == null
+            Tool.FIELD -> (t.terrain == Terrain.GRASS || t.terrain == Terrain.DIRT) && t.feature == Feature.NONE && t.structure == null &&
+                t.blueprint == null && !t.floored && t.itemCount == 0 && t.thing < 0
+            Tool.UNFIELD -> t.crop != null
             Tool.REMOVE -> t.structure != null || t.floored
             Tool.CANCEL -> t.designation != Designation.NONE || t.blueprint != null
             Tool.ZONE_ADD -> t.terrain.passable && t.structure?.blocks != true && !t.feature.blocks
@@ -242,6 +251,14 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             Tool.CHOP -> tiles.forEach { if (w.designate(it, Designation.CHOP) && w.tiles[it].feature == Feature.TREE) n++ }
             Tool.HARVEST -> tiles.forEach { if (w.tiles[it].feature == Feature.BUSH && w.designate(it, Designation.HARVEST)) n++ }
             Tool.MINE -> tiles.forEach { if (w.tiles[it].feature == Feature.BOULDER && w.designate(it, Designation.MINE)) n++ }
+            Tool.DIG -> tiles.forEach { if (w.designate(it, Designation.DIG)) n++ }
+            Tool.FIELD -> {
+                tiles.forEach { if (w.setField(it, host.fieldCrop)) n++ }
+                if (n > 0) host.onToast("Laid out $n ${host.fieldCrop.label.lowercase()} plot" + (if (n > 1) "s" else ""))
+                else if (tiles.isNotEmpty()) host.onToast("Fields need open grass or dirt")
+                return
+            }
+            Tool.UNFIELD -> tiles.forEach { if (w.tiles[it].crop != null && w.setField(it, null)) n++ }
             Tool.REMOVE -> tiles.forEach { if ((w.tiles[it].structure != null || w.tiles[it].floored) && w.designate(it, Designation.DECONSTRUCT)) n++ }
             Tool.CANCEL -> tiles.forEach {
                 val t = w.tiles[it]
@@ -342,6 +359,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                 paint.color = 0x22000000
                 for (k in 1..2) canvas.drawRect(l, tp + ts * k / 3f, l + ts, tp + ts * k / 3f + ts * 0.03f, paint)
             }
+            t.crop?.let { drawField(canvas, it, t.cropGrowth, l, tp, ts, season) }
             if (t.stockpile) {
                 paint.color = 0x22FFE08A
                 canvas.drawRect(l + ts * 0.04f, tp + ts * 0.04f, l + ts * 0.96f, tp + ts * 0.96f, paint)
@@ -380,12 +398,19 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                     canvas.drawRoundRect(rect, ts * 0.2f, ts * 0.2f, paint)
                     paint.color = 0x33FFFFFF
                     canvas.drawCircle(cx - ts * 0.12f, cy - ts * 0.1f, ts * 0.12f, paint)
+                    if (t.vein) {
+                        paint.color = 0xFFE0A458.toInt()
+                        canvas.drawCircle(cx + ts * 0.14f, cy + ts * 0.05f, ts * 0.065f, paint)
+                        canvas.drawCircle(cx - ts * 0.05f, cy + ts * 0.17f, ts * 0.05f, paint)
+                        canvas.drawCircle(cx + ts * 0.2f, cy - ts * 0.12f, ts * 0.045f, paint)
+                    }
                 }
                 Feature.CAMPFIRE -> drawFire(canvas, cx, cy, ts, w.fireLit, now)
                 Feature.NONE -> {}
             }
             t.structure?.let { drawStructure(canvas, w, i, it, cx, cy, ts, now) }
             if (t.itemCount > 0) drawStack(canvas, t.item, t.itemCount, cx, cy, ts)
+            if (t.thing >= 0) w.things[t.thing]?.let { drawThing(canvas, it, cx, cy, ts) }
             t.blueprint?.let { bp ->
                 paint.color = 0x553FA9F5
                 rect.set(cx - ts * 0.45f, cy - ts * 0.45f, cx + ts * 0.45f, cy + ts * 0.45f)
@@ -403,6 +428,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                     Designation.CHOP -> 0xFFFFB347.toInt()
                     Designation.HARVEST -> 0xFFFF6B8A.toInt()
                     Designation.DECONSTRUCT -> 0xFFE05A4F.toInt()
+                    Designation.DIG -> 0xFFE3D197.toInt()
                     else -> 0xFF9AD0FF.toInt()
                 }
                 rect.set(cx - ts * 0.42f, cy - ts * 0.42f, cx + ts * 0.42f, cy + ts * 0.42f)
@@ -554,8 +580,53 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         }
     }
 
+    private fun drawField(c: Canvas, crop: Crop, g: Float, l: Float, tp: Float, ts: Float, season: Season) {
+        paint.color = 0xFF6E4F33.toInt(); c.drawRect(l, tp, l + ts + 1, tp + ts + 1, paint)
+        paint.color = 0x33000000
+        for (k in 1..3) c.drawRect(l, tp + ts * k / 4f, l + ts, tp + ts * k / 4f + ts * 0.04f, paint)
+        if (g < 0f) return
+        val ripe = g >= 1f
+        val h = ts * (0.12f + 0.4f * g)
+        val col = when (crop) {
+            Crop.GRAIN -> if (ripe) 0xFFE6C15A.toInt() else 0xFF8DBE4E.toInt()
+            Crop.TOBACCO -> if (ripe) 0xFF7BA350.toInt() else 0xFF5E9A45.toInt()
+            Crop.FLAX -> if (ripe) 0xFF7DA6F0.toInt() else 0xFF6CA05A.toInt()
+        }
+        paint.color = col
+        for (a in 0..2) for (b in 0..1) {
+            val x = l + ts * (0.2f + a * 0.3f); val y = tp + ts * (0.4f + b * 0.4f)
+            c.drawRect(x - ts * 0.03f, y - h, x + ts * 0.03f, y, paint)
+            if (ripe) c.drawCircle(x, y - h, ts * 0.06f, paint)
+        }
+    }
+
+    private fun thingIcon(k: com.averythin.world.sim.ThingKind): Icon = when (k) {
+        com.averythin.world.sim.ThingKind.AXE -> Icon.AXE
+        com.averythin.world.sim.ThingKind.PICKAXE -> Icon.PICK
+        com.averythin.world.sim.ThingKind.HAMMER -> Icon.HAMMER
+        com.averythin.world.sim.ThingKind.GLASS_VASE, com.averythin.world.sim.ThingKind.GOBLET -> Icon.GLASS
+        com.averythin.world.sim.ThingKind.STATUETTE -> Icon.STONE
+        com.averythin.world.sim.ThingKind.SHIRT, com.averythin.world.sim.ThingKind.TROUSERS, com.averythin.world.sim.ThingKind.SHOES,
+        com.averythin.world.sim.ThingKind.HAT, com.averythin.world.sim.ThingKind.COAT -> Icon.CLOTH
+        else -> Icon.ITEM
+    }
+
+    private fun drawThing(c: Canvas, th: com.averythin.world.sim.Thing, cx: Float, cy: Float, ts: Float) {
+        val tint = when (th.rank) {
+            "Awful", "Poor" -> 0xFFB0A090.toInt()
+            "Ordinary" -> Color.WHITE
+            "Good" -> 0xFF9BE08A.toInt()
+            "Excellent" -> 0xFF8EC5FF.toInt()
+            else -> 0xFFFFD166.toInt()
+        }
+        val ic = thingIcon(th.kind)
+        Icons.draw(c, ic, cx, cy, ts * if (th.placed) 0.62f else 0.5f, if (ic == Icon.ITEM) tint else Color.WHITE)
+        if (th.quality >= 0.7f) { paint.color = tint; c.drawCircle(cx + ts * 0.3f, cy - ts * 0.3f, ts * 0.07f, paint) }
+    }
+
     private fun drawStack(c: Canvas, k: CarryKind, n: Int, cx: Float, cy: Float, ts: Float) {
-        val icon = when (k) { CarryKind.FOOD -> Icon.BERRY; CarryKind.WOOD -> Icon.WOOD; CarryKind.STONE -> Icon.STONE; CarryKind.MEAL -> Icon.MEAL; CarryKind.NONE -> return }
+        if (k == CarryKind.NONE) return
+        val icon = Icon.forCarry(k)
         Icons.draw(c, icon, cx, cy - ts * 0.05f, ts * 0.7f, Color.WHITE)
         if (zoom > 0.7f) {
             text.textSize = ts * 0.28f
@@ -607,7 +678,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             rect.set(cx - ts * 0.22f, cy - ts * 0.12f, cx + ts * 0.22f, cy + ts * 0.28f); c.drawRoundRect(rect, ts * 0.14f, ts * 0.14f, paint)
             paint.color = p.skin; c.drawCircle(cx, cy - ts * 0.26f, ts * 0.17f, paint)
             if (p.carry != CarryKind.NONE) {
-                val icon = when (p.carry) { CarryKind.FOOD -> Icon.BERRY; CarryKind.WOOD -> Icon.WOOD; CarryKind.STONE -> Icon.STONE; else -> Icon.MEAL }
+                val icon = Icon.forCarry(p.carry)
                 Icons.draw(c, icon, cx + ts * 0.3f, cy + ts * 0.05f, ts * 0.4f, Color.WHITE)
             }
             if (p.action?.type == ActionType.FIGHT) {
