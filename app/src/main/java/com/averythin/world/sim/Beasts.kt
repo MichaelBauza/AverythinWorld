@@ -567,6 +567,7 @@ object Beasts {
         val sp = a.species
         val weapon = if (bow == null) Gear.weapon(world, p) else null
         val d = hypot(p.x - a.x, p.y - a.y)
+        p.swing(world, if (bow != null) 4 else if (weapon == null) 1 else if (weapon.kind == ThingKind.SPEAR || weapon.kind == ThingKind.DAGGER) 3 else 2, a.x, a.y, (bow ?: weapon)?.kind)
         val part = partFor(world, a)
         val hLvl = p.skill(Skill.HUNTING).level
         val opener: String

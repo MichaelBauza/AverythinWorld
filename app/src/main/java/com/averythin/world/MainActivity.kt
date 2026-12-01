@@ -72,6 +72,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     override var fieldCrop = Crop.GRAIN
     override var followId = -1
     override var viewLevel = 0
+    override val gameSpeed: Int get() = speed
     override var frameAlpha = 0f
 
     private enum class Tray { NONE, ORDERS, BUILD, STORAGE }
@@ -257,20 +258,18 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         // ---------- level control, right edge
         levelBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-            background = rounded(0x99101418.toInt(), 22f)
-            setPadding(dpi(4f), dpi(6f), dpi(4f), dpi(6f))
+            background = rounded(0x55101418, 16f)
+            setPadding(dpi(1f), dpi(2f), dpi(1f), dpi(2f))
+            alpha = 0.72f
         }
-        levelBox.addView(IconButton(this, Icon.LEVEL_UP, "", false, 38f).apply { setOnClickListener { stepLevel(1) } })
-        levelLabel = label("Ground", 12.5f, Palette.TEXT, true).apply {
+        levelBox.addView(IconButton(this, Icon.LEVEL_UP, "", false, 28f).apply { setOnClickListener { stepLevel(1) } })
+        levelLabel = label("0", 11.5f, Palette.TEXT_DIM, true).apply {
             gravity = Gravity.CENTER
-            setPadding(dpi(4f), dpi(4f), dpi(4f), 0)
             setOnClickListener { setLevel(0) }
         }
-        levelBox.addView(levelLabel, lp(dpi(52f), WRAP))
-        levelSub = label("", 10.5f, Palette.TEXT_DIM).apply { gravity = Gravity.CENTER; setPadding(dpi(2f), 0, dpi(2f), dpi(4f)) }
-        levelBox.addView(levelSub, lp(dpi(52f), WRAP))
-        levelBox.addView(IconButton(this, Icon.LEVEL_DOWN, "", false, 38f).apply { setOnClickListener { stepLevel(-1) } })
-        root.addView(levelBox, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = dpi(6f) })
+        levelBox.addView(levelLabel, lp(dpi(32f), WRAP))
+        levelSub = label("", 8f, Palette.TEXT_DIM)   // kept for the people count, hidden
+        levelBox.addView(IconButton(this, Icon.LEVEL_DOWN, "", false, 28f).apply { setOnClickListener { stepLevel(-1) } })
 
         // ---------- bottom: cards above a floating dock
         val bottom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(8f), 0, dpi(8f), dpi(8f)) }
@@ -286,6 +285,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         bottom.addView(craft.root, spaced(8f))
         bottom.addView(buildDock(), lp(WRAP, WRAP).apply { gravity = Gravity.CENTER_HORIZONTAL })
         root.addView(bottom, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
+        root.addView(levelBox, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.END or Gravity.BOTTOM).apply { rightMargin = dpi(6f); bottomMargin = dpi(86f) })
 
         newWorldCard = card(20f).apply { visibility = View.GONE }
         root.addView(newWorldCard, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER).apply { setMargins(dpi(20f), 0, dpi(20f), 0) })
@@ -659,15 +659,8 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
 
     private fun updateLevelUi() {
         if (!this::levelLabel.isInitialized) return
-        levelLabel.text = when {
-            viewLevel == 0 -> "Ground"
-            viewLevel > 0 -> "Level +$viewLevel"
-            else -> "Level $viewLevel"
-        }
-        levelLabel.setTextColor(if (viewLevel == 0) Palette.TEXT else if (viewLevel > 0) 0xFF9AD0FF.toInt() else 0xFFE0B77A.toInt())
-        if (!ready) { levelSub.text = ""; return }
-        val here = world.people.count { it.z == viewLevel }
-        levelSub.text = if (viewLevel == 0) "$here here" else "$here here\ntap: ground"
+        levelLabel.text = if (viewLevel > 0) "+$viewLevel" else "$viewLevel"
+        levelLabel.setTextColor(if (viewLevel == 0) Palette.TEXT_DIM else if (viewLevel > 0) 0xFF9AD0FF.toInt() else 0xFFE0B77A.toInt())
     }
 
     override fun onFloodRisk(tiles: List<Int>, designation: Designation) {
@@ -699,7 +692,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         "Build a home" to "Open Build and drag out a Room. Then add beds, a table and a stove. Rooms keep out the rain and hold heat, and nice rooms lift spirits.",
         "Life goes on" to "People age, grow hair, sweat in the heat and catch colds in the cold. Couples may have children, who need feeding and care for years before they can work. A mother must eat and drink well to carry a healthy baby. Elders slow down and eventually pass on.",
         "The wild" to "Deer, boar and rabbits roam the land, and wolves and bears prowl the edges. Anyone with a bow or a blade may hunt; tap an animal to mark it. Fights are told blow by blow. Armour, fire and company keep people alive. Butcher kills for meat and hides, then tan them into leather and fur.",
-        "Up and down" to "The world has 21 levels: ground (0), ten above and ten below. Use ▲ and ▼ at the right edge to look at other levels; tap the level name to return to ground. Mountains rise from the plain. Build up with floors on walls, stairs and ladders. Mine or Dig down to make tunnels and underground rooms; stone, ore, coal and gems are hidden in the rock. Anyone underground carries a torch.",
+        "Up and down" to "The world has 21 levels: ground (0), ten above and ten below. Use the small ▲ and ▼ at the lower right to look at other levels; tap the number between them to return to ground. Mountains rise from the plain. Build up with floors on walls, stairs and ladders. Mine or Dig down to make tunnels and underground rooms; stone, ore, coal and gems are hidden in the rock. Anyone underground carries a torch.",
         "Mind the water" to "Rivers, lakes and underground pools lie in the rock. Blue-tinted tiles are damp, so water is near. You get a warning before a dig comes close, and a confirmation before you open a wall into water. A breach floods that level and the shafts below it up to the height of the water, and people can drown.",
         "Time" to "Pause or speed up time at the top right. Tap anything on the map to learn about it. The game saves itself when you leave."
     )

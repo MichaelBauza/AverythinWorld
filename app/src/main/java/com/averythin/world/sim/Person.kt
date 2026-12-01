@@ -174,6 +174,16 @@ class Person(
     /** Which level this person is on: 0 is the ground, negative is below it, positive above. */
     var z: Int = 0
     val tile: Int get() = idx(tileX, tileY, z)
+
+    // The last blow or shot, kept only so the screen can animate it (not saved).
+    @Transient var swingTick: Long = -1000L
+    @Transient var swingKind: Int = 0        // 1 punch/kick, 2 swung weapon, 3 spear thrust, 4 bow shot
+    @Transient var swingX: Float = 0f        // where it was aimed
+    @Transient var swingY: Float = 0f
+    @Transient var swingThing: Int = -1      // ThingKind ordinal of the weapon, if any
+    fun swing(world: World, kind: Int, tx: Float, ty: Float, thing: ThingKind?) {
+        swingTick = world.tick; swingKind = kind; swingX = tx; swingY = ty; swingThing = thing?.ordinal ?: -1
+    }
     val pronoun: String get() = if (female) "she" else "he"
 
     fun need(n: Need): Float = needs[n.ordinal]

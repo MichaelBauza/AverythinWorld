@@ -21,18 +21,18 @@ object Figure {
     }
 
     /** Shoulder breadth: men and the muscular are broad. */
-    private fun shoulders(p: Person): Float {
+    fun shoulders(p: Person): Float {
         val b = p.build
         val base = if (p.female) 0.165f else 0.215f
         return base * (0.82f + 0.35f * girth(p)) * (1f + 0.55f * (b.muscle - 0.3f))
     }
 
-    private fun lighter(c: Int, f: Float): Int {
+    fun lighter(c: Int, f: Float): Int {
         fun ch(s: Int) = (((c shr s) and 0xFF) * (1 - f) + 255 * f).toInt().coerceIn(0, 255)
         return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
     }
 
-    private fun darker(c: Int, f: Float): Int {
+    fun darker(c: Int, f: Float): Int {
         fun ch(s: Int) = (((c shr s) and 0xFF) * (1 - f)).toInt().coerceIn(0, 255)
         return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
     }
@@ -52,22 +52,6 @@ object Figure {
         val wa = (if (female) 0.118f else 0.185f) * u * (0.8f + 0.45f * g) + fatBulge * 0.28f * u
         val hi = (if (female) 0.205f else 0.172f) * u * (0.8f + 0.42f * g) + fatBulge * 0.14f * u
         val h = bottom - top
-        val arm = (0.062f + 0.075f * b.muscle + 0.03f * max(0f, b.fat - 0.3f)) * u
-        val armCol = p.skin
-
-        // Arms behind the torso: thick when muscular.
-        paint.color = armCol
-        rect.set(cx - sh - arm * 0.85f, top + h * 0.04f, cx - sh + arm * 0.55f, top + h * 0.68f)
-        c.drawRoundRect(rect, arm * 0.5f, arm * 0.5f, paint)
-        rect.set(cx + sh - arm * 0.55f, top + h * 0.04f, cx + sh + arm * 0.85f, top + h * 0.68f)
-        c.drawRoundRect(rect, arm * 0.5f, arm * 0.5f, paint)
-        if (b.muscle > 0.45f) {
-            // A bulge of bicep.
-            paint.color = darker(armCol, 0.08f)
-            c.drawCircle(cx - sh - arm * 0.15f, top + h * 0.3f, arm * 0.62f, paint)
-            c.drawCircle(cx + sh + arm * 0.15f, top + h * 0.3f, arm * 0.62f, paint)
-        }
-
         // Torso: shoulders, waist, hips.
         paint.color = p.color
         path.reset()
@@ -116,6 +100,24 @@ object Figure {
         }
     }
 
+    /** Hands float beside the body without arms, cartoon style. Bigger on the strong. */
+    fun handRadius(p: Person, u: Float): Float = (0.066f + 0.032f * p.build.muscle + 0.012f * max(0f, p.build.fat - 0.3f)) * u
+
+    /** One round hand with a thumb on the inner side ([inward] is +1 when the thumb points right). */
+    fun drawHand(c: Canvas, p: Person, paint: Paint, x: Float, y: Float, u: Float, inward: Int, fist: Boolean) {
+        val r = handRadius(p, u) * (if (fist) 1.12f else 1f)
+        paint.color = darker(p.skin, 0.28f)
+        c.drawCircle(x, y, r * 1.14f, paint)
+        c.drawCircle(x + inward * r * 0.85f, y - r * 0.55f, r * 0.5f, paint)
+        paint.color = p.skin
+        c.drawCircle(x, y, r, paint)
+        c.drawCircle(x + inward * r * 0.85f, y - r * 0.55f, r * 0.4f, paint)
+        if (fist) {
+            paint.color = darker(p.skin, 0.2f)
+            for (k in -1..1) c.drawCircle(x - inward * r * 0.15f + k * r * 0.0f, y + k * r * 0.42f, r * 0.13f, paint)
+        }
+    }
+
     /** Head size follows build: a heavy face is rounder. */
     fun headScaleX(p: Person): Float = (1f + 0.35f * (p.build.fat - 0.3f)).coerceIn(0.88f, 1.25f)
 
@@ -145,6 +147,9 @@ object Figure {
             c.drawCircle(cx + 0.1f * u, cy - half * 0.55f, bs, paint)
             c.drawCircle(cx + 0.1f * u, cy + half * 0.55f, bs, paint)
         }
+        // Hands rest on the chest.
+        drawHand(c, p, paint, cx + 0.04f * u, cy - chest - 0.04f * u, u * 0.9f, 1, false)
+        drawHand(c, p, paint, cx + 0.04f * u, cy + chest + 0.04f * u, u * 0.9f, 1, false)
         // The head lies at the right-hand end: hair at the crown (far end), face toward the body.
         val hr = 0.14f * u
         val hx = cx + 0.3f * u

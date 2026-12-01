@@ -44,6 +44,7 @@ object Combat {
             val m = moves[rng.nextInt(moves.size)]
             Mv(m.attempt, m.landed, m.noun, m.power, m.targets, null, m == Move.SHOVE)
         }
+        att.swing(world, if (mv.weapon == null) 1 else if (mv.weapon.kind == ThingKind.SPEAR || mv.weapon.kind == ThingKind.DAGGER) 3 else 2, def.x, def.y, mv.weapon?.kind)
         val part = mv.targets.filter { !def.body.isMissing(it) }.let { if (it.isEmpty()) BodyPart.TORSO else it[rng.nextInt(it.size)] }
         val partName = part.label
         val ath = att.skill(Skill.ATHLETICS).level - def.skill(Skill.ATHLETICS).level

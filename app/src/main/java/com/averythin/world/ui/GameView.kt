@@ -27,6 +27,9 @@ import com.averythin.world.sim.canDigDown
 import com.averythin.world.sim.iz
 import com.averythin.world.sim.onLevel
 import com.averythin.world.sim.Species
+import com.averythin.world.sim.Gear
+import com.averythin.world.sim.Skill
+import com.averythin.world.sim.ThingKind
 import com.averythin.world.sim.CarryKind
 import com.averythin.world.sim.Crop
 import com.averythin.world.sim.Designation
@@ -49,6 +52,7 @@ import com.averythin.world.sim.iy
 import com.averythin.world.sim.placeBlueprint
 import com.averythin.world.sim.setStockpile
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
@@ -82,6 +86,7 @@ interface GameHost {
     var fieldCrop: Crop
     var followId: Int
     var viewLevel: Int
+    val gameSpeed: Int
     val frameAlpha: Float
     fun onLevelChanged()
     fun onFloodRisk(tiles: List<Int>, designation: Designation)
@@ -92,6 +97,11 @@ interface GameHost {
 
 class GameView(context: Context, private val host: GameHost) : View(context) {
     private val lv: Int get() = host.viewLevel
+    private var animClock = 0f
+    /** Tiles being hit right now, and how far past the moment of impact each swing is (0..1). */
+    private val hits = HashMap<Int, Float>()
+    private var wkTile = -1
+    private var wkPhase = 0f
     private val baseTile = context.dp(30f)
     var zoom = 1f
     var camX = MAP_W / 2f
@@ -130,6 +140,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
     /** Called every frame: fling momentum and follow-cam. */
     fun step(dt: Float) {
         if (!host.ready) return
+        if (host.gameSpeed > 0) animClock += dt * min(host.gameSpeed, 3)
         val f = host.world.person(host.followId)
         if (f != null) {
             camX += (f.x - camX) * min(1f, dt * 5f)
@@ -509,10 +520,28 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         // Shadows of the sun and moon fall on the ground, under everything standing on it.
         lighting.drawSkyShadows(canvas, w, camX, camY, ts, width.toFloat(), height.toFloat(), host.frameAlpha)
 
+        // Who is hitting what, for the shakes and flying chips: only work that is really under way.
+        hits.clear()
+        for (p in w.people) {
+            if (p.z != lv || p.body.dead || p.body.downed) continue
+            if (!workOf(w, p, host.frameAlpha)) continue
+            val ty = p.action?.type
+            if (ty != ActionType.CHOP && ty != ActionType.MINE && ty != ActionType.DIG) continue
+            hits[wkTile] = (wkPhase - Anim.IMPACT + 1f) % 1f
+        }
+
         // Features, structures, items, marks
         for (y in y0..y1) for (x in x0..x1) {
             val i = idx(x, y, lv); val t = w.tiles[i]
             val cx = sx(x + 0.5f); val cy = sy(y + 0.5f)
+            val hitT = if (hits.isEmpty()) -1f else (hits[i] ?: -1f)
+            val shaking = hitT >= 0f && (t.feature == Feature.TREE || t.feature == Feature.BOULDER || t.feature == Feature.BUSH)
+            if (shaking) {
+                val amp = kotlin.math.exp(-hitT * 4.5f) * sin(hitT * 38f)
+                canvas.save()
+                if (t.feature == Feature.TREE) { canvas.translate(amp * ts * 0.05f, 0f); canvas.rotate(amp * 5f, cx, cy + ts * 0.35f) }
+                else canvas.translate(amp * ts * 0.05f, -kotlin.math.abs(amp) * ts * 0.02f)
+            }
             when (t.feature) {
                 Feature.TREE -> drawTree(canvas, cx, cy, ts, season)
                 Feature.BUSH -> {
@@ -542,6 +571,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                 Feature.CAMPFIRE -> drawFire(canvas, cx, cy, ts, w.fireLit, now)
                 Feature.NONE -> {}
             }
+            if (shaking) canvas.restore()
             t.structure?.let { drawStructure(canvas, w, i, it, cx, cy, ts, now) }
             if (t.itemCount > 0) drawStack(canvas, t.item, t.itemCount, cx, cy, ts)
             if (t.thing >= 0) w.things[t.thing]?.let { drawThing(canvas, it, cx, cy, ts) }
@@ -570,6 +600,32 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                 canvas.drawRoundRect(rect, ts * 0.15f, ts * 0.15f, paint)
                 paint.style = Paint.Style.FILL
                 if (t.designation == Designation.DIG_DOWN) Icons.draw(canvas, Icon.DIG_DOWN, cx, cy, ts * 0.5f, 0xFFD9C2FF.toInt())
+            }
+        }
+
+        // Chips of wood, stone and leaf fly off whatever was just struck.
+        for ((i, k) in hits) {
+            if (k > 0.35f) continue
+            val t = w.tiles[i]
+            val cx = sx(ix(i) + 0.5f); val cy = sy(iy(i) + 0.5f)
+            val col = when { t.feature == Feature.TREE -> 0xFF7A5A3A.toInt(); t.cell == Cell.IRON_ORE -> 0xFFD08A4E.toInt(); t.cell == Cell.COAL -> 0xFF202428.toInt(); t.cell == Cell.GEMS -> 0xFF6BE0F2.toInt(); t.cell.solid -> 0xFFB5B8BE.toInt(); else -> 0xFFB5B8BE.toInt() }
+            val fade = ((1f - k / 0.35f) * 230f).toInt().coerceIn(0, 255)
+            for (n in 0 until 4) {
+                val hh = hash(i * 7 + n * 13 + (w.tick / 8).toInt())
+                val ang = ((hh and 255) / 255f) * 6.283f
+                val dist = k * ts * 1.1f
+                val px = cx + cos(ang) * dist
+                val py = cy + sin(ang) * dist * 0.6f - ts * 0.1f + k * k * ts * 1.6f
+                paint.color = (fade shl 24) or (col and 0xFFFFFF)
+                canvas.drawRect(px - ts * 0.03f, py - ts * 0.03f, px + ts * 0.03f, py + ts * 0.03f, paint)
+                if (t.feature == Feature.TREE && n % 2 == 0) {
+                    paint.color = (fade shl 24) or 0x4F9A3F
+                    canvas.drawCircle(px, py - ts * 0.2f, ts * 0.03f, paint)
+                }
+            }
+            if (t.cell.solid) {
+                paint.color = ((1f - k / 0.35f) * 70f).toInt().coerceIn(0, 255) shl 24 or 0xFFFFFF
+                canvas.drawRect(sx(ix(i).toFloat()), sy(iy(i).toFloat()), sx(ix(i) + 1f), sy(iy(i) + 1f), paint)
             }
         }
 
@@ -1062,6 +1118,23 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         paint.color = 0xFFFFD54F.toInt(); c.drawCircle(cx, cy - ts * 0.05f, ts * (0.16f - f), paint)
     }
 
+    /**
+     * True when [p] is in the middle of chopping, mining, digging, taking apart or building something right next to them.
+     * Sets [wkTile] to the target and [wkPhase] to where they are in the swing (0..1).
+     */
+    private fun workOf(w: World, p: Person, alpha: Float): Boolean {
+        val a = p.action ?: return false
+        val ty = a.type
+        if (ty != ActionType.CHOP && ty != ActionType.MINE && ty != ActionType.DIG && ty != ActionType.DECONSTRUCT && ty != ActionType.BUILD) return false
+        if (a.target < 0 || iz(a.target) != p.z) return false
+        val working = if (ty == ActionType.BUILD) a.stage >= 3 else a.stage == 1
+        if (!working) return false
+        if (hypot(ix(a.target) + 0.5f - p.x, iy(a.target) + 0.5f - p.y) > 1.9f) return false
+        wkTile = a.target
+        wkPhase = (((w.tick + p.id * 3) % 8).toFloat() + alpha) / Anim.WORK_CYCLE
+        return true
+    }
+
     private fun drawPerson(c: Canvas, w: World, p: Person, alpha: Float, selected: Boolean, ts: Float) {
         val px = p.prevX + (p.x - p.prevX) * alpha
         val py = p.prevY + (p.y - p.prevY) * alpha
@@ -1120,6 +1193,25 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                 paint.color = 0xFF7FD0FF.toInt()
                 c.drawCircle(hx + hr * 1.15f, hy - hr * 0.3f, ts * 0.035f, paint)
                 c.drawCircle(hx - hr * 1.2f, hy + hr * 0.1f, ts * 0.03f, paint)
+            }
+            // Hands (people have no arms on screen), swinging tools and weapons or loosing arrows.
+            run {
+                var mode = Anim.MODE_IDLE; var kind = 0; var tt = 0f
+                var aimX = cx; var aimY = cy + ts; var held: ThingKind? = null
+                val age = (w.tick - p.swingTick) + alpha
+                val dur = Anim.duration(p.swingKind)
+                if (p.swingKind > 0 && age >= 0f && age < dur) {
+                    mode = Anim.MODE_SWING; kind = p.swingKind; tt = age / dur
+                    aimX = sx(p.swingX); aimY = sy(p.swingY)
+                    held = if (p.swingThing >= 0) ThingKind.values()[p.swingThing] else null
+                } else if (workOf(w, p, alpha)) {
+                    mode = Anim.MODE_WORK; tt = wkPhase
+                    aimX = sx(ix(wkTile) + 0.5f); aimY = sy(iy(wkTile) + 0.5f)
+                    val skill = when (p.action?.type) { ActionType.CHOP -> Skill.WOODCUTTING; ActionType.BUILD, ActionType.DECONSTRUCT -> Skill.CONSTRUCTION; else -> Skill.MINING }
+                    held = Gear.tool(w, p, skill)?.kind
+                }
+                val moving = hypot(p.x - p.prevX, p.y - p.prevY) > 0.002f
+                Anim.drawLimbs(c, paint, p, cx, yy(-0.12f), yy(0.28f), ts * k, animClock + p.id * 1.7f, moving, mode, kind, tt, aimX, aimY, held)
             }
             if (p.carry != CarryKind.NONE) {
                 val icon = Icon.forCarry(p.carry)
