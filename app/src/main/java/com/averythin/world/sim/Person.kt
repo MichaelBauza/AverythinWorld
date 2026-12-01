@@ -161,6 +161,10 @@ class Person(
     var tendedTick = 0L
     var ageNote = ""                    // last milestone, for the Past tab
 
+    // The player's say over their days, and what their body has become
+    val routine = Routine()
+    val build = Build()
+
     val stage: LifeStage get() = Life.stageOf(age)
 
     val fullName: String get() = if (lastName.isEmpty()) name else "$name $lastName"
@@ -435,9 +439,43 @@ class Person(
         val sk = actionSkill()
         if (sk != null && sk != Skill.SOCIAL && skill(sk).passion == Passion.PASSIONATE)
             c.add(18f to "I love ${verbFor(sk)}.")
+        routineThoughts(world, c)
         if (c.isEmpty()) c.add(1f to if (mood > 10) "Life's not bad out here." else "Just getting by.")
         // Small random wobble so the inner voice doesn't sit on one line forever.
         thought = c.maxByOrNull { it.first * (0.8f + world.rng.nextFloat() * 0.4f) }!!.second
+    }
+
+    /** Thoughts that come from what they are doing, what they were told to do, and the shape they are in. */
+    private fun routineThoughts(world: World, c: ArrayList<Pair<Float, String>>) {
+        val a = action
+        if (routine.forced >= 0 && a != null && WorkType.of(a.type) == routine.forcedType)
+            c.add(60f to "I'm being made to do this. Nobody asked me.")
+        val slot = routine.slot(world.hour)
+        if (slot == Duty.SLEEP && !asleep && need(Need.ENERGY) < 0.8f) c.add(16f to "I should be in bed by now.")
+        if (slot == Duty.FREE && a != null && WorkType.of(a.type) != null) c.add(14f to "I was meant to have this hour to myself.")
+        when (a?.type) {
+            ActionType.CHOP -> c.add(16f to if (world.wood < 6) "We're running low on wood." else if (!world.fireLit) "The fire needs feeding." else "Another tree down.")
+            ActionType.HARVEST -> c.add(14f to if (world.food < world.people.size * 2) "There's not much food stored." else "These bushes are heavy with berries.")
+            ActionType.MINE -> c.add(14f to "Stone is a good honest living.")
+            ActionType.BUILD -> c.add(14f to "Piece by piece, it's coming together.")
+            ActionType.COOK -> c.add(14f to "A hot meal makes all the difference.")
+            ActionType.HUNT -> c.add(18f to "Quiet now. Don't spook it.")
+            ActionType.BUTCHER -> c.add(14f to "Waste nothing: the hide, the meat, all of it.")
+            ActionType.CRAFT -> c.add(14f to "Get the shape right and the rest follows.")
+            ActionType.HAUL, ActionType.DELIVER -> c.add(10f to "Heavy, but it all has to go somewhere.")
+            ActionType.SOW, ActionType.REAP -> c.add(14f to "The field will feed us if the weather holds.")
+            else -> {}
+        }
+        if (age >= 13) {
+            val b = build
+            val recent = world.tick - b.labelTick < 6L * TICKS_PER_DAY && b.labelTick > 0L
+            if (recent) when (b.label) {
+                "Fat" -> c.add(22f to "My clothes feel tight. I've been eating well.")
+                "Skinny" -> c.add(22f to "I'm all bones. I need to eat more.")
+                "Muscular" -> c.add(20f to "All this work has made me strong.")
+                "Stocky" -> c.add(16f to "I've filled out. Solid, at least.")
+            }
+        }
     }
 
     fun say(world: World, text: String, ticks: Int = 40) {
@@ -457,7 +495,7 @@ class Person(
     }
 
     companion object {
-        private const val serialVersionUID = 6L
+        private const val serialVersionUID = 7L
         fun verbFor(s: Skill): String = when (s) {
             Skill.FARMING -> "farming"
             Skill.SMITHING -> "smithing"

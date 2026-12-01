@@ -21,7 +21,7 @@ class Fight(val a: Int, val b: Int, var ticksLeft: Int, val reason: String = "")
 
 class World(val seed: Long) : Serializable {
     companion object Gen {
-        private const val serialVersionUID = 6L
+        private const val serialVersionUID = 7L
         /** Simulate [historyYears] of world history, then found the player's colony with people from it. */
         fun create(seed: Long, historyYears: Int = 150): World {
             val w = World(seed)
@@ -288,6 +288,7 @@ class World(val seed: Long) : Serializable {
         Craft.autoBills(this)
         Beasts.daily(this)
         Life.daily(this)
+        for (p in people) Physique.daily(this, p)
         // The rest of the world lives on: each new year, every other colony has its year too.
         if (year > realm.year) {
             val before = realm.events.size

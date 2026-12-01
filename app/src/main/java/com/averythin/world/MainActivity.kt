@@ -113,7 +113,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     private var historyYears = 150
     private val handler = Handler(Looper.getMainLooper())
 
-    private val saveFile by lazy { File(filesDir, "world6.sav") }
+    private val saveFile by lazy { File(filesDir, "world7.sav") }
     private val prefs by lazy { getSharedPreferences("averythin", Context.MODE_PRIVATE) }
 
     companion object { const val TICKS_PER_SECOND = 10f }
@@ -122,7 +122,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         super.onCreate(savedInstanceState)
         window.statusBarColor = 0xFF14171B.toInt()
         window.navigationBarColor = 0xFF14171B.toInt()
-        inspector = Inspector(this) { p, proc, part -> world.planProcedure(p, proc, part); lastBuiltFor = "" }
+        inspector = Inspector(this, { lastBuiltFor = ""; refreshSheet(true) }) { p, proc, part -> world.planProcedure(p, proc, part); lastBuiltFor = "" }
         buildUi()
         val saved = SaveGame.load(saveFile)
         if (saved != null) installWorld(saved, false) else showNewWorld()
@@ -143,7 +143,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
             toast("Year ${w.year}: ${w.people.size} settlers${origin?.let { " from ${it.name}" } ?: ""} found ${col?.name} in ${w.home.name}.", Palette.ACCENT)
             save()
         }
-        if (!prefs.getBoolean("guide_v6", false)) showGuide(0)
+        if (!prefs.getBoolean("guide_v7", false)) showGuide(0)
     }
 
     private fun showNewWorld() {
@@ -204,6 +204,14 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         row.addView(pScroll, lp(0, WRAP, 1f))
         speedCtl = SpeedControl(this) { s -> speed = s }
         row.addView(speedCtl, lp(WRAP, WRAP).apply { topMargin = dpi(8f) })
+        val thoughtsBtn = label("💭", 16f).apply {
+            gravity = Gravity.CENTER
+            setPadding(dpi(10f), dpi(6f), dpi(10f), dpi(6f))
+            fun paintIt() { alpha = if (game.showThoughts) 1f else 0.35f; background = rounded(0x66101418, 14f) }
+            paintIt()
+            setOnClickListener { game.showThoughts = !game.showThoughts; paintIt(); game.invalidate() }
+        }
+        row.addView(thoughtsBtn, lp(WRAP, WRAP).apply { topMargin = dpi(8f); leftMargin = dpi(6f) })
         top.addView(row, lp(MATCH, WRAP).apply { topMargin = dpi(4f) })
         val aScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         alertRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -434,6 +442,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         "Welcome to Averythin World" to "Your settlers have left their old home to make a new one. Each has a real past from this world's history, plus needs, feelings, memories, friends and dreams. You guide them; they decide how to live.",
         "The world remembers" to "Everything that happens is written into history: fights blow by blow, injuries and their causes, loves, deaths. Open the Chronicle to read it, see the map, and learn about other colonies, which live on without you.",
         "Meet your people" to "Tap a portrait at the top, or a person on the map, to see what they think and feel. Tap their card for health, mind, skills, relationships and memories.",
+        "Schedules and orders" to "In a person's Work tab: set a priority for each job (1 first, – never), paint their day into Work, Free and Sleep hours, or tap a job under Do now to force them onto it. The 💭 button toggles thought bubbles over their heads.",
         "Give them direction" to "With someone selected, tap a tree, bush, boulder or building plan to send them there. Or open Work and mark jobs that anyone can pick up.",
         "Make things" to "Lay out fields, dig sand and mine ore. Build a workbench, forge, kiln, loom, brewery or curing rack, then open Craft to give orders. Every tool, garment and ornament is made by someone, and remembers who.",
         "Build a home" to "Open Build and drag out a Room. Then add beds, a table and a stove. Rooms keep out the rain and hold heat, and nice rooms lift spirits.",
@@ -443,7 +452,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     )
 
     private fun showGuide(step: Int) {
-        if (step >= guideSteps.size) { guide.visibility = View.GONE; prefs.edit().putBoolean("guide_v6", true).apply(); return }
+        if (step >= guideSteps.size) { guide.visibility = View.GONE; prefs.edit().putBoolean("guide_v7", true).apply(); return }
         guide.removeAllViews()
         guide.visibility = View.VISIBLE
         guide.addView(label("${step + 1} / ${guideSteps.size}", 11f, Palette.ACCENT, true))

@@ -89,6 +89,14 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER }
     private val rect = RectF()
+    var showThoughts = true
+    private class Bubble { var text = ""; var start = 0L; var until = 0L; var nextPop = 0L }
+    private val bubbles = HashMap<Int, Bubble>()
+    private var lastPop = 0L
+    private var bubbleCount = 0
+    private val thoughtPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.ITALIC); textAlign = Paint.Align.CENTER
+    }
     private var orderMarkTile = -1
     private var orderMarkTime = 0L
 
@@ -522,7 +530,75 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
 
         drawLight(canvas, w)
         drawWeather(canvas, w, now)
+        bubbleCount = 0
+        if (showThoughts && zoom >= 0.5f) {
+            for (p in w.people) if (p.id != host.selectedId) drawThought(canvas, w, p, alpha, false, ts, now)
+            w.person(host.selectedId)?.let { drawThought(canvas, w, it, alpha, true, ts, now) }
+            if (bubbles.size > w.people.size + 8) bubbles.keys.retainAll(w.people.map { it.id }.toSet())
+        }
         drawFloaters(canvas, w, ts)
+    }
+
+    /** What a person is thinking, popping up over their head as the thought changes (and now and then again). */
+    private fun drawThought(c: Canvas, w: World, p: Person, alpha: Float, selected: Boolean, ts: Float, now: Long) {
+        if (p.body.dead || p.asleep || p.thought.isEmpty()) return
+        if (p.speechUntil > w.tick && p.speech.isNotEmpty()) return
+        val b = bubbles.getOrPut(p.id) { Bubble() }
+        val ms = 4200L + p.thought.length * 40L
+        if (b.text != p.thought) {
+            b.text = p.thought
+            b.start = max(now, lastPop + 500L)
+            lastPop = b.start
+            b.until = b.start + ms
+            b.nextPop = b.until + 24000L + (p.id * 3700L) % 16000L
+        } else if (now >= b.nextPop) {
+            b.start = max(now, lastPop + 500L)
+            lastPop = b.start
+            b.until = b.start + ms
+            b.nextPop = b.until + 26000L + (p.id * 3700L) % 16000L
+        }
+        var a = 1f
+        if (!selected) {
+            if (now < b.start || now > b.until) return
+            a = min(1f, min((now - b.start) / 250f, (b.until - now) / 500f))
+        }
+        val px = p.prevX + (p.x - p.prevX) * alpha
+        val py = p.prevY + (p.y - p.prevY) * alpha
+        val cx = sx(px); val cy = sy(py)
+        if (cx < -ts * 2 || cx > width + ts * 2 || cy < -ts * 2 || cy > height + ts * 2) return
+        if (!selected) { if (bubbleCount >= 4) return; bubbleCount++ }
+        val k = when { p.age < 1 -> 0.5f; p.age < 3 -> 0.62f; p.age < 13 -> 0.62f + 0.03f * (p.age - 3); p.age < 18 -> 0.96f; else -> 1f }
+        val size = max(context.dp(10.5f), ts * 0.26f)
+        thoughtPaint.textSize = size
+        val maxW = min(ts * 3.6f, width * 0.62f).coerceAtLeast(context.dp(120f))
+        val lines = ArrayList<String>()
+        var cur = ""
+        for (word in b.text.split(' ')) {
+            val t = if (cur.isEmpty()) word else "$cur $word"
+            if (thoughtPaint.measureText(t) > maxW && cur.isNotEmpty()) { lines.add(cur); cur = word } else cur = t
+        }
+        if (cur.isNotEmpty()) lines.add(cur)
+        while (lines.size > 3) lines.removeAt(lines.size - 1)
+        var tw = 0f
+        for (l in lines) tw = max(tw, thoughtPaint.measureText(l))
+        val padX = size * 0.8f; val padY = size * 0.55f
+        val lh = size * 1.18f
+        val bw = tw + padX * 2f; val bh = lines.size * lh + padY * 2f - (lh - size) * 0.2f
+        val tailTop = cy - ts * 0.72f * k
+        val bottom = tailTop - size * 1.5f
+        var left = cx - bw / 2f
+        left = left.coerceIn(context.dp(6f), max(context.dp(6f), width - bw - context.dp(6f)))
+        val ai = (a * 235).toInt()
+        paint.color = (ai shl 24) or 0x00FFFFFF
+        rect.set(left, bottom - bh, left + bw, bottom)
+        c.drawRoundRect(rect, size * 1.1f, size * 1.1f, paint)
+        // Trail of little bubbles down to the head.
+        c.drawCircle(cx - size * 0.1f, bottom + size * 0.45f, size * 0.42f, paint)
+        c.drawCircle(cx + size * 0.05f, bottom + size * 1.05f, size * 0.26f, paint)
+        c.drawCircle(cx + size * 0.12f, bottom + size * 1.5f, size * 0.15f, paint)
+        thoughtPaint.color = ((a * 255).toInt() shl 24) or 0x002B2F36
+        var ty = bottom - bh + padY + size
+        for (l in lines) { c.drawText(l, left + bw / 2f, ty, thoughtPaint); ty += lh }
     }
 
     /** Combat and injury text that rises and fades over the map. */
@@ -827,20 +903,12 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         paint.color = 0x44000000
         rect.set(cx - ts * 0.3f * k, yy(0.18f), cx + ts * 0.3f * k, yy(0.32f)); c.drawOval(rect, paint)
         if (lying) {
-            paint.color = p.color
-            rect.set(xx(-0.35f), yy(-0.08f), xx(0.2f), yy(0.2f)); c.drawRoundRect(rect, ts * 0.12f * k, ts * 0.12f * k, paint)
-            paint.color = p.skin; c.drawCircle(xx(0.3f), yy(0.05f), ts * 0.14f * k, paint)
-            if (p.hair > 0.8f) {
-                paint.color = hairCol
-                rect.set(xx(0.3f) - ts * 0.145f * k, yy(0.05f) - ts * 0.145f * k, xx(0.3f) + ts * 0.145f * k, yy(0.05f) + ts * 0.145f * k)
-                c.drawArc(rect, 90f, 180f, true, paint)
-            }
+            Figure.drawLying(c, p, paint, cx, yy(0.06f), ts * k, hairCol)
             text.textSize = ts * 0.35f
             text.color = if (p.body.downed) Palette.BAD else 0xFFB8C7FF.toInt()
             c.drawText(if (p.body.downed) "!" else "z", xx(0.35f), yy(-0.2f), text)
         } else {
-            paint.color = p.color
-            rect.set(xx(-0.22f), yy(-0.12f), xx(0.22f), yy(0.28f)); c.drawRoundRect(rect, ts * 0.14f * k, ts * 0.14f * k, paint)
+            Figure.drawStanding(c, p, paint, cx, yy(-0.12f), yy(0.28f), ts * k)
             val preg = p.pregnancy
             if (preg != null && preg.progress(w) > 0.3f) {
                 paint.color = p.color
@@ -854,11 +922,13 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                 val len = min(1f, p.hair / 30f) * ts * 0.34f * k
                 rect.set(hx - hr * 1.05f, hy - hr * 0.2f, hx + hr * 1.05f, hy + len); c.drawRoundRect(rect, hr * 0.6f, hr * 0.6f, paint)
             }
-            paint.color = p.skin; c.drawCircle(hx, hy, hr, paint)
+            val hsx = Figure.headScaleX(p)
+            paint.color = p.skin
+            rect.set(hx - hr * hsx, hy - hr, hx + hr * hsx, hy + hr); c.drawOval(rect, paint)
             if (p.hair > 0.8f) {
                 paint.color = hairCol
                 val cap = if (p.hair < 3f) 150f else 190f
-                rect.set(hx - hr * 1.05f, hy - hr * 1.05f, hx + hr * 1.05f, hy + hr * 1.05f)
+                rect.set(hx - hr * 1.05f * hsx, hy - hr * 1.05f, hx + hr * 1.05f * hsx, hy + hr * 1.05f)
                 c.drawArc(rect, 180f - (cap - 180f) / 2f, cap, true, paint)
             }
             if (p.beard > 0.3f && !p.female && p.age >= 15) {

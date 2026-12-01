@@ -10,6 +10,10 @@ import com.averythin.world.sim.BodyPart
 import com.averythin.world.sim.Gear
 import com.averythin.world.sim.Life
 import com.averythin.world.sim.Slot
+import com.averythin.world.sim.Duty
+import com.averythin.world.sim.Physique
+import com.averythin.world.sim.Routines
+import com.averythin.world.sim.WorkType
 import com.averythin.world.sim.ThingCat
 import com.averythin.world.sim.InjuryType
 import com.averythin.world.sim.Medicine
@@ -26,12 +30,18 @@ import com.averythin.world.sim.signed
 import kotlin.math.abs
 
 enum class Tab(val label: String) {
-    OVERVIEW("Overview"), HEALTH("Health"), MIND("Mind"), SKILLS("Skills"), ITEMS("Items"),
+    OVERVIEW("Overview"), WORK("Work"), HEALTH("Health"), MIND("Mind"), SKILLS("Skills"), ITEMS("Items"),
     PEOPLE("People"), PAST("Past"), MEMORIES("Memories"), DESIRES("Desires")
 }
 
 /** Fills [into] with the content of one inspector tab. */
-class Inspector(private val ctx: Context, private val onPlan: (Person, Procedure, com.averythin.world.sim.BodyPart?) -> Unit) {
+class Inspector(
+    private val ctx: Context,
+    private val onRefresh: () -> Unit = {},
+    private val onPlan: (Person, Procedure, com.averythin.world.sim.BodyPart?) -> Unit
+) {
+    private var brush = Duty.WORK
+
 
     private fun LinearLayout.add(v: android.view.View, top: Float = 0f) {
         val p = lp(MATCH, WRAP)
@@ -59,6 +69,7 @@ class Inspector(private val ctx: Context, private val onPlan: (Person, Procedure
         into.removeAllViews()
         when (tab) {
             Tab.OVERVIEW -> overview(into, world, p)
+            Tab.WORK -> work(into, world, p)
             Tab.HEALTH -> health(into, world, p)
             Tab.MIND -> mind(into, p)
             Tab.SKILLS -> skills(into, p)
@@ -103,12 +114,82 @@ class Inspector(private val ctx: Context, private val onPlan: (Person, Procedure
         }
     }
 
+    private fun chipRows(into: LinearLayout, chips: List<android.view.View>, perRow: Int) {
+        var row: LinearLayout? = null
+        for ((i, c) in chips.withIndex()) {
+            if (i % perRow == 0) { row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }; into.add(row!!, 6f) }
+            row!!.addView(c, lp(0, WRAP, 1f).apply { rightMargin = ctx.dpi(6f) })
+        }
+    }
+
+    private fun work(into: LinearLayout, world: World, p: Person) {
+        if (p.age < 13) {
+            line(into, "${p.name} is too young to be given work.", Palette.TEXT_DIM, 13f)
+            return
+        }
+        val r = p.routine
+        val now = r.forcedType
+        header(into, "DO NOW")
+        if (now != null) {
+            line(into, "Ordered to do ${now.label.lowercase()} — nothing else until released (unless starving or collapsing).", Palette.OK, 12f)
+            into.add(ctx.chip("Release ${p.name}") { Routines.force(world, p, null); onRefresh() }, 6f)
+        } else {
+            line(into, "Tap a job to force ${p.name} onto it, whatever the schedule or priorities say.", Palette.TEXT_DIM, 12f)
+        }
+        chipRows(into, WorkType.values().map { w ->
+            ctx.chip(w.label, now == w) { Routines.force(world, p, w); onRefresh() }.apply { textSize = 11.5f; setPadding(ctx.dpi(4f), ctx.dpi(7f), ctx.dpi(4f), ctx.dpi(7f)) }
+        }, 3)
+
+        header(into, "PRIORITY  (1 first … 4 last, – never)")
+        for (w in WorkType.values()) {
+            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            col.addView(ctx.label(w.label, 13.5f))
+            col.addView(ctx.label(w.blurb, 11f, Palette.TEXT_DIM))
+            row.addView(col, lp(0, WRAP, 1f))
+            val lv = r.level(w)
+            val sk = w.skill?.let { p.skill(it) }
+            if (sk != null && sk.passion == Passion.PASSIONATE) row.addView(ctx.label("★ ", 12f, Palette.ACCENT), lp(WRAP, WRAP))
+            val chip = ctx.chip(WorkType.LEVELS[lv], lv in 1..2) {
+                Routines.setLevel(p, w, (r.level(w) + 1) % 5); onRefresh()
+            }.apply { minWidth = ctx.dpi(44f) }
+            row.addView(chip, lp(WRAP, WRAP))
+            into.add(row, 7f)
+        }
+        line(into, "Tap a number to change it. ★ marks a passion.", Palette.TEXT_DIM, 11f, 6f)
+
+        header(into, "SCHEDULE")
+        line(into, Routines.describeSlots(p), Palette.TEXT_DIM, 12f)
+        val brushes = Duty.values().map { d ->
+            ctx.chip(d.label, brush == d) { brush = d; onRefresh() }.apply { textSize = 11.5f; setPadding(ctx.dpi(4f), ctx.dpi(7f), ctx.dpi(4f), ctx.dpi(7f)) }
+        }
+        chipRows(into, brushes, 4)
+        line(into, "Pick a brush, then tap hours to paint them.", Palette.TEXT_DIM, 11f, 6f)
+        for (rowStart in 0 until 24 step 6) {
+            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            for (h in rowStart until rowStart + 6) {
+                val d = r.slot(h)
+                val bg = when (d) { Duty.WORK -> 0xFF8A6A1E.toInt(); Duty.FREE -> 0xFF2E6B4F.toInt(); Duty.SLEEP -> 0xFF30406E.toInt(); else -> Palette.PANEL_LIGHT }
+                val cell = ctx.label("${if (h % 12 == 0) 12 else h % 12}${if (h < 12) "a" else "p"}\n${d.mark}", 11.5f, if (h == world.hour) Palette.ACCENT else Palette.TEXT, true).apply {
+                    gravity = Gravity.CENTER
+                    background = ctx.rounded(bg, 8f)
+                    setPadding(0, ctx.dpi(6f), 0, ctx.dpi(6f))
+                    setOnClickListener { Routines.setSlot(p, h, brush); onRefresh() }
+                }
+                row.addView(cell, lp(0, WRAP, 1f).apply { rightMargin = ctx.dpi(4f) })
+            }
+            into.add(row, 4f)
+        }
+        line(into, "Anything = the usual free choice · Work = jobs only · Free = rest and play · Sleep = in bed. The current hour is in gold.", Palette.TEXT_DIM, 11f, 6f)
+    }
+
     private fun feelWord(f: Float) = when {
         f < -5f -> "freezing"; f < 5f -> "cold"; f < 14f -> "cool"; f < 26f -> "comfortable"; f < 32f -> "warm"; else -> "hot"
     }
 
     private fun lifeLines(into: LinearLayout, world: World, p: Person) {
         header(into, "LIFE")
+        if (p.age >= 3) line(into, Physique.summary(p), Palette.TEXT_DIM, 12f, 1f)
         line(into, "${p.stage.label}, ${p.age} year${if (p.age == 1) "" else "s"} old", Palette.TEXT, 13f)
         if (p.age >= 1) {
             val beard = Life.beardWords(p)

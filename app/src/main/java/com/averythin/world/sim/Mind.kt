@@ -137,6 +137,8 @@ enum class MemoryKind(
     KILLED_BEAST("Killed a {what}", "I killed a {what}. I'll be telling that story for years.", 12f, Emotion.JOY, 72f, 2),
     HUNT_SUCCESS("Brought down a {what}", "A clean kill. The camp will eat.", 4f, Emotion.JOY, 10f, 2),
     BUTCHERED("Butchered a carcass", "I can still smell the blood.", -3f, Emotion.STRESS, 6f, 1),
+    FORCED_WORK("Was ordered to do {what}", "I'm being made to do this. Nobody asked me.", -6f, Emotion.ANGER, 14f, 2),
+    GOOD_SHAPE("Felt strong and fit", "I feel strong today.", 4f, Emotion.JOY, 10f, 1),
     HAD_BABY("Welcomed {what}", "{what} is here. I can hardly believe it.", 25f, Emotion.JOY, 240f, 2),
     LOST_BABY("Lost a baby", "I keep thinking of the baby we lost.", -30f, Emotion.SADNESS, 400f, 2),
     BABY_WELL("Looked after the little ones", "It's good to see the children well.", 3f, Emotion.JOY, 8f, 1),

@@ -792,7 +792,7 @@ object Beasts {
     // ------------------------------------------------------------ people hunting and butchering
 
     /** A hunting job for [p], or null. Score is comparable to other jobs. */
-    fun huntChoice(world: World, p: Person): Pair<Float, Action>? {
+    fun huntChoice(world: World, p: Person, forced: Boolean = false): Pair<Float, Action>? {
         if (p.age < 16 || p.sulking || p.body.manipulation < 0.5f || p.body.moving < 0.6f || p.pregnancy != null) return null
         val bow = Gear.bow(world, p)
         val weapon = Gear.weapon(world, p)
@@ -803,7 +803,7 @@ object Beasts {
         val larder = when (world.season) { Season.WINTER -> 3; Season.AUTUMN -> 8; Season.SUMMER -> 5; Season.SPRING -> 4 }
         val foodShort = world.food < ppl * larder + 3 * world.people.count { it.age < 3 }
         val keen = hunting.passion != Passion.NONE || hunting.level >= 2 || p.activeAmbition(AmbitionKind.MASTER_SKILL)?.skill == Skill.HUNTING
-        if (!foodShort && !keen && world.animals.none { it.marked }) return null
+        if (!forced && !foodShort && !keen && world.animals.none { it.marked }) return null
         var best: Animal? = null; var bestScore = -1000f
         for (a in world.animals) {
             if (a.hp <= 0f || a.state == AState.ATTACK) continue
@@ -824,7 +824,7 @@ object Beasts {
             if (sp == Species.RABBIT) sc -= 6f
             if (sp.dangerous) sc -= if (a.marked) 4f else 12f
             if (bow != null) sc += 6f
-            if (world.isNight && !p.has(Quirk.NIGHT_OWL)) sc -= 40f
+            if (!forced && world.isNight && !p.has(Quirk.NIGHT_OWL)) sc -= 40f
             if (p.has(Quirk.IDLER)) sc -= 12f
             if (sc > bestScore) { bestScore = sc; best = a }
         }

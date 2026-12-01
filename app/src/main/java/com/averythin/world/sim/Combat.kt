@@ -73,7 +73,7 @@ object Combat {
             return 0f
         }
 
-        var dmg = (2f + rng.nextFloat() * 4f) * mv.power * (1f + 0.04f * att.skill(Skill.ATHLETICS).level) * (0.3f + 0.7f * att.body.manipulation)
+        var dmg = (2f + rng.nextFloat() * 4f) * mv.power * (1f + 0.04f * att.skill(Skill.ATHLETICS).level) * (0.3f + 0.7f * att.body.manipulation) * Physique.punch(att)
         if (mv.weapon != null) { dmg *= 1.4f; mv.weapon.wear += 0.008f; if (mv.weapon.wear >= 1f) Gear.breakThing(world, att, mv.weapon) }
         if (mv.shove) {
             val down = rng.nextFloat() < 0.35f

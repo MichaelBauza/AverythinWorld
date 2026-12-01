@@ -109,13 +109,7 @@ class PortraitStrip(context: Context, private val onPick: (Person) -> Unit) : Vi
             c.save()
             val clip = android.graphics.Path(); clip.addCircle(cx, cy, rad, android.graphics.Path.Direction.CW); c.clipPath(clip)
             p.color = 0xFF2E3640.toInt(); c.drawCircle(cx, cy, rad, p)
-            p.color = person.color; r.set(cx - rad * 0.8f, cy + rad * 0.25f, cx + rad * 0.8f, cy + rad * 1.6f); c.drawOval(r, p)
-            p.color = person.skin; c.drawCircle(cx, cy - rad * 0.12f, rad * 0.42f, p)
-            if (person.hair > 0.8f) {
-                p.color = com.averythin.world.sim.Life.hairShade(person)
-                r.set(cx - rad * 0.46f, cy - rad * 0.12f - rad * 0.46f, cx + rad * 0.46f, cy - rad * 0.12f + rad * 0.46f)
-                c.drawArc(r, 175f, 190f, true, p)
-            }
+            Figure.drawBust(c, person, p, cx, cy, rad)
             c.restore()
             // Mood ring: colour by mood, length by how good it is.
             p.style = Paint.Style.STROKE; p.strokeWidth = 3 * d; p.strokeCap = Paint.Cap.ROUND

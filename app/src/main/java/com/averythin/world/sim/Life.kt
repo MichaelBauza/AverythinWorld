@@ -103,6 +103,8 @@ object Life {
         p.lastGroomTick = world.tick - rng.nextInt(2 * TICKS_PER_DAY)
         p.hydration = 0.8f + rng.nextFloat() * 0.15f
         p.body.vigor = vigorOf(p.age)
+        Routines.setup(p)
+        Physique.setup(world, p)
     }
 
     fun scissors(world: World, p: Person): Thing? =
@@ -162,6 +164,7 @@ object Life {
             if (p.asleep && tile.structure != Structure.BED && !tile.floored) f -= 1.5f   // the ground draws the heat out
         }
         if (p.asleep && tile.structure == Structure.BED) f += 1.5f
+        f += Physique.warmth(p)                                          // fat holds the heat in
         if (p.age < 3) f += 8f else if (p.age < 13) f += 3f            // little ones are wrapped up and kept close
         if (f < 10f) f -= 5f * p.sweat else f -= 3f * p.sweat * (if (p.hydration > 0.2f) 1f else 0.3f)
         return f
@@ -466,8 +469,11 @@ object Life {
     fun childToTend(world: World, p: Person): Pair<Person, Float>? {
         var best: Person? = null; var bestU = 0f
         for (c in world.people) {
-            if (c === p || c.age >= 3 || c.body.dead) continue
-            val low = min(c.need(Need.HUNGER), c.need(Need.HYGIENE) + 0.25f)
+            if (c === p || c.body.dead) continue
+            // Someone too hurt to stand can't feed themselves either.
+            val weak = c.age >= 3 && c.body.downed && c.need(Need.HUNGER) < 0.45f
+            if (c.age >= 3 && !weak) continue
+            val low = if (weak) c.need(Need.HUNGER) else min(c.need(Need.HUNGER), c.need(Need.HYGIENE) + 0.25f)
             if (low > 0.68f) continue
             if (world.tick - c.tendedTick < 90) continue
             if (Social.dist(p, c) > 45f) continue
@@ -483,6 +489,16 @@ object Life {
 
     /** A feed, a wash and some company for a baby or toddler. */
     fun tend(world: World, who: Person, c: Person) {
+        if (c.age >= 3) {
+            val got = world.takeNearest(who.tile, CarryKind.MEAL, 1) > 0 || world.takeNearest(who.tile, CarryKind.FOOD, 1) > 0
+            if (got) {
+                c.addNeed(Need.HUNGER, 0.6f)
+                world.log("${who.name} feeds ${c.name}, who is too hurt to stand.", LogKind.BODY)
+                who.remember(world, MemoryKind.BABY_WELL, scale = 0.6f)
+            }
+            c.tendedTick = world.tick
+            return
+        }
         var fed = false
         if (c.need(Need.HUNGER) < 0.85f) {
             val mother = world.person(c.motherId)
@@ -542,7 +558,7 @@ object Life {
                 if (now != before) {
                     p.ageNote = "${now.label} since year ${world.year}"
                     when (now) {
-                        LifeStage.TEEN -> world.chronicle("${p.fullName} turned thirteen.", 1, listOf(p), 8f)
+                        LifeStage.TEEN -> { Routines.setup(p); world.chronicle("${p.fullName} turned thirteen.", 1, listOf(p), 8f) }
                         LifeStage.ADULT -> {
                             world.log("${p.name} is a grown ${if (p.female) "woman" else "man"} now.", LogKind.SOCIAL)
                             world.chronicle("${p.fullName} came of age.", 2, listOf(p), 10f)
