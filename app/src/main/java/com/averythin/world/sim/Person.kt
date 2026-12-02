@@ -37,6 +37,7 @@ enum class ActionType(val label: String, val skill: Skill?) {
     EQUIP("Getting kit", null),
     DECORATE("Decorating", null),
     DRINK("Having a drink", null),
+    PLAY("Playing", null),
     SMOKE("Having a smoke", null),
     DRINK_WATER("Drinking water", null),
     GROOM("Grooming", null),

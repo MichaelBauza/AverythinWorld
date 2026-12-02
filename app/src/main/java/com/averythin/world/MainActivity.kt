@@ -50,6 +50,9 @@ import com.averythin.world.ui.Tool
 import com.averythin.world.ui.CraftPanel
 import com.averythin.world.sim.Crop
 import com.averythin.world.sim.Designation
+import com.averythin.world.sim.StoreGroup
+import com.averythin.world.sim.plotOf
+import com.averythin.world.sim.setPlotRefuse
 import com.averythin.world.sim.MAX_Z
 import com.averythin.world.sim.MIN_Z
 import com.averythin.world.ui.TouchAwareLayout
@@ -688,7 +691,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         "Schedules and orders" to "In a person's Work tab: set a priority for each job (1 first, – never), paint their day into Work, Free and Sleep hours, or tap a job under Do now to force them onto it. The 💭 button toggles thought bubbles over their heads.",
         "Light, shadow and roofs" to "The sun and moon cast shadows that swing across the day. Fires, hearths, busy benches and torches light the night, and walls, trees and people block their light. Rooms closed in by walls and doors are roofed automatically; tap a roof or select someone inside to lift it. Press the ☰ button (or Back) for the pause menu: save, load and sound.",
         "Give them direction" to "With someone selected, tap a tree, bush, boulder or building plan to send them there. Or open Work and mark jobs that anyone can pick up.",
-        "Make things" to "Lay out fields, dig sand and mine ore. Build a workbench, forge, kiln, loom, brewery or curing rack, then open Craft to give orders. Every tool, garment and ornament is made by someone, and remembers who.",
+        "Make things" to "Lay out fields, dig sand and mine ore. Build a crafting table, forge, kiln, loom, brewery or curing rack, then tap it to choose what to make there (toys, games and instruments too), or open Craft to see every order. Every tool, garment and ornament is made by someone, and remembers who.",
         "Build a home" to "Open Build and drag out a Room. Then add beds, a table and a stove. Rooms keep out the rain and hold heat, and nice rooms lift spirits.",
         "Life goes on" to "People age, grow hair, sweat in the heat and catch colds in the cold. Couples may have children, who need feeding and care for years before they can work. A mother must eat and drink well to carry a healthy baby. Elders slow down and eventually pass on.",
         "The wild" to "Deer, boar and rabbits roam the land, and wolves and bears prowl the edges. Anyone with a bow or a blade may hunt; tap an animal to mark it. Fights are told blow by blow. Armour, fire and company keep people alive. Butcher kills for meat and hides, then tan them into leather and fur.",
@@ -715,6 +718,12 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     override fun onPersonTapped(p: Person?) = select(p)
 
     override fun onTileTapped(i: Int) {
+        val st = world.tiles[i].structure
+        if (st != null && st.isBench && world.tiles[i].blueprint == null) {
+            openTray(Tray.NONE); sheet.visibility = View.GONE; tileCard.visibility = View.GONE; chronicle.root.visibility = View.GONE
+            craft.showBench(st)
+            return
+        }
         val info = describeTile(world, i)
         tileCard.removeAllViews()
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -729,8 +738,35 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
                 lp(WRAP, WRAP).apply { rightMargin = dpi(8f) })
             tileCard.addView(row, lp(MATCH, WRAP).apply { topMargin = dpi(10f) })
         }
+        if (world.tiles[i].stockpile) addStorageFilter(i)
         tileCard.visibility = View.VISIBLE
         chronicle.root.visibility = View.GONE
+    }
+
+    /** Chips to choose what this whole storage plot takes. A lit chip is stored here; a dim one is sent elsewhere. */
+    private fun addStorageFilter(i: Int) {
+        val w = world
+        val plot = w.plotOf(i)
+        val mask = w.tiles[i].refuse
+        tileCard.addView(label("Storage plot of ${plot.size} tile${if (plot.size == 1) "" else "s"}: tap to choose what is kept here. Anything refused is carried to another plot.",
+            12f, Palette.TEXT_DIM), lp(MATCH, WRAP).apply { topMargin = dpi(8f) })
+        val groups = StoreGroup.values()
+        var row: LinearLayout? = null
+        for ((n, g) in groups.withIndex()) {
+            if (n % 3 == 0) {
+                row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                tileCard.addView(row, lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
+            }
+            val on = mask and g.bit == 0
+            row!!.addView(chip(g.label, on) {
+                w.setPlotRefuse(i, w.tiles[i].refuse xor g.bit)
+                onTileTapped(i)
+            }, lp(WRAP, WRAP).apply { rightMargin = dpi(6f) })
+        }
+        val all = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        all.addView(chip("Take everything", mask == 0) { w.setPlotRefuse(i, 0); onTileTapped(i) }, lp(WRAP, WRAP).apply { rightMargin = dpi(6f) })
+        all.addView(chip("Take nothing", mask == StoreGroup.ALL) { w.setPlotRefuse(i, StoreGroup.ALL); onTileTapped(i) })
+        tileCard.addView(all, lp(MATCH, WRAP).apply { topMargin = dpi(8f) })
     }
 
     override fun onToast(text: String) = toast(text, Palette.ACCENT)

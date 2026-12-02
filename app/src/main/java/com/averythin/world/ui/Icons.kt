@@ -17,7 +17,7 @@ enum class Icon {
     PAUSE, PLAY, FF, FFF, WALL, STONE_WALL, DOOR, FLOOR, BED, TABLE, STOOL, TORCH, STOVE, HEARTH, ROOM, CHECK, HEART, CROSS, PERSON,
     ORE, IRON, SAND, GLASS, GRAIN, TOBACCO, FLAX, CLOTH, ALE, CIGAR, CIGARETTE,
     WORKBENCH, FORGE, KILN, LOOM, BREWERY, RACK, FIELD, SHOVEL, ITEM, ORDERS,
-    MEAT, HIDE, LEATHER, FUR, TANRACK, BOW, HUNT, STAIRS, LADDER, DIG_DOWN, LEVEL_UP, LEVEL_DOWN;
+    MEAT, HIDE, LEATHER, FUR, TANRACK, BOW, TOY, GAME, MUSIC, HUNT, STAIRS, LADDER, DIG_DOWN, LEVEL_UP, LEVEL_DOWN;
 
     companion object {
         fun forStructure(s: Structure): Icon = when (s) {
@@ -373,6 +373,21 @@ object Icons {
                 stroke(WOOD_C, sw * 1.2f); r.set(X(-2f), Y(3f), X(14f), Y(21f)); c.drawArc(r, -80f, 160f, false, p)
                 stroke(color, sw * 0.5f); c.drawLine(X(11.5f), Y(4.5f), X(11.5f), Y(19.5f), p)
                 stroke(color, sw * 0.8f); c.drawLine(X(6f), Y(12f), X(21f), Y(12f), p); c.drawLine(X(21f), Y(12f), X(18f), Y(9.5f), p); c.drawLine(X(21f), Y(12f), X(18f), Y(14.5f), p)
+            }
+            Icon.TOY -> {
+                fill(0xFFD9674C.toInt()); c.drawCircle(cx, cy, 8f * u, p)
+                stroke(0xFFF4E3C4.toInt(), sw * 0.7f); r.set(X(4f), Y(4f), X(20f), Y(20f)); c.drawArc(r, 200f, 120f, false, p)
+                c.drawLine(X(4.5f), Y(12f), X(19.5f), Y(12f), p)
+            }
+            Icon.GAME -> {
+                fill(0xFFB58B5C.toInt()); r.set(X(3f), Y(3f), X(21f), Y(21f)); c.drawRoundRect(r, 1.5f * u, 1.5f * u, p)
+                fill(0xFFE4CFA5.toInt())
+                for (a in 0..2) for (b in 0..2) if ((a + b) % 2 == 0) { r.set(X(5f + a * 4.7f), Y(5f + b * 4.7f), X(9.7f + a * 4.7f), Y(9.7f + b * 4.7f)); c.drawRect(r, p) }
+                fill(0xFF3A3028.toInt()); c.drawCircle(X(7.3f), Y(7.3f), 1.5f * u, p)
+            }
+            Icon.MUSIC -> {
+                fill(color); c.drawCircle(X(8f), Y(17f), 3.2f * u, p); c.drawCircle(X(17f), Y(15f), 3.2f * u, p)
+                stroke(color, sw * 0.9f); c.drawLine(X(11f), Y(17f), X(11f), Y(4f), p); c.drawLine(X(20f), Y(15f), X(20f), Y(3f), p); c.drawLine(X(11f), Y(4f), X(20f), Y(3f), p)
             }
             Icon.HUNT -> {
                 stroke(color, sw); c.drawCircle(cx, cy, 7f * u, p); c.drawCircle(cx, cy, 2f * u, p)

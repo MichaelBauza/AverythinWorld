@@ -61,6 +61,20 @@ object Recipes {
         Recipe("statuette", "Carve a statuette", Structure.WORKBENCH, listOf(CarryKind.STONE to 3), Skill.CARPENTRY, 3, 170, thing = ThingKind.STATUETTE),
 
         Recipe("bow", "Carve a bow", Structure.WORKBENCH, listOf(CarryKind.WOOD to 2, CarryKind.FIBRE to 1), Skill.CARPENTRY, 1, 130, thing = ThingKind.BOW),
+        Recipe("ball", "Stitch a ball", Structure.WORKBENCH, listOf(CarryKind.FIBRE to 2), Skill.CARPENTRY, 0, 70, thing = ThingKind.BALL,
+            blurb = "Stuffed and stitched for kicking about. Best with company."),
+        Recipe("toy_horse", "Carve a toy horse", Structure.WORKBENCH, listOf(CarryKind.WOOD to 2), Skill.CARPENTRY, 0, 80, thing = ThingKind.TOY_HORSE,
+            blurb = "A little wooden horse. Children love it."),
+        Recipe("dice", "Carve dice", Structure.WORKBENCH, listOf(CarryKind.WOOD to 1), Skill.CARPENTRY, 0, 50, thing = ThingKind.DICE,
+            blurb = "Bones, a cup and a bet of pride. Livelier with friends."),
+        Recipe("game_board", "Make a game board", Structure.WORKBENCH, listOf(CarryKind.WOOD to 3, CarryKind.STONE to 2), Skill.CARPENTRY, 1, 140, thing = ThingKind.GAME_BOARD,
+            blurb = "Board and stone pieces for a game of strategy."),
+        Recipe("flute", "Carve a flute", Structure.WORKBENCH, listOf(CarryKind.WOOD to 1), Skill.CARPENTRY, 1, 100, thing = ThingKind.FLUTE,
+            blurb = "A reed-thin pipe. Everyone nearby hears the tune."),
+        Recipe("drum", "Make a drum", Structure.WORKBENCH, listOf(CarryKind.WOOD to 3, CarryKind.HIDE to 1), Skill.CARPENTRY, 1, 130, thing = ThingKind.DRUM,
+            blurb = "A hide stretched over a hollow log. Loud, and good for a gathering."),
+        Recipe("lute", "Craft a lute", Structure.WORKBENCH, listOf(CarryKind.WOOD to 4, CarryKind.FIBRE to 2), Skill.CARPENTRY, 3, 220, thing = ThingKind.LUTE,
+            blurb = "Strung with twisted flax. Needs a practised hand."),
         Recipe("tan", "Tan hides", Structure.TANNING_RACK, listOf(CarryKind.HIDE to 2), Skill.TAILORING, 0, 120, CarryKind.LEATHER, 2,
             blurb = "Scrape, soak and cure raw hides into leather."),
         Recipe("cure_fur", "Cure pelts", Structure.TANNING_RACK, listOf(CarryKind.PELT to 2), Skill.TAILORING, 0, 140, CarryKind.FUR, 2,
@@ -174,6 +188,20 @@ object Craft {
         want("ale", ppl)
         want("cigarette", ppl * 2)
         if (world.people.any { it.skill(Skill.BREWING).level >= 4 }) want("cigar", max(2, ppl / 2))
+        // Something to do for fun, once there is a crafting table and wood to spare.
+        if (benchCount(world, Structure.WORKBENCH) > 0 && ppl >= 2) {
+            val spare = world.total(CarryKind.WOOD) >= 14
+            val carp = world.people.maxOfOrNull { it.skill(Skill.CARPENTRY).level } ?: 0
+            if (world.total(CarryKind.FIBRE) >= 2) want("ball", 1)
+            if (spare) {
+                want("dice", 1)
+                if (world.people.any { it.age < 10 }) want("toy_horse", 1)
+                if (carp >= 1 && ppl >= 3) want("flute", 1)
+                if (carp >= 1 && ppl >= 3 && world.total(CarryKind.STONE) >= 6) want("game_board", 1)
+                if (carp >= 1 && ppl >= 4 && world.total(CarryKind.HIDE) >= 1) want("drum", 1)
+                if (carp >= 3 && ppl >= 4 && world.total(CarryKind.FIBRE) >= 2) want("lute", 1)
+            }
+        }
         // Something nice for the rooms people live in.
         val decorHave = world.things.values.count { it.kind.cat == ThingCat.DECOR }
         val homes = world.rooms.values.count { it.tiles.size >= 5 && it.role != "Workshop" && it.role != "Storeroom" }
@@ -313,7 +341,7 @@ object Gear {
                     else if (newA > curA * 1.25f && newA - curA > 0.02f) v = 8f + (newA - curA) * 60f
                     if (cur != null && cur.kind.cat == ThingCat.CLOTHING && k.warmth < cur.kind.warmth * 0.5f && k.armor < 0.15f) v = 0f
                 }
-                ThingCat.DECOR -> {}
+                ThingCat.DECOR, ThingCat.TOY -> {}
             }
             if (v <= 0f) continue
             v -= world.dist(p.tile, t.tile) * 0.25f
@@ -385,6 +413,7 @@ object Gear {
             ThingCat.ARMOUR -> setOf(Occupation.HUNTER, Occupation.CRAFTER)
             ThingCat.WEAPON -> if (k.ranged) setOf(Occupation.HUNTER, Occupation.CRAFTER) else setOf(Occupation.SMITH)
             ThingCat.TOOL -> setOf(Occupation.SMITH)
+            ThingCat.TOY -> setOf(Occupation.CRAFTER)
             else -> setOf(Occupation.CRAFTER)
         }
         val town = origin?.id ?: ownerFig.colony

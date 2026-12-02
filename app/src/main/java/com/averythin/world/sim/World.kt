@@ -522,7 +522,7 @@ class World(val seed: Long) : Serializable {
         val work = t.feature == Feature.TREE || t.feature == Feature.BUSH || t.feature == Feature.BOULDER || t.cell.mineable || t.designation == Designation.DIG_DOWN ||
             t.blueprint != null || t.designation == Designation.DECONSTRUCT || t.structure == Structure.STOVE ||
             t.structure?.isBench == true || t.crop != null || t.designation == Designation.DIG ||
-            (t.itemCount > 0 && !t.stockpile) || (t.thing >= 0 && !t.stockpile && things[t.thing]?.placed != true)
+            (t.itemCount > 0 && (!t.stockpile || !t.takes(t.item))) || (t.thing >= 0 && (!t.stockpile || !t.takesThings()) && things[t.thing]?.placed != true)
         val type = if (work) OrderType.WORK else OrderType.MOVE
         if (type == OrderType.MOVE && !t.passable) return
         if (type == OrderType.WORK && (t.cell.mineable || t.designation == Designation.DIG_DOWN) && t.designation == Designation.NONE) t.designation = if (t.cell.mineable) Designation.MINE else t.designation

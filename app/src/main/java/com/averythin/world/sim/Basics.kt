@@ -79,7 +79,7 @@ enum class Structure(
     LADDER("Ladder", 3, 0, 70, false, 0f, false, "A cheap, slow way up to the floor above."),
     STOVE("Stove", 2, 6, 150, true, 0f, false, "Cooks berries into meals. Needs a cook."),
     HEARTH("Hearth", 0, 8, 150, true, 1.5f, false, "Warms the room it is in."),
-    WORKBENCH("Workbench", 6, 0, 140, true, 0f, false, "Carpentry and carving: clubs, statuettes."),
+    WORKBENCH("Crafting table", 6, 0, 140, true, 0f, false, "Tap it to choose what to make: clubs, bows, statuettes, and games, toys and instruments for fun."),
     FORGE("Forge", 2, 10, 220, true, 0f, false, "Smelts ore into iron and forges tools and weapons."),
     KILN("Glass kiln", 0, 8, 200, true, 0f, false, "Melts sand into glass and blows it into vessels."),
     LOOM("Loom", 6, 0, 160, true, 0f, false, "Weaves flax into cloth and sews clothing."),
@@ -121,6 +121,7 @@ class Tile(var terrain: Terrain) : Serializable {
     var itemCount: Int = 0
     var itemQuality: Float = 0.5f   // for meals
     var stockpile: Boolean = false
+    var refuse: Int = 0             // StoreGroup bits this storage tile will not take (0 = takes everything)
     var room: Int = -1              // room id, -1 = outdoors
 
     var cell: Cell = Cell.AIR
@@ -216,6 +217,28 @@ enum class CarryKind(val label: String, val stackMax: Int, val value: Int = 1) {
     ALE("ale", 30, 5), CIGAR("cigars", 30, 12), CIGARETTE("cigarettes", 40, 2),
     COAL("coal", 50, 2), GEM("gems", 20, 30),
     MEAT("raw meat", 40, 3), HIDE("hides", 30, 4), PELT("pelts", 30, 8), LEATHER("leather", 30, 8), FUR("cured fur", 30, 14)
+}
+
+/** What a storage plot can be told to take or refuse. */
+enum class StoreGroup(val label: String, val kinds: List<CarryKind>) {
+    FOOD("Food", listOf(CarryKind.FOOD, CarryKind.MEAL, CarryKind.MEAT, CarryKind.GRAIN)),
+    WOOD("Wood", listOf(CarryKind.WOOD)),
+    STONE("Stone & coal", listOf(CarryKind.STONE, CarryKind.COAL)),
+    METAL("Ore & iron", listOf(CarryKind.ORE, CarryKind.IRON)),
+    GLASS("Sand & glass", listOf(CarryKind.SAND, CarryKind.GLASS)),
+    CLOTH("Flax & cloth", listOf(CarryKind.FIBRE, CarryKind.CLOTH)),
+    HIDES("Hides & leather", listOf(CarryKind.HIDE, CarryKind.PELT, CarryKind.LEATHER, CarryKind.FUR)),
+    DRINK("Ale & smokes", listOf(CarryKind.ALE, CarryKind.CIGAR, CarryKind.CIGARETTE, CarryKind.LEAF)),
+    GEMS("Gems", listOf(CarryKind.GEM)),
+    GOODS("Tools, clothes & toys", emptyList());
+
+    val bit: Int get() = 1 shl ordinal
+
+    companion object {
+        private val byKind = HashMap<CarryKind, StoreGroup>().also { m -> for (g in values()) for (k in g.kinds) m[k] = g }
+        fun of(k: CarryKind): StoreGroup? = byKind[k]
+        val ALL: Int = values().fold(0) { a, g -> a or g.bit }
+    }
 }
 
 /** A dead animal lying where it fell, waiting for someone to butcher it. */

@@ -297,6 +297,7 @@ object Ai {
             }
             if (p.age >= 13) decorTask(world, p)?.let { act -> opts.add(Option(30f, "decorate") { reserve(world, p, act) }) }
         }
+        playOption(world, p, f, s)?.let { opts.add(it) }
         indulgeOption(world, p, false)?.let { opts.add(it) }
         indulgeOption(world, p, true)?.let { opts.add(it) }
 
@@ -371,8 +372,8 @@ object Ai {
                     t.crop != null && t.cropGrowth < 0f -> ActionType.SOW
                     t.designation == Designation.DIG || t.designation == Designation.DIG_DOWN -> ActionType.DIG
                     t.cell.mineable -> ActionType.MINE
-                    t.itemCount > 0 && !t.stockpile -> ActionType.HAUL
-                    t.thing >= 0 && !t.stockpile -> ActionType.HAUL
+                    t.itemCount > 0 && (!t.stockpile || !t.takes(t.item)) -> ActionType.HAUL
+                    t.thing >= 0 && (!t.stockpile || !t.takesThings()) -> ActionType.HAUL
                     else -> return null
                 }
                 if (type == ActionType.BUILD) {
@@ -585,8 +586,8 @@ object Ai {
                 t.feature == Feature.TREE && (t.designation == Designation.CHOP || ((autoWood || only == WorkType.WOOD) && dCamp < (if (world.fireLit) 20f else 32f))) -> ActionType.CHOP
                 t.feature == Feature.BUSH && t.berries > 0 && (t.designation == Designation.HARVEST || ((autoFood || only == WorkType.FORAGE) && dCamp < 22f)) -> ActionType.HARVEST
                 t.feature == Feature.BOULDER && (t.designation == Designation.MINE || (t.vein && ironWanted && dCamp < 34f) || (only == WorkType.MINING && dCamp < 34f)) -> ActionType.MINE
-                t.itemCount > 0 && !t.stockpile && t.blueprint == null && storable[t.item.ordinal] -> ActionType.HAUL
-                t.thing >= 0 && !t.stockpile && thingStore && world.thing(t.thing)?.let { it.placed || it.owner >= 0 } == false -> ActionType.HAUL
+                t.itemCount > 0 && (!t.stockpile || !t.takes(t.item)) && t.blueprint == null && storable[t.item.ordinal] -> ActionType.HAUL
+                t.thing >= 0 && (!t.stockpile || !t.takesThings()) && thingStore && world.thing(t.thing)?.let { it.placed || it.owner >= 0 } == false -> ActionType.HAUL
                 else -> continue
             }
             val wt = WorkType.of(type)
@@ -769,6 +770,7 @@ object Ai {
             ActionType.EQUIP -> equip(world, p, a)
             ActionType.DECORATE -> decorate(world, p, a)
             ActionType.DRINK, ActionType.SMOKE -> indulge(world, p, a)
+            ActionType.PLAY -> play(world, p, a)
             ActionType.TREAT -> treat(world, p, a)
             ActionType.DRINK_WATER -> {
                 if (a.stage == 0) { if (walkTo(world, p, a, a.target, true)) { a.stage = 1; a.duration = 14 } }
@@ -845,12 +847,10 @@ object Ai {
         if (++a.timer < a.duration) return
         val (kind, n) = yieldOf(t.cell, st.level)
         val cell = t.cell
-        if (kind != CarryKind.NONE) {
-            if (p.carry != CarryKind.NONE) dropCarry(world, p)
-            p.carry = kind; p.carryAmount = n
-            p.carryQuality = clamp(0.35f + 0.03f * st.level + world.rng.nextFloat() * 0.2f, 0.1f, 1f)
-        }
+        val q = clamp(0.35f + 0.03f * st.level + world.rng.nextFloat() * 0.2f, 0.1f, 1f)
         world.openCell(a.target, p)
+        // What the rock held falls where it was cut, to be hauled away like anything else lying about.
+        if (kind != CarryKind.NONE) world.dropNear(a.target, kind, n, q)
         if (cell == Cell.GEMS) world.log("${p.name} dug out ${if (n > 1) "$n gems" else "a gem"}.", LogKind.WORK)
         Gear.wearTool(world, p, Skill.MINING, 0.005f)
         if (st.passion == Passion.PASSIONATE || p.has(Quirk.WORKHORSE)) p.remember(world, MemoryKind.GOOD_WORK)
@@ -875,12 +875,9 @@ object Ai {
         if (p.body.dead || p.body.downed) return
         if (++a.timer < a.duration) return
         val (kind, n) = yieldOf(world.tiles[below].cell, st.level)
-        if (kind != CarryKind.NONE) {
-            if (p.carry != CarryKind.NONE) dropCarry(world, p)
-            p.carry = kind; p.carryAmount = n
-            p.carryQuality = clamp(0.35f + 0.03f * st.level + world.rng.nextFloat() * 0.2f, 0.1f, 1f)
-        }
+        val q = clamp(0.35f + 0.03f * st.level + world.rng.nextFloat() * 0.2f, 0.1f, 1f)
         world.digDown(a.target, p)
+        if (kind != CarryKind.NONE) world.dropNear(onLevel(a.target, iz(a.target) - 1), kind, n, q)
         Gear.wearTool(world, p, Skill.MINING, 0.005f)
         p.remember(world, MemoryKind.BUILT_SOMETHING, what = "a stair down")
         world.cancelAction(p)
@@ -1024,7 +1021,7 @@ object Ai {
     private fun haulThing(world: World, p: Person, a: Action) {
         val t = world.tiles[a.target]
         val th = world.thing(t.thing)
-        if (th == null || t.stockpile || th.placed || th.owner >= 0) { world.cancelAction(p); return }
+        if (th == null || (t.stockpile && t.takesThings()) || th.placed || th.owner >= 0) { world.cancelAction(p); return }
         if (p.carry != CarryKind.NONE || p.carryThing >= 0) { dropCarry(world, p); return }
         if (!walkTo(world, p, a, a.target, false)) return
         world.pickUpThing(th, p)
@@ -1035,7 +1032,7 @@ object Ai {
     private fun haul(world: World, p: Person, a: Action) {
         val t = world.tiles[a.target]
         if (t.itemCount <= 0 && t.thing >= 0) { haulThing(world, p, a); return }
-        if (t.itemCount <= 0 || t.stockpile) { world.cancelAction(p); return }
+        if (t.itemCount <= 0 || (t.stockpile && t.takes(t.item))) { world.cancelAction(p); return }
         if (p.carry != CarryKind.NONE) { dropCarry(world, p); return }
         if (!walkTo(world, p, a, a.target, false)) return
         val k = t.item; val q = t.itemQuality
@@ -1380,6 +1377,65 @@ object Ai {
         val room = world.roomAt(a.aux)
         world.log("${p.name} set ${th.indefinite()} in the ${room?.role?.lowercase() ?: "camp"}.", LogKind.WORK)
         world.cancelAction(p)
+    }
+
+    // ================================================================ toys, games and music
+
+    /** Whoever is at [th] right now, playing with it. */
+    private fun playersAt(world: World, th: Thing, except: Person?): Int =
+        world.people.count { it !== except && it.action?.type == ActionType.PLAY && it.action?.aux == th.id }
+
+    private fun playOption(world: World, p: Person, f: Float, s: Float): Option? {
+        if (p.sulking || p.body.moving < 0.4f || p.body.downed || world.tick % 3L != p.id.toLong() % 3L) return null
+        var best: Thing? = null; var bestSc = 0f
+        for (th in world.things.values) {
+            val k = th.kind
+            if (k.cat != ThingCat.TOY || th.owner >= 0 || th.tile < 0 || p.age < k.minAge) continue
+            if (p.failedTargets.containsKey(th.tile) || iz(th.tile) != p.z) continue
+            val d = world.dist(p.tile, th.tile)
+            if (d > 45f) continue
+            val crowd = playersAt(world, th, p)
+            if (crowd >= max(2, k.players + 1)) continue
+            val company = world.people.count { it !== p && !it.asleep && !it.body.downed && Social.dist(it, p) < 5f }
+            var sc = (1 - f) * (1 - f) * 52f * k.joy + (if (p.age < 13) 22f else 0f)
+            sc += th.effective * 6f - d * 0.25f
+            if (k.players >= 2) sc += if (company > 0 || crowd > 0) 12f else -14f
+            if (k.music) sc += 4f + 10f * max(0f, p.personality.openness)
+            sc += 8f * (1 - s) * (if (company > 0 || crowd > 0) 1f else 0f)
+            if (p.age < 13) sc += 8f * (1 - f)
+            if (world.hour < 7 || world.hour > 22) sc -= 25f
+            if (sc > bestSc) { bestSc = sc; best = th }
+        }
+        val th = best ?: return null
+        if (bestSc < 16f) return null
+        return Option(bestSc, "play") { Action(ActionType.PLAY, th.tile).also { it.aux = th.id } }
+    }
+
+    private fun play(world: World, p: Person, a: Action) {
+        val th = world.thing(a.aux)
+        if (th == null || th.owner >= 0 || th.tile < 0) { world.cancelAction(p); return }
+        if (a.stage == 0) {
+            if (walkTo(world, p, a, th.tile, true)) { a.stage = 1; a.timer = 0; a.duration = 40 + world.rng.nextInt(40); p.path = null }
+            return
+        }
+        val k = th.kind
+        val friends = world.people.filter { it !== p && !it.asleep && !it.body.downed && Social.dist(it, p) < 5f }
+        // A bit of fun every few minutes, more with company and craftsmanship.
+        val per = (0.012f + 0.01f * k.joy) * (0.8f + 0.5f * th.effective) * (if (k.players >= 2 && (friends.isNotEmpty() || playersAt(world, th, p) > 0)) 1.5f else 1f)
+        p.addNeed(Need.FUN, per)
+        if (friends.isNotEmpty()) p.addNeed(Need.SOCIAL, 0.004f + 0.004f * friends.size.coerceAtMost(3))
+        if (k.music && a.timer % 10 == 0) {
+            for (o in friends) if (o.action?.type != ActionType.SLEEP) {
+                o.addNeed(Need.FUN, 0.02f)
+                if (a.timer == 0 || o.memories.none { it.kind == MemoryKind.HEARD_MUSIC && world.tick - it.tick < 3L * TICKS_PER_HOUR }) o.remember(world, MemoryKind.HEARD_MUSIC, what = k.title, scale = 0.6f + 0.5f * th.effective)
+            }
+        }
+        th.wear = min(1f, th.wear + 0.00004f * (if (k.players >= 2) 2f else 1f))
+        if (++a.timer >= a.duration) {
+            p.remember(world, MemoryKind.PLAYED_TOY, what = k.title, scale = 0.7f + 0.5f * th.effective + (if (friends.isNotEmpty()) 0.3f else 0f))
+            if (friends.isNotEmpty() && world.rng.nextInt(3) == 0) world.log("${p.name} played ${k.title} with ${friends.first().name}.", LogKind.SOCIAL)
+            p.action = null
+        }
     }
 
     // ================================================================ drink and smoke

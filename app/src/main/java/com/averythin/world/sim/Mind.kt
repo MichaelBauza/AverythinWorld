@@ -117,6 +117,8 @@ enum class MemoryKind(
     NOTHING_TO_WEAR("Had nothing proper to wear", "I have nothing decent to wear.", -5f, Emotion.SADNESS, 10f, 1),
     MADE_FINE("Made {what}", "I'm proud of that {what}.", 7f, Emotion.JOY, 24f, 2),
     MADE_POORLY("Made {what}", "That {what} came out badly. How embarrassing.", -4f, Emotion.SADNESS, 10f, 2),
+    PLAYED_TOY("Played with the {what}", "Playing is the best part of the day.", 5f, Emotion.JOY, 6f, 2),
+    HEARD_MUSIC("Heard someone play the {what}", "Good music lifts the heart.", 3f, Emotion.JOY, 5f, 2),
     ADMIRED_DECOR("Admired the {what}", "The {what} makes the room feel finer.", 3f, Emotion.JOY, 6f, 2),
     HAD_DRINK("Enjoyed a drink", "A drink takes the edge off.", 6f, Emotion.JOY, 8f, 1),
     HAD_SMOKE("Enjoyed a smoke", "Nothing beats a good smoke.", 5f, Emotion.JOY, 6f, 1),

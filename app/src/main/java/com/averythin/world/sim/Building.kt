@@ -20,7 +20,41 @@ fun World.total(k: CarryKind): Int {
 fun World.canHold(i: Int, k: CarryKind): Boolean {
     val t = tiles[i]
     if (!t.passable || t.crop != null || t.blueprint?.blocks == true || t.structure != null && t.structure != Structure.STOOL) return false
+    if (t.stockpile && t.refuse != 0) { val g = StoreGroup.of(k); if (g != null && t.refuse and g.bit != 0) return false }
     return (t.itemCount == 0 && t.thing < 0) || (t.item == k && t.itemCount < k.stackMax)
+}
+
+/** True when this storage tile is allowed to hold kind [k]. Non-storage tiles take anything. */
+fun Tile.takes(k: CarryKind): Boolean {
+    if (!stockpile || refuse == 0) return true
+    val g = StoreGroup.of(k) ?: return true
+    return refuse and g.bit == 0
+}
+
+fun Tile.takesThings(): Boolean = !stockpile || refuse and StoreGroup.GOODS.bit == 0
+
+/** Every storage tile joined to [i] (same level, side by side): one storage plot. */
+fun World.plotOf(i: Int): List<Int> {
+    if (!tiles[i].stockpile) return emptyList()
+    val out = ArrayList<Int>(); val seen = HashSet<Int>(); val q = ArrayDeque<Int>()
+    q.add(i); seen.add(i)
+    while (q.isNotEmpty()) {
+        val c = q.removeFirst(); out.add(c)
+        val x = ix(c); val y = iy(c); val z = iz(c)
+        for ((dx, dy) in listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)) {
+            val nx = x + dx; val ny = y + dy
+            if (!inMap(nx, ny)) continue
+            val j = idx(nx, ny, z)
+            if (tiles[j].stockpile && seen.add(j)) q.add(j)
+        }
+    }
+    return out
+}
+
+/** Change what a whole storage plot refuses. Items already lying there that it now refuses are carried out by haulers. */
+fun World.setPlotRefuse(i: Int, mask: Int) {
+    for (j in plotOf(i)) tiles[j].refuse = mask
+    stockDirty = true
 }
 
 /** Put items on a tile. Returns how many did NOT fit. */
@@ -95,6 +129,15 @@ fun World.setStockpile(i: Int, on: Boolean): Boolean {
     val t = tiles[i]
     if (on && (!t.terrain.passable || t.structure?.blocks == true || t.feature.blocks)) return false
     t.stockpile = on
+    if (on) {
+        // A new tile joins its neighbour's rules.
+        val x = ix(i); val y = iy(i); val z = iz(i)
+        for ((dx, dy) in listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)) {
+            if (!inMap(x + dx, y + dy)) continue
+            val n = tiles[idx(x + dx, y + dy, z)]
+            if (n.stockpile) { t.refuse = n.refuse; break }
+        }
+    } else t.refuse = 0
     return true
 }
 

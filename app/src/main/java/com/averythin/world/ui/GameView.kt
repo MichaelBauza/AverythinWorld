@@ -1072,6 +1072,9 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         com.averythin.world.sim.ThingKind.SHIRT, com.averythin.world.sim.ThingKind.TROUSERS, com.averythin.world.sim.ThingKind.SHOES,
         com.averythin.world.sim.ThingKind.HAT, com.averythin.world.sim.ThingKind.COAT -> Icon.CLOTH
         com.averythin.world.sim.ThingKind.BOW -> Icon.BOW
+        com.averythin.world.sim.ThingKind.BALL, com.averythin.world.sim.ThingKind.TOY_HORSE -> Icon.TOY
+        com.averythin.world.sim.ThingKind.DICE, com.averythin.world.sim.ThingKind.GAME_BOARD -> Icon.GAME
+        com.averythin.world.sim.ThingKind.FLUTE, com.averythin.world.sim.ThingKind.DRUM, com.averythin.world.sim.ThingKind.LUTE -> Icon.MUSIC
         com.averythin.world.sim.ThingKind.LEATHER_JERKIN, com.averythin.world.sim.ThingKind.FUR_MANTLE,
         com.averythin.world.sim.ThingKind.LEATHER_CAP, com.averythin.world.sim.ThingKind.LEATHER_BOOTS -> Icon.LEATHER
         else -> Icon.ITEM

@@ -7,7 +7,7 @@ import kotlin.math.min
 /** Where a piece of clothing sits on the body. */
 enum class Slot(val label: String) { HEAD("Head"), BODY("Body"), OUTER("Outer layer"), LEGS("Legs"), FEET("Feet"), ARMOUR("Armour"), HELM("Helm") }
 
-enum class ThingCat(val label: String) { TOOL("Tool"), WEAPON("Weapon"), CLOTHING("Clothing"), DECOR("Decoration"), ARMOUR("Armour") }
+enum class ThingCat(val label: String) { TOOL("Tool"), WEAPON("Weapon"), CLOTHING("Clothing"), DECOR("Decoration"), ARMOUR("Armour"), TOY("Toy or instrument") }
 
 /**
  * Everything a person can make that stays a single, individual object.
@@ -28,7 +28,11 @@ enum class ThingKind(
     val swing: String = "swings",
     val strike: String = "strikes",
     val armor: Float = 0f,
-    val ranged: Boolean = false
+    val ranged: Boolean = false,
+    val joy: Float = 0f,           // how much fun an hour with it is worth
+    val music: Boolean = false,    // heard by everyone nearby
+    val players: Int = 1,          // 2+ means it is best with company
+    val minAge: Int = 0
 ) {
     AXE("axe", "iron", ThingCat.TOOL, 22, listOf(Skill.WOODCUTTING)),
     PICKAXE("pickaxe", "iron", ThingCat.TOOL, 26, listOf(Skill.MINING)),
@@ -57,7 +61,15 @@ enum class ThingKind(
 
     GLASS_VASE("glass vase", "glass", ThingCat.DECOR, 40, beauty = 2.2f),
     GOBLET("goblet", "glass", ThingCat.DECOR, 22, beauty = 1.2f),
-    STATUETTE("statuette", "stone", ThingCat.DECOR, 45, beauty = 2.6f);
+    STATUETTE("statuette", "stone", ThingCat.DECOR, 45, beauty = 2.6f),
+
+    BALL("ball", "", ThingCat.TOY, 10, joy = 1.3f, players = 2),
+    TOY_HORSE("toy horse", "wooden", ThingCat.TOY, 12, joy = 1.5f, minAge = 0),
+    DICE("set of dice", "", ThingCat.TOY, 8, joy = 1.2f, players = 2, minAge = 8),
+    GAME_BOARD("game board", "", ThingCat.TOY, 30, joy = 1.9f, players = 2, minAge = 8),
+    FLUTE("flute", "wooden", ThingCat.TOY, 22, joy = 1.5f, music = true, minAge = 8),
+    DRUM("drum", "hide", ThingCat.TOY, 28, joy = 1.6f, music = true, players = 2, minAge = 6),
+    LUTE("lute", "wooden", ThingCat.TOY, 48, joy = 2.0f, music = true, minAge = 10);
 
     val pair: Boolean get() = this == SHOES || this == TROUSERS || this == LEATHER_BOOTS
     val title: String get() = if (material.isEmpty()) label else "$material $label"
@@ -147,7 +159,7 @@ fun World.thingSpot(i: Int, stockOnly: Boolean = false): Int {
 
 fun World.canHoldThing(i: Int): Boolean {
     val t = tiles[i]
-    return t.passable && t.thing < 0 && t.itemCount == 0 && t.blueprint?.blocks != true && (t.structure == null || t.structure == Structure.STOOL)
+    return t.takesThings() && t.passable && t.thing < 0 && t.itemCount == 0 && t.blueprint?.blocks != true && (t.structure == null || t.structure == Structure.STOOL)
 }
 
 /** Put a thing down on or near tile [i]. */
