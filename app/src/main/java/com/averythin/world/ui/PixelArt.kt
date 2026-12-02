@@ -26,7 +26,8 @@ class PixelArt(private val p: Paint) {
         return x and 0x7fffffff
     }
 
-    fun snap(v: Float): Float = floor(v / u) * u
+    /** Round to the nearest pixel edge. (Rounding, not flooring: a tile corner that is a hair under a whole pixel must not drop a pixel.) */
+    fun snap(v: Float): Float = floor(v / u + 0.5f) * u
 
     /** How many art pixels wide a tile is. */
     fun grid(ts: Float): Int = (ts / u + 0.5f).toInt().coerceIn(8, 48)

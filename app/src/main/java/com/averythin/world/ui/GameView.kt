@@ -228,6 +228,9 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
     // While the pixel layer is drawn, tiles sit on whole art pixels: the camera is snapped to the pixel grid and the
     // leftover sub-pixel shift is applied when the finished image is placed on screen, so nothing swims while panning.
     private var layerOn = false
+    /** Text and badges are drawn after the pixel layer is scaled up, so they stay sharp. */
+    private val deferred = ArrayList<(Canvas) -> Unit>()
+    private fun later(c: Canvas, op: (Canvas) -> Unit) { if (layerOn) deferred.add(op) else op(c) }
     private var lcx = 0f; private var lcy = 0f; private var lbx = 0f; private var lby = 0f
     private fun sx(wx: Float) = if (layerOn) (wx - lcx) * tilePx + lbx else (wx - camX) * tilePx + width / 2f
     private fun sy(wy: Float) = if (layerOn) (wy - lcy) * tilePx + lby else (wy - camY) * tilePx + height / 2f
@@ -678,6 +681,12 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             layerOn = false
             paint.isAntiAlias = true
             Icons.crisp(false)
+            if (deferred.isNotEmpty()) {
+                screen.save(); screen.translate(shiftX, shiftY)
+                for (op in deferred) op(screen)
+                screen.restore()
+                deferred.clear()
+            }
         }
         // Room labels while building
         if (buildView && zoom > 0.6f) for (room in w.rooms.values) {
@@ -1149,14 +1158,14 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         if (k == CarryKind.NONE) return
         val icon = Icon.forCarry(k)
         Icons.draw(c, icon, cx, cy - ts * 0.05f, ts * 0.7f, Color.WHITE)
-        if (zoom > 0.7f) {
+        if (zoom > 0.7f) later(c) { d ->
             text.textSize = ts * 0.28f
             val tw = text.measureText("$n") + ts * 0.12f
             paint.color = 0xCC15181C.toInt()
             rect.set(cx + ts * 0.42f - tw, cy + ts * 0.12f, cx + ts * 0.44f, cy + ts * 0.44f)
-            c.drawRoundRect(rect, ts * 0.1f, ts * 0.1f, paint)
+            d.drawRoundRect(rect, ts * 0.1f, ts * 0.1f, paint)
             text.color = Color.WHITE
-            c.drawText("$n", cx + ts * 0.43f - tw / 2f, cy + ts * 0.38f, text)
+            d.drawText("$n", cx + ts * 0.43f - tw / 2f, cy + ts * 0.38f, text)
         }
     }
 
@@ -1291,22 +1300,25 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             paint.color = 0xFFFF2020.toInt()
             c.drawCircle(cx - ts * 0.22f, cy - ts * 0.42f, ts * 0.065f, paint)
         }
-        if (zoom > 0.6f) {
+        if (zoom > 0.6f) later(c) { d ->
             text.textSize = max(context.dp(9f), ts * 0.28f)
             text.color = 0xAA000000.toInt()
-            c.drawText(p.name, cx + 1, cy + ts * 0.62f + 1, text)
+            d.drawText(p.name, cx + 1, cy + ts * 0.62f + 1, text)
             text.color = if (selected) Palette.ACCENT else Color.WHITE
-            c.drawText(p.name, cx, cy + ts * 0.62f, text)
+            d.drawText(p.name, cx, cy + ts * 0.62f, text)
         }
         if (p.speechUntil > w.tick && p.speech.isNotEmpty()) {
-            text.textSize = max(context.dp(10f), ts * 0.32f)
-            val tw = text.measureText(p.speech) + ts * 0.3f
-            val bx = cx; val by = cy - ts * 0.85f
-            rect.set(bx - tw / 2, by - text.textSize, bx + tw / 2, by + text.textSize * 0.35f)
-            paint.color = 0xF2FFFFFF.toInt()
-            c.drawRoundRect(rect, ts * 0.15f, ts * 0.15f, paint)
-            text.color = 0xFF222222.toInt()
-            c.drawText(p.speech, bx, by, text)
+            val said = p.speech
+            later(c) { d ->
+                text.textSize = max(context.dp(10f), ts * 0.32f)
+                val tw = text.measureText(said) + ts * 0.3f
+                val bx = cx; val by = cy - ts * 0.85f
+                rect.set(bx - tw / 2, by - text.textSize, bx + tw / 2, by + text.textSize * 0.35f)
+                paint.color = 0xF2FFFFFF.toInt()
+                d.drawRoundRect(rect, ts * 0.15f, ts * 0.15f, paint)
+                text.color = 0xFF222222.toInt()
+                d.drawText(said, bx, by, text)
+            }
         }
     }
 
