@@ -369,7 +369,7 @@ object Ai {
                     t.structure == Structure.STOVE -> ActionType.COOK
                     t.structure?.isBench == true -> ActionType.CRAFT
                     t.crop != null && t.cropGrowth >= 1f -> ActionType.REAP
-                    t.crop != null && t.cropGrowth < 0f -> ActionType.SOW
+                    t.crop != null && t.cropGrowth < 0f && Farming.worthSowing(world, t.crop!!) -> ActionType.SOW
                     t.designation == Designation.DIG || t.designation == Designation.DIG_DOWN -> ActionType.DIG
                     t.cell.mineable -> ActionType.MINE
                     t.itemCount > 0 && (!t.stockpile || !t.takes(t.item)) -> ActionType.HAUL
@@ -574,7 +574,7 @@ object Ai {
                 t.structure == Structure.STOVE && (needMeals || (only == WorkType.COOKING && world.berries + world.total(CarryKind.MEAT) >= 1)) -> ActionType.COOK
                 t.structure?.isBench == true && benchBill.getOrPut(t.structure!!) { Craft.nextBill(world, t.structure!!, p) } != null -> ActionType.CRAFT
                 t.crop != null && t.cropGrowth >= 1f -> ActionType.REAP
-                t.crop != null && t.cropGrowth < 0f && world.season != Season.WINTER -> ActionType.SOW
+                t.crop != null && t.cropGrowth < 0f && Farming.worthSowing(world, t.crop!!) -> ActionType.SOW
                 t.designation == Designation.DIG_DOWN -> {
                     if (world.canDigDown(i) == null && (t.floodOk || Levels.waterRisk(world, onLevel(i, iz(i) - 1)) < 3)) ActionType.DIG else continue
                 }

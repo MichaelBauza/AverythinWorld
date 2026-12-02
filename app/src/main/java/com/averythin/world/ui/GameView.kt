@@ -1054,6 +1054,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             Crop.GRAIN -> if (ripe) 0xFFE6C15A.toInt() else 0xFF8DBE4E.toInt()
             Crop.TOBACCO -> if (ripe) 0xFF7BA350.toInt() else 0xFF5E9A45.toInt()
             Crop.FLAX -> if (ripe) 0xFF7DA6F0.toInt() else 0xFF6CA05A.toInt()
+            Crop.ROOTS -> if (ripe) 0xFFB5733C.toInt() else 0xFF5FA050.toInt()
         }
         paint.color = col
         for (a in 0..2) for (b in 0..1) {

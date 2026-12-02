@@ -110,6 +110,16 @@ class World(val seed: Long) : Serializable {
     var campY = MAP_H / 2
     var passableCount = 1
     var snowSeenThisWinter = false
+    var dryDays = 0
+    var rainedToday = false
+    var spoiledToday = 0
+
+    /** A rough guess at tonight's coldest outdoor temperature, with early and late frosts at the edges of winter. */
+    fun minTempTonight(): Float {
+        val d = (day - 1) % DAYS_PER_SEASON
+        val edge = if (season == Season.AUTUMN && d >= 6) -4f else if (season == Season.SPRING && d <= 2) -3f else 0f
+        return season.baseTemp + climate + weather.tempMod - 6f + edge
+    }
     var nextId = 0
 
     // ------------------------------------------------------------ time
@@ -299,10 +309,13 @@ class World(val seed: Long) : Serializable {
         }
 
         // Crops grow in the warm months.
-        val growth = when (season) { Season.SPRING -> 1f; Season.SUMMER -> 1.25f; Season.AUTUMN -> 0.6f; Season.WINTER -> 0f } * (if (weather.wet) 1.1f else 1f)
-        if (growth > 0f) for (t in tiles) {
+        Farming.hourly(this)
+        for (i in tiles.indices) {
+            val t = tiles[i]
             val c = t.crop ?: continue
-            if (t.cropGrowth in 0f..0.999f) t.cropGrowth = (t.cropGrowth + growth / (c.days * 24f)).coerceAtMost(1f)
+            if (t.cropGrowth !in 0f..0.999f) continue
+            val growth = Farming.growth(this, i, c)
+            if (growth > 0f) t.cropGrowth = (t.cropGrowth + growth / (c.days * 24f)).coerceAtMost(1f)
         }
         // Wear, fine clothes and habits.
         for (p in people) {
@@ -338,6 +351,7 @@ class World(val seed: Long) : Serializable {
 
     private fun daily() {
         Craft.autoBills(this)
+        Farming.daily(this)
         Beasts.daily(this)
         Life.daily(this)
         for (p in people) Physique.daily(this, p)

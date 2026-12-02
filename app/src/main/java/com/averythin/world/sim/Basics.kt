@@ -50,10 +50,14 @@ enum class Designation(val label: String) {
 }
 
 /** What a farm plot grows. */
-enum class Crop(val label: String, val yields: CarryKind, val days: Float, val perPlot: Int) {
-    GRAIN("Grain", CarryKind.GRAIN, 7f, 6),
-    TOBACCO("Tobacco", CarryKind.LEAF, 8f, 4),
-    FLAX("Flax", CarryKind.FIBRE, 6f, 6)
+enum class Crop(val label: String, val yields: CarryKind, val days: Float, val perPlot: Int,
+                val spring: Float, val summer: Float, val autumn: Float, val winter: Float, val hardy: Boolean, val note: String) {
+    GRAIN("Grain", CarryKind.GRAIN, 7f, 6, 1f, 1.25f, 0.6f, 0f, false, "Likes spring and summer. Frost kills young plants."),
+    TOBACCO("Tobacco", CarryKind.LEAF, 8f, 4, 0.6f, 1.45f, 0.4f, 0f, false, "Loves summer heat. Frost kills young plants."),
+    FLAX("Flax", CarryKind.FIBRE, 6f, 6, 1.2f, 1f, 0.5f, 0f, false, "Quick in spring. Frost kills young plants."),
+    ROOTS("Roots", CarryKind.FOOD, 6f, 7, 0.9f, 1f, 0.9f, 0.12f, true, "Hardy food crop: survives frost, grows slowly even in winter.");
+
+    fun rate(s: Season): Float = when (s) { Season.SPRING -> spring; Season.SUMMER -> summer; Season.AUTUMN -> autumn; Season.WINTER -> winter }
 }
 
 /** Things people can build. Floors sit under other things; everything else occupies the tile. */
@@ -211,7 +215,7 @@ enum class Passion(val label: String, val learn: Float) {
 }
 
 enum class CarryKind(val label: String, val stackMax: Int, val value: Int = 1) {
-    NONE("", 0), FOOD("berries", 40), WOOD("wood", 50), STONE("stone", 50), MEAL("meals", 30, 4),
+    NONE("", 0), FOOD("berries and roots", 40), WOOD("wood", 50), STONE("stone", 50), MEAL("meals", 30, 4),
     ORE("iron ore", 50, 3), IRON("iron", 40, 8), SAND("sand", 50, 1), GLASS("glass", 30, 7),
     GRAIN("grain", 50, 2), LEAF("tobacco leaf", 40, 3), FIBRE("flax", 50, 2), CLOTH("cloth", 40, 6),
     ALE("ale", 30, 5), CIGAR("cigars", 30, 12), CIGARETTE("cigarettes", 40, 2),

@@ -915,7 +915,7 @@ object Beasts {
         val rate = when (world.season) { Season.SUMMER -> 0.05f; Season.WINTER -> 0.008f; else -> 0.025f }
         for (i in world.tiles.indices) {
             val t = world.tiles[i]
-            if (t.item == CarryKind.MEAT && t.itemCount > 0 && world.rng.nextFloat() < rate * t.itemCount.coerceAtMost(8)) {
+            if (t.item == CarryKind.MEAT && t.itemCount > 0 && world.rng.nextFloat() < rate * Farming.shelter(world, i) * t.itemCount.coerceAtMost(8)) {
                 world.takeItemAt(i, CarryKind.MEAT, 1)
             }
         }

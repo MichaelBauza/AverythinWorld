@@ -50,7 +50,7 @@ enum class Icon {
             CarryKind.COAL -> ORE; CarryKind.GEM -> GLASS
             CarryKind.NONE -> MEAL
         }
-        fun forCrop(c: Crop): Icon = when (c) { Crop.GRAIN -> GRAIN; Crop.TOBACCO -> TOBACCO; Crop.FLAX -> FLAX }
+        fun forCrop(c: Crop): Icon = when (c) { Crop.GRAIN -> GRAIN; Crop.TOBACCO -> TOBACCO; Crop.FLAX -> FLAX; Crop.ROOTS -> BERRY }
         fun forWeather(w: Weather, night: Boolean): Icon = when (w) {
             Weather.CLEAR -> if (night) MOON else SUN
             Weather.CLOUDY -> CLOUD

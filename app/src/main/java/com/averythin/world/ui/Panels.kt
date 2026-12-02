@@ -109,7 +109,11 @@ fun describeTile(w: World, i: Int): TileInfo {
                 t.cropGrowth >= 1f -> "Ripe: ready to harvest (about ${c.perPlot} ${c.yields.label})."
                 else -> "Growing: ${(t.cropGrowth * 100).toInt()}% of the way to harvest."
             })
-            if (w.season == com.averythin.world.sim.Season.WINTER) lines.add("Nothing grows in winter.")
+            lines.add(c.note)
+            if (w.season == com.averythin.world.sim.Season.WINTER && c.winter <= 0f) lines.add("Nothing grows in winter.")
+            if (c.rate(w.season) > 0f) lines.add("This season: ${(c.rate(w.season) * 100).toInt()}% growth speed.")
+            if (w.dryDays >= 5) lines.add(if (com.averythin.world.sim.Farming.irrigated(w, i)) "A dry spell, but water is close by." else "Dry spell: ${w.dryDays} days without rain. Growth is stunted.")
+            if (!c.hardy && w.minTempTonight() < 3f && t.cropGrowth in 0f..0.999f) lines.add("Frost is likely tonight and may kill it.")
             actions.add(TileAction("Plough under", Icon.REMOVE) { w.setField(i, null) })
             for (o in Crop.values()) if (o != c) actions.add(TileAction(o.label, Icon.forCrop(o)) { w.setField(i, o) })
         }
