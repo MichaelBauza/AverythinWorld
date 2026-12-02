@@ -23,6 +23,7 @@ import com.averythin.world.sim.Feature
 import com.averythin.world.sim.Person
 import com.averythin.world.sim.Structure
 import com.averythin.world.sim.Crop
+import com.averythin.world.sim.setDoorMode
 import com.averythin.world.sim.Recipes
 import com.averythin.world.sim.Thing
 import com.averythin.world.sim.ThingCat
