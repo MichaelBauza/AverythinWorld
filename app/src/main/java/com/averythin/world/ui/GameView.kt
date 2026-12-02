@@ -1019,6 +1019,20 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         return next
     }
 
+    /** Walls, other doors and solid rock all hem a doorway in. */
+    private fun hemmedAt(w: World, x: Int, y: Int, z: Int): Boolean = inMap(x, y) && w.tiles[idx(x, y, z)].let { it.isWallLike || it.cell.solid }
+    private fun openAt(w: World, x: Int, y: Int, z: Int): Boolean = inMap(x, y) && w.tiles[idx(x, y, z)].let { !it.isWallLike && !it.cell.solid && (it.passable || it.terrain != Terrain.AIR) }
+
+    /** True when the door's leaf lies east-west: the wall runs east-west and people pass north-south. Works from the surroundings, so it is right however the door was placed. */
+    private fun doorAcross(w: World, x: Int, y: Int, z: Int): Boolean {
+        val ew = (if (hemmedAt(w, x - 1, y, z)) 1 else 0) + (if (hemmedAt(w, x + 1, y, z)) 1 else 0)
+        val ns = (if (hemmedAt(w, x, y - 1, z)) 1 else 0) + (if (hemmedAt(w, x, y + 1, z)) 1 else 0)
+        if (ew != ns) return ew > ns
+        val openNS = openAt(w, x, y - 1, z) || openAt(w, x, y + 1, z)
+        val openEW = openAt(w, x - 1, y, z) || openAt(w, x + 1, y, z)
+        return openNS && !openEW
+    }
+
     private fun wallAt(w: World, x: Int, y: Int, z: Int): Boolean = inMap(x, y) && w.tiles[idx(x, y, z)].isWallLike
 
     private fun drawStructure(c: Canvas, w: World, i: Int, s: Structure, cx: Float, cy: Float, ts: Float, now: Long) {
@@ -1065,7 +1079,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             }
             Structure.DOOR -> {
                 val x = ix(i); val y = iy(i); val z = iz(i)
-                val horiz = (wallAt(w, x - 1, y, z) || wallAt(w, x + 1, y, z)) && !(wallAt(w, x, y - 1, z) || wallAt(w, x, y + 1, z))
+                val horiz = doorAcross(w, x, y, z)
                 val mode = w.tiles[i].doorMode
                 val open = doorOpenness(w, i, mode)
                 // The doorway: a dark threshold with a frame post at each end.
