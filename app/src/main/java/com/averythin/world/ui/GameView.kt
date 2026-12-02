@@ -2,6 +2,7 @@ package com.averythin.world.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -87,6 +88,7 @@ interface GameHost {
     var followId: Int
     var viewLevel: Int
     val gameSpeed: Int
+    val pixelArt: Boolean
     val frameAlpha: Float
     fun onLevelChanged()
     fun onFloodRisk(tiles: List<Int>, designation: Designation)
@@ -113,6 +115,11 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER }
     private val rect = RectF()
+    private val pa = PixelArt(paint)
+    private var lowBmp: Bitmap? = null
+    private var lowCanvas: Canvas? = null
+    private val upPaint = Paint().apply { isFilterBitmap = false; isAntiAlias = false }
+    private val upRect = RectF()
     var showThoughts = true
     private val lighting = Lighting()
     private val roofAlpha = HashMap<Int, Float>()
@@ -400,11 +407,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             if (t.terrain != Terrain.AIR) {
                 paint.color = terrainColor(t.terrain, i, season)
                 c.drawRect(l, tp, l + ts + 1, tp + ts + 1, paint)
-                if (t.terrain == Terrain.WATER) {
-                    paint.color = 0x2EFFFFFF
-                    val wave = sin((now / 650.0 + x * 0.7 + y * 0.4)).toFloat()
-                    c.drawRect(l + ts * 0.2f, tp + ts * (0.45f + wave * 0.1f), l + ts * 0.7f, tp + ts * (0.5f + wave * 0.1f), paint)
-                }
+                pa.ground(c, t.terrain, season, i, l, tp, ts, now)
                 return
             }
             // Open air: a faint view of whatever lies one level down.
@@ -419,33 +422,11 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         }
         paint.color = cellColor(cell, i)
         c.drawRect(l, tp, l + ts + 1, tp + ts + 1, paint)
-        when (cell) {
-            Cell.WATER -> {
-                paint.color = 0x2EFFFFFF
-                val wave = sin((now / 650.0 + x * 0.7 + y * 0.4)).toFloat()
-                c.drawRect(l + ts * 0.2f, tp + ts * (0.45f + wave * 0.1f), l + ts * 0.7f, tp + ts * (0.5f + wave * 0.1f), paint)
-            }
-            Cell.OPEN -> {
-                paint.color = 0x14000000
-                c.drawRect(l + ts * 0.1f, tp + ts * 0.1f, l + ts * 0.9f, tp + ts * 0.9f, paint)
-            }
-            Cell.IRON_ORE, Cell.COAL, Cell.GEMS, Cell.ROCK, Cell.DIRT, Cell.SAND -> {
-                val h = hash(i * 3 + 1)
-                // Texture speckles
-                paint.color = 0x18000000
-                c.drawCircle(l + ts * (0.2f + (h and 7) / 12f), tp + ts * (0.2f + ((h shr 3) and 7) / 12f), ts * 0.08f, paint)
-                if (cell == Cell.IRON_ORE || cell == Cell.COAL || cell == Cell.GEMS) {
-                    paint.color = when (cell) { Cell.IRON_ORE -> 0xFFD08A4E.toInt(); Cell.COAL -> 0xFF15181B.toInt(); else -> 0xFF6BE0F2.toInt() }
-                    for (k in 0 until 4) {
-                        val hh = hash(i * 11 + k * 5)
-                        c.drawCircle(l + ts * (0.2f + (hh and 15) / 24f), tp + ts * (0.2f + ((hh shr 4) and 15) / 24f), ts * (if (cell == Cell.GEMS) 0.055f else 0.075f), paint)
-                    }
-                }
-                // A lit edge on the side that faces an open cell, so tunnels read as cut into the rock.
-                if (inMap(x, y + 1) && !w.tiles[idx(x, y + 1, lv)].cell.solid) { paint.color = 0x55000000; c.drawRect(l, tp + ts * 0.86f, l + ts + 1, tp + ts + 1, paint) }
-                if (inMap(x, y - 1) && !w.tiles[idx(x, y - 1, lv)].cell.solid) { paint.color = 0x22FFFFFF; c.drawRect(l, tp, l + ts + 1, tp + ts * 0.08f, paint) }
-            }
-            Cell.AIR -> {}
+        pa.rockCell(c, cell, season, i, l, tp, ts, now)
+        if (cell.solid) {
+            // A lit edge on the side that faces an open cell, so tunnels read as cut into the rock.
+            if (inMap(x, y + 1) && !w.tiles[idx(x, y + 1, lv)].cell.solid) { paint.color = 0x55000000; c.drawRect(l, tp + ts * 0.86f, l + ts + 1, tp + ts + 1, paint) }
+            if (inMap(x, y - 1) && !w.tiles[idx(x, y - 1, lv)].cell.solid) { paint.color = 0x22FFFFFF; c.drawRect(l, tp, l + ts + 1, tp + ts * 0.08f, paint) }
         }
     }
 
@@ -467,10 +448,27 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         return Color.rgb((Color.red(base) + v).coerceIn(0, 255), (Color.green(base) + v).coerceIn(0, 255), (Color.blue(base) + v).coerceIn(0, 255))
     }
 
-    override fun onDraw(canvas: Canvas) {
-        if (!host.ready) { canvas.drawColor(0xFF1A1E23.toInt()); return }
+    override fun onDraw(screen: Canvas) {
+        if (!host.ready) { screen.drawColor(0xFF1A1E23.toInt()); return }
         val w = host.world
         val ts = tilePx
+        // The world itself is drawn small and scaled up without smoothing, so every pixel is a crisp block.
+        var canvas: Canvas = screen
+        val pixelMode = host.pixelArt
+        var pk = 1f
+        if (pixelMode) {
+            pk = max(2f, Math.round(ts / 20f).toFloat())
+            val lw = kotlin.math.ceil(width / pk).toInt() + 1; val lh = kotlin.math.ceil(height / pk).toInt() + 1
+            val old = lowBmp
+            if (old == null || old.width != lw || old.height != lh) {
+                old?.recycle()
+                val nb = Bitmap.createBitmap(lw, lh, Bitmap.Config.ARGB_8888)
+                lowBmp = nb; lowCanvas = Canvas(nb)
+            }
+            canvas = lowCanvas!!
+            canvas.save(); canvas.scale(1f / pk, 1f / pk)
+        }
+        pa.u = pk
         canvas.drawColor(0xFF1A1E23.toInt())
         val x0 = max(0, floor(worldX(0f)).toInt()); val x1 = min(MAP_W - 1, floor(worldX(width.toFloat())).toInt())
         val y0 = max(0, floor(worldY(0f)).toInt()); val y1 = min(MAP_H - 1, floor(worldY(height.toFloat())).toInt())
@@ -486,8 +484,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             drawCell(canvas, w, t, i, x, y, l, tp, ts, now, season)
             if (t.floored) {
                 paint.color = 0xFFC4925C.toInt(); canvas.drawRect(l, tp, l + ts + 1, tp + ts + 1, paint)
-                paint.color = 0x22000000
-                for (k in 1..2) canvas.drawRect(l, tp + ts * k / 3f, l + ts, tp + ts * k / 3f + ts * 0.03f, paint)
+                pa.planks(canvas, i, l, tp, ts)
             }
             val m = w.moist[i].toInt()
             if (m > 0 && !t.water && t.cell != Cell.WATER) {
@@ -497,17 +494,13 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             if (t.water) {
                 paint.color = 0xB03F74AD.toInt()
                 canvas.drawRect(l, tp, l + ts + 1, tp + ts + 1, paint)
-                paint.color = 0x38FFFFFF
-                val wave = sin((now / 500.0 + x * 0.9 + y * 0.5)).toFloat()
-                canvas.drawRect(l + ts * 0.15f, tp + ts * (0.4f + wave * 0.1f), l + ts * 0.75f, tp + ts * (0.46f + wave * 0.1f), paint)
+                pa.water(canvas, i, l, tp, ts, now)
             }
-            t.crop?.let { drawField(canvas, it, t.cropGrowth, l, tp, ts, season) }
+            t.crop?.let { drawField(canvas, it, t.cropGrowth, l, tp, ts, season, i) }
             if (t.stockpile) {
                 paint.color = 0x22FFE08A
                 canvas.drawRect(l + ts * 0.04f, tp + ts * 0.04f, l + ts * 0.96f, tp + ts * 0.96f, paint)
-                paint.style = Paint.Style.STROKE; paint.strokeWidth = ts * 0.03f; paint.color = 0x55FFE08A
-                canvas.drawRect(l + ts * 0.08f, tp + ts * 0.08f, l + ts * 0.92f, tp + ts * 0.92f, paint)
-                paint.style = Paint.Style.FILL
+                pa.border(canvas, l, tp, ts, 1, 0x66FFE08A)
             }
         }
         // Room overlay while building
@@ -543,29 +536,34 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                 else canvas.translate(amp * ts * 0.05f, -kotlin.math.abs(amp) * ts * 0.02f)
             }
             when (t.feature) {
-                Feature.TREE -> drawTree(canvas, cx, cy, ts, season)
+                Feature.TREE -> drawTree(canvas, cx, cy, ts, season, i)
                 Feature.BUSH -> {
-                    paint.color = if (season == Season.WINTER) 0xFF5D6B55.toInt() else 0xFF3E7A35.toInt()
-                    canvas.drawCircle(cx, cy, ts * 0.33f, paint)
+                    val base = if (season == Season.WINTER) 0xFF5D6B55.toInt() else 0xFF3E7A35.toInt()
+                    val u = pa.u
+                    pa.ellipse(canvas, cx, cy + u, ts * 0.34f, ts * 0.3f, pa.shade(base, 0.7f))
+                    pa.ellipse(canvas, cx, cy, ts * 0.33f, ts * 0.29f, base)
+                    pa.ellipse(canvas, cx - ts * 0.09f, cy - ts * 0.09f, ts * 0.12f, ts * 0.09f, 0x2EFFFFFF)
+                    for (k in 0 until 4) { val g = pa.hs(i * 7 + k); pa.dot(canvas, cx - ts * 0.22f + (g % 9) * ts * 0.05f, cy - ts * 0.18f + ((g ushr 8) % 7) * ts * 0.05f, if (k % 2 == 0) 0x30000000 else 0x24FFFFFF) }
                     if (t.berries > 0) {
-                        paint.color = 0xFFE04563.toInt()
                         for (k in 0 until t.berries) {
                             val a = k * 2.1f
-                            canvas.drawCircle(cx + kotlin.math.cos(a) * ts * 0.17f, cy + sin(a) * ts * 0.17f, ts * 0.06f, paint)
+                            val bx = cx + kotlin.math.cos(a) * ts * 0.17f; val by = cy + sin(a) * ts * 0.17f
+                            pa.dot(canvas, bx, by, 0xFFE04563.toInt(), 1, 1)
+                            pa.dot(canvas, bx, by - u, 0xFFFF9AAE.toInt(), 1, 1)
                         }
                     }
                 }
                 Feature.BOULDER -> {
-                    paint.color = 0xFF6F6F6A.toInt()
-                    rect.set(cx - ts * 0.4f, cy - ts * 0.3f, cx + ts * 0.4f, cy + ts * 0.35f)
-                    canvas.drawRoundRect(rect, ts * 0.2f, ts * 0.2f, paint)
-                    paint.color = 0x33FFFFFF
-                    canvas.drawCircle(cx - ts * 0.12f, cy - ts * 0.1f, ts * 0.12f, paint)
+                    val u = pa.u
+                    pa.ellipse(canvas, cx, cy + ts * 0.05f, ts * 0.4f, ts * 0.31f, 0xFF4F4F4B.toInt())
+                    pa.ellipse(canvas, cx, cy, ts * 0.38f, ts * 0.29f, 0xFF6F6F6A.toInt())
+                    pa.ellipse(canvas, cx - ts * 0.1f, cy - ts * 0.1f, ts * 0.17f, ts * 0.1f, 0x30FFFFFF)
+                    pa.dot(canvas, cx + ts * 0.1f, cy - ts * 0.05f, 0x44000000, 3, 1); pa.dot(canvas, cx + ts * 0.1f + u * 2, cy - ts * 0.05f + u, 0x44000000, 1, 2)
+                    pa.dot(canvas, cx - ts * 0.2f, cy + ts * 0.1f, 0x30000000, 2, 1)
                     if (t.vein) {
-                        paint.color = 0xFFE0A458.toInt()
-                        canvas.drawCircle(cx + ts * 0.14f, cy + ts * 0.05f, ts * 0.065f, paint)
-                        canvas.drawCircle(cx - ts * 0.05f, cy + ts * 0.17f, ts * 0.05f, paint)
-                        canvas.drawCircle(cx + ts * 0.2f, cy - ts * 0.12f, ts * 0.045f, paint)
+                        pa.dot(canvas, cx + ts * 0.14f, cy + ts * 0.05f, 0xFFE0A458.toInt(), 2, 2)
+                        pa.dot(canvas, cx - ts * 0.05f, cy + ts * 0.17f, 0xFFE0A458.toInt(), 2, 1)
+                        pa.dot(canvas, cx + ts * 0.2f, cy - ts * 0.12f, 0xFFF6D28B.toInt(), 1, 1)
                     }
                 }
                 Feature.CAMPFIRE -> drawFire(canvas, cx, cy, ts, w.fireLit, now)
@@ -629,6 +627,37 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             }
         }
 
+        for (p in w.dead) {
+            if (p.z != lv) continue
+            val cx = sx(p.x); val cy = sy(p.y)
+            if (cx < -ts || cx > width + ts || cy < -ts || cy > height + ts) continue
+            paint.color = 0xFF555555.toInt()
+            rect.set(cx - ts * 0.35f, cy - ts * 0.1f, cx + ts * 0.25f, cy + ts * 0.15f)
+            canvas.drawRoundRect(rect, ts * 0.1f, ts * 0.1f, paint)
+            paint.color = 0xFF9A9A9A.toInt()
+            canvas.drawCircle(cx + ts * 0.32f, cy + ts * 0.02f, ts * 0.12f, paint)
+        }
+
+        val levelBase = (lv + GROUND) * LEVEL_TILES
+        for (i in levelBase until levelBase + LEVEL_TILES) {
+            val cc = w.tiles[i].carcass ?: continue
+            val cx = sx(ix(i) + 0.5f); val cy = sy(iy(i) + 0.5f)
+            if (cx < -ts || cx > width + ts || cy < -ts || cy > height + ts) continue
+            drawCarcass(canvas, cc.species, cx, cy, ts)
+        }
+        val alpha = host.frameAlpha
+        if (lv == 0) for (a in w.animals) drawAnimal(canvas, a, alpha, ts)
+        for (p in w.people) if (p.z == lv) drawPerson(canvas, w, p, alpha, p.id == host.selectedId, ts)
+
+        updateRoofs(w, now, buildView)
+        if (lv >= 0) drawRoofs(canvas, w, x0, y0, x1, y1, ts)
+        if (pixelMode) {
+            canvas.restore()
+            val bmp = lowBmp!!
+            upRect.set(0f, 0f, bmp.width * pk, bmp.height * pk)
+            screen.drawBitmap(bmp, null, upRect, upPaint)
+            canvas = screen
+        }
         // Room labels while building
         if (buildView && zoom > 0.6f) for (room in w.rooms.values) {
             val cxT = room.tiles.map { ix(it) }.average().toFloat() + 0.5f
@@ -687,30 +716,6 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             paint.style = Paint.Style.FILL
         }
 
-        for (p in w.dead) {
-            if (p.z != lv) continue
-            val cx = sx(p.x); val cy = sy(p.y)
-            if (cx < -ts || cx > width + ts || cy < -ts || cy > height + ts) continue
-            paint.color = 0xFF555555.toInt()
-            rect.set(cx - ts * 0.35f, cy - ts * 0.1f, cx + ts * 0.25f, cy + ts * 0.15f)
-            canvas.drawRoundRect(rect, ts * 0.1f, ts * 0.1f, paint)
-            paint.color = 0xFF9A9A9A.toInt()
-            canvas.drawCircle(cx + ts * 0.32f, cy + ts * 0.02f, ts * 0.12f, paint)
-        }
-
-        val levelBase = (lv + GROUND) * LEVEL_TILES
-        for (i in levelBase until levelBase + LEVEL_TILES) {
-            val cc = w.tiles[i].carcass ?: continue
-            val cx = sx(ix(i) + 0.5f); val cy = sy(iy(i) + 0.5f)
-            if (cx < -ts || cx > width + ts || cy < -ts || cy > height + ts) continue
-            drawCarcass(canvas, cc.species, cx, cy, ts)
-        }
-        val alpha = host.frameAlpha
-        if (lv == 0) for (a in w.animals) drawAnimal(canvas, a, alpha, ts)
-        for (p in w.people) if (p.z == lv) drawPerson(canvas, w, p, alpha, p.id == host.selectedId, ts)
-
-        updateRoofs(w, now, buildView)
-        if (lv >= 0) drawRoofs(canvas, w, x0, y0, x1, y1, ts)
         lighting.update(w, now, alpha, { id -> roofAlpha[id] ?: 1f })
         lighting.draw(canvas, w, sx(0f), sy(0f), sx(MAP_W.toFloat()), sy(MAP_H.toFloat()), width.toFloat(), height.toFloat())
         if (lv >= 0) drawWeather(canvas, w, now)
@@ -940,19 +945,28 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
 
     private val path2 = android.graphics.Path()
 
-    private fun drawTree(c: Canvas, cx: Float, cy: Float, ts: Float, season: Season) {
-        paint.color = 0x33000000
-        rect.set(cx - ts * 0.38f, cy + ts * 0.18f, cx + ts * 0.38f, cy + ts * 0.42f); c.drawOval(rect, paint)
-        paint.color = 0xFF5A3A22.toInt()
-        c.drawRect(cx - ts * 0.07f, cy, cx + ts * 0.07f, cy + ts * 0.36f, paint)
-        paint.color = when (season) {
+    private fun drawTree(c: Canvas, cx: Float, cy: Float, ts: Float, season: Season, i: Int) {
+        val u = pa.u
+        pa.ellipse(c, cx, cy + ts * 0.32f, ts * 0.36f, ts * 0.11f, 0x33000000)
+        val trunkH = max(2, (ts * 0.34f / u).toInt())
+        pa.dot(c, cx - u, cy + ts * 0.02f, 0xFF5A3A22.toInt(), 2, trunkH)
+        pa.dot(c, cx + u, cy + ts * 0.02f, 0xFF3F2816.toInt(), 1, trunkH)
+        pa.dot(c, cx - u * 2, cy + ts * 0.02f + (trunkH - 1) * u, 0xFF3F2816.toInt(), 1, 1)
+        val base = when (season) {
             Season.AUTUMN -> 0xFFB86B2E.toInt()
             Season.WINTER -> 0xFF4E6B5C.toInt()
             else -> 0xFF2F6230.toInt()
         }
-        c.drawCircle(cx, cy - ts * 0.06f, ts * 0.42f, paint)
-        paint.color = 0x22FFFFFF
-        c.drawCircle(cx - ts * 0.12f, cy - ts * 0.18f, ts * 0.17f, paint)
+        pa.disc(c, cx, cy - ts * 0.02f, ts * 0.42f, pa.shade(base, 0.62f))
+        pa.disc(c, cx - u, cy - ts * 0.07f, ts * 0.38f, base)
+        pa.disc(c, cx - ts * 0.12f, cy - ts * 0.2f, ts * 0.17f, pa.shade(base, 1.28f))
+        for (k in 0 until 9) {
+            val g = pa.hs(i * 29 + k * 5)
+            val ox = ((g % 15) - 7) * ts * 0.05f; val oy = (((g ushr 8) % 13) - 8) * ts * 0.05f
+            if (ox * ox + oy * oy > ts * ts * 0.12f) continue
+            pa.dot(c, cx + ox, cy + oy, if (k % 3 == 0) pa.shade(base, 1.5f) else pa.shade(base, 0.5f), if (k % 2 == 0) 2 else 1, 1)
+        }
+        if (season == Season.WINTER) pa.disc(c, cx - u * 2, cy - ts * 0.3f, ts * 0.14f, 0x77FFFFFF)
     }
 
     private fun wallAt(w: World, x: Int, y: Int, z: Int): Boolean = inMap(x, y) && w.tiles[idx(x, y, z)].isWallLike
@@ -979,6 +993,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                 val e = ts * 0.07f
                 paint.color = top
                 c.drawRect(if (nW) l else l + e, if (nN) tTop else tTop + e, if (nE) r else r - e, if (nS) tBot else tBot - e, paint)
+                pa.wall(c, if (nW) l else l + e, if (nN) tTop else tTop + e, if (nE) r else r - e, if (nS) tBot else tBot - e, stone, hash(x * 31 + y * 17))
                 // Grain or masonry that runs along the wall and carries across tile boundaries.
                 val vertical = (nN || nS) && !(nE || nW)
                 if (!stone) {
@@ -1043,24 +1058,39 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         }
     }
 
-    private fun drawField(c: Canvas, crop: Crop, g: Float, l: Float, tp: Float, ts: Float, season: Season) {
+    private fun drawField(c: Canvas, crop: Crop, g: Float, l: Float, tp: Float, ts: Float, season: Season, i: Int) {
         paint.color = 0xFF6E4F33.toInt(); c.drawRect(l, tp, l + ts + 1, tp + ts + 1, paint)
-        paint.color = 0x33000000
-        for (k in 1..3) c.drawRect(l, tp + ts * k / 4f, l + ts, tp + ts * k / 4f + ts * 0.04f, paint)
+        val np = pa.grid(ts)
+        for (k in 0 until 4) pa.px(c, l, tp, 0, (k * np) / 4 + np / 8, 0x3A000000, np, 1)
+        for (k in 0 until 6) { val h = pa.hs(i * 7 + k); pa.px(c, l, tp, h % np, (h ushr 8) % np, if (k % 2 == 0) 0x22000000 else 0x1CFFFFFF) }
         if (g < 0f) return
         val ripe = g >= 1f
-        val h = ts * (0.12f + 0.4f * g)
+        val hp = 1 + (g * 5f).toInt()
         val col = when (crop) {
             Crop.GRAIN -> if (ripe) 0xFFE6C15A.toInt() else 0xFF8DBE4E.toInt()
             Crop.TOBACCO -> if (ripe) 0xFF7BA350.toInt() else 0xFF5E9A45.toInt()
             Crop.FLAX -> if (ripe) 0xFF7DA6F0.toInt() else 0xFF6CA05A.toInt()
             Crop.ROOTS -> if (ripe) 0xFFB5733C.toInt() else 0xFF5FA050.toInt()
         }
-        paint.color = col
         for (a in 0..2) for (b in 0..1) {
-            val x = l + ts * (0.2f + a * 0.3f); val y = tp + ts * (0.4f + b * 0.4f)
-            c.drawRect(x - ts * 0.03f, y - h, x + ts * 0.03f, y, paint)
-            if (ripe) c.drawCircle(x, y - h, ts * 0.06f, paint)
+            val gx = np / 6 + a * (np / 3) ; val gy = np * 2 / 5 + b * (np * 2 / 5)
+            when (crop) {
+                Crop.TOBACCO -> { // broad leaves
+                    pa.px(c, l, tp, gx, gy - hp, col, 1, hp + 1)
+                    pa.px(c, l, tp, gx - 1, gy - hp + 1, pa.shade(col, 0.8f), 3, 1)
+                    if (hp > 3) pa.px(c, l, tp, gx - 1, gy - hp + 3, pa.shade(col, 1.15f), 3, 1)
+                }
+                Crop.ROOTS -> { // leafy tops, a pale root showing when ripe
+                    pa.px(c, l, tp, gx - 1, gy - hp / 2, col, 3, 1 + hp / 2)
+                    pa.px(c, l, tp, gx, gy - hp / 2 - 1, pa.shade(col, 1.2f), 1, 1)
+                    if (ripe) pa.px(c, l, tp, gx, gy + 1, 0xFFD9A066.toInt(), 1, 1)
+                }
+                else -> { // stalks
+                    pa.px(c, l, tp, gx, gy - hp, col, 1, hp + 1)
+                    if (hp > 2) pa.px(c, l, tp, gx - 1, gy - hp + 2, pa.shade(col, 0.85f), 1, 1)
+                    if (ripe) { pa.px(c, l, tp, gx - 1, gy - hp - 1, pa.shade(col, 1.2f), 3, 2) }
+                }
+            }
         }
     }
 
@@ -1295,14 +1325,16 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             paint.color = ((al shl 24) or (if (stone) 0x6C7078 else 0x7B5334))
             c.drawRect(l, tp, l + ts + 1f, tp + ts + 1f, paint)
             // Shingle courses run across the whole roof, staggered row by row.
-            val line = ((a * 0x30).toInt() shl 24)
-            paint.color = line
-            for (k in 0 until 4) {
-                val ry = tp + ts * (k + 0.5f) / 4f
-                c.drawRect(l, ry - ts * 0.012f, l + ts, ry + ts * 0.012f, paint)
-                val gr = y * 4 + k
-                val jx = l + ts * (if (gr % 2 == 0) 0.0f else 0.5f) + (if (gr % 2 == 0) 0f else 0f)
-                c.drawRect(jx - ts * 0.01f, ry - ts * 0.125f, jx + ts * 0.01f, ry + ts * 0.125f, paint)
+            val np = pa.grid(ts)
+            val lineA = ((a * 0x38).toInt() shl 24)
+            val hiA = ((a * 0x1C).toInt() shl 24) or 0xFFFFFF
+            var gy = 0; var row = 0
+            while (gy < np) {
+                pa.px(c, l, tp, 0, gy + 4, lineA, np, 1)
+                pa.px(c, l, tp, 0, gy, hiA, np, 1)
+                val jx = if ((y * 4 + row) % 2 == 0) 3 else 3 + np / 2
+                pa.px(c, l, tp, jx, gy, lineA, 1, 4)
+                gy += 5; row++
             }
             // A darker eave where the roof meets a wall, and a pale ridge down the middle of long spans.
             val eave = ((a * 0x55).toInt() shl 24)

@@ -76,6 +76,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     override var followId = -1
     override var viewLevel = 0
     override val gameSpeed: Int get() = speed
+    override var pixelArt = true
     override var frameAlpha = 0f
 
     private enum class Tray { NONE, ORDERS, BUILD, STORAGE }
@@ -147,6 +148,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         sound = SoundEngine(prefs)
+        pixelArt = prefs.getBoolean("pixel_art", true)
         window.statusBarColor = 0xFF14171B.toInt()
         window.navigationBarColor = 0xFF14171B.toInt()
         inspector = Inspector(this, { lastBuiltFor = ""; refreshSheet(true) }) { p, proc, part -> world.planProcedure(p, proc, part); lastBuiltFor = "" }
@@ -405,6 +407,10 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         loadRow("auto", "autosave", saveFile, prefs.getString("info_auto", null))
         menuCard.addView(label("The game autosaves every minute and whenever you leave it.", 11.5f, Palette.TEXT_DIM), lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
 
+        menuCard.addView(label("LOOK", 12f, Palette.ACCENT, true), lp(MATCH, WRAP).apply { topMargin = dpi(14f) })
+        menuCard.addView(chip(if (pixelArt) "Pixel art is on" else "Pixel art is off — tap to turn on", pixelArt) {
+            pixelArt = !pixelArt; prefs.edit().putBoolean("pixel_art", pixelArt).apply(); rebuildMenu(); game.invalidate()
+        }, lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
         menuCard.addView(label("SOUND", 12f, Palette.ACCENT, true), lp(MATCH, WRAP).apply { topMargin = dpi(14f) })
         menuCard.addView(chip(if (sound.muted) "Sound is off — tap to turn on" else "Sound is on", !sound.muted) {
             sound.muted = !sound.muted; sound.savePrefs(); rebuildMenu()
