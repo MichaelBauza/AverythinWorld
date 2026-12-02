@@ -14,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.averythin.world.sim.Biome
+import com.averythin.world.sim.Festival
 import com.averythin.world.sim.HType
 import com.averythin.world.sim.LogKind
 import com.averythin.world.sim.Realm
@@ -89,7 +90,7 @@ class RealmMapView(context: Context, private val onPick: (Int) -> Unit) : View(c
 
 /** Events now, the history of the world, its places, and its map. */
 class ChroniclePanel(private val ctx: Context, private val world: () -> World, private val onClose: () -> Unit, private val onNewWorld: () -> Unit) {
-    enum class Page(val label: String) { NOW("Now"), HISTORY("History"), PLACES("Places"), MAP("Map") }
+    enum class Page(val label: String) { NOW("Now"), HISTORY("History"), PLACES("Places"), FESTIVALS("Festivals"), MAP("Map") }
 
     val root = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
@@ -198,6 +199,28 @@ class ChroniclePanel(private val ctx: Context, private val world: () -> World, p
                     card.addView(ctx.label("Founded year ${c.founded} in ${reg?.name ?: "?"} (${reg?.biome?.label ?: ""})", 12f, Palette.TEXT_DIM))
                     card.addView(ctx.label(status, 12f, if (c.alive) Palette.TEXT else Palette.TEXT_DIM))
                     if (c.works.isNotEmpty()) card.addView(ctx.label("Built: " + c.works.distinct().take(4).joinToString(", "), 12f, Palette.TEXT_DIM))
+                    body.addView(card, lp(MATCH, WRAP).apply { topMargin = ctx.dpi(6f) })
+                }
+            }
+            Page.FESTIVALS -> {
+                if (!force) return
+                body.removeAllViews()
+                val hist = Festival.history(w)
+                val now = w.festival
+                body.addView(ctx.label(if (w.festivalsOff) "Festivals are switched off in the menu." else "A fair is held each season, and now and then an evening gathering. A feast comes out of the stores; music, dancing and company lift spirits.", 12f, Palette.TEXT_DIM))
+                if (now != null) body.addView(ctx.label("Now: ${now.name} — ${now.attendees.size} here, ${now.fed} fed" + (if (now.musicianName.isNotEmpty()) ", ${now.musicianName} playing" else ""), 13.5f, Palette.ACCENT, true), lp(MATCH, WRAP).apply { topMargin = ctx.dpi(8f) })
+                if (hist.isEmpty()) body.addView(ctx.label("None held yet.", 13f, Palette.TEXT_DIM), lp(MATCH, WRAP).apply { topMargin = ctx.dpi(8f) })
+                for (r in hist.asReversed()) {
+                    val card = LinearLayout(ctx).apply {
+                        orientation = LinearLayout.VERTICAL
+                        background = ctx.rounded(Palette.PANEL_LIGHT, 12f)
+                        setPadding(ctx.dpi(12f), ctx.dpi(8f), ctx.dpi(12f), ctx.dpi(8f))
+                    }
+                    card.addView(ctx.label(r.name, 15f, Palette.TEXT, true))
+                    card.addView(ctx.label("Year ${r.year}, day ${r.day + 1}", 11.5f, Palette.TEXT_DIM))
+                    card.addView(ctx.label("${r.attended} of ${r.invited} came · ${r.fed} fed · ${r.dancers} danced · ${r.talks} conversations", 12.5f, Palette.TEXT))
+                    if (r.musician.isNotEmpty()) card.addView(ctx.label("Music by ${r.musician}", 12.5f, Palette.TEXT))
+                    card.addView(ctx.label("Spirits " + (if (r.moodGain >= 0) "up " else "down ") + Math.abs(r.moodGain).toInt() + "%", 12.5f, if (r.moodGain >= 0) Palette.GOOD else Palette.TEXT_DIM))
                     body.addView(card, lp(MATCH, WRAP).apply { topMargin = ctx.dpi(6f) })
                 }
             }

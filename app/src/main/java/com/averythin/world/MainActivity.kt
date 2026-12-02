@@ -12,6 +12,7 @@ import android.view.Gravity
 import android.view.View
 import android.content.res.ColorStateList
 import android.widget.SeekBar
+import com.averythin.world.sim.Festival
 import com.averythin.world.sim.ActionType
 import com.averythin.world.sim.Weather
 import com.averythin.world.ui.SoundEngine
@@ -410,6 +411,18 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         menuCard.addView(label("LOOK", 12f, Palette.ACCENT, true), lp(MATCH, WRAP).apply { topMargin = dpi(14f) })
         menuCard.addView(chip(if (pixelArt) "Pixel art is on" else "Pixel art is off — tap to turn on", pixelArt) {
             pixelArt = !pixelArt; prefs.edit().putBoolean("pixel_art", pixelArt).apply(); rebuildMenu(); game.invalidate()
+        }, lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
+        menuCard.addView(label("FESTIVALS", 12f, Palette.ACCENT, true), lp(MATCH, WRAP).apply { topMargin = dpi(14f) })
+        menuCard.addView(chip(if (world.festivalsOff) "Festivals are off — tap to allow" else "Festivals are on: a fair each season", !world.festivalsOff) {
+            world.festivalsOff = !world.festivalsOff; rebuildMenu()
+        }, lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
+        val fest = world.festival
+        menuCard.addView(chip(if (fest != null) "${fest.name} is being held tonight" else "Hold a gathering tonight") {
+            if (fest == null) {
+                val hr = if (world.hour < 16) 18 else if (world.hour < 21) world.hour + 1 else 42
+                menuNote = if (Festival.start(world, "Gathering", false, hr, 3)) "A gathering is called for the evening." else "Not enough people to hold one."
+                rebuildMenu()
+            }
         }, lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
         menuCard.addView(label("SOUND", 12f, Palette.ACCENT, true), lp(MATCH, WRAP).apply { topMargin = dpi(14f) })
         menuCard.addView(chip(if (sound.muted) "Sound is off — tap to turn on" else "Sound is on", !sound.muted) {

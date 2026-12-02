@@ -107,7 +107,7 @@ object Ai {
     private fun isWakeHour(world: World, p: Person): Boolean = !isSleepHour(world, p)
 
     private val keepDoing = setOf(ActionType.EAT_STORE, ActionType.EAT_BUSH, ActionType.TREAT, ActionType.LABOUR, ActionType.TEND_CHILD,
-        ActionType.DRINK_WATER, ActionType.DELIVER, ActionType.WASH, ActionType.SLEEP, ActionType.BEING_TREATED)
+        ActionType.DRINK_WATER, ActionType.DELIVER, ActionType.WASH, ActionType.SLEEP, ActionType.BEING_TREATED, ActionType.FESTIVAL)
 
     private fun sleepTick(world: World, p: Person) {
         val e = p.need(Need.ENERGY)
@@ -298,6 +298,7 @@ object Ai {
             if (p.age >= 13) decorTask(world, p)?.let { act -> opts.add(Option(30f, "decorate") { reserve(world, p, act) }) }
         }
         playOption(world, p, f, s)?.let { opts.add(it) }
+        if (Festival.wants(world, p)) opts.add(Option(Festival.score(world, p), "festival") { Action(ActionType.FESTIVAL, Festival.place(world, p)) })
         indulgeOption(world, p, false)?.let { opts.add(it) }
         indulgeOption(world, p, true)?.let { opts.add(it) }
 
@@ -326,6 +327,7 @@ object Ai {
                     }
                     Duty.WORK -> {
                         if (isWork) sc += 26f
+                        if (o.label == "festival") sc += 30f
                         if (o.label in leisure) sc *= 0.6f
                     }
                     Duty.FREE -> {
@@ -771,6 +773,7 @@ object Ai {
             ActionType.DECORATE -> decorate(world, p, a)
             ActionType.DRINK, ActionType.SMOKE -> indulge(world, p, a)
             ActionType.PLAY -> play(world, p, a)
+            ActionType.FESTIVAL -> if (a.stage == 2) Festival.drift(world, p, a) else Festival.act(world, p, a)
             ActionType.TREAT -> treat(world, p, a)
             ActionType.DRINK_WATER -> {
                 if (a.stage == 0) { if (walkTo(world, p, a, a.target, true)) { a.stage = 1; a.duration = 14 } }

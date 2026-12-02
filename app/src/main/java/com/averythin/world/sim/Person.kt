@@ -38,6 +38,7 @@ enum class ActionType(val label: String, val skill: Skill?) {
     DECORATE("Decorating", null),
     DRINK("Having a drink", null),
     PLAY("Playing", null),
+    FESTIVAL("Celebrating", null),
     SMOKE("Having a smoke", null),
     DRINK_WATER("Drinking water", null),
     GROOM("Grooming", null),
@@ -112,6 +113,7 @@ class Person(
     var sulking = false
     var lowMoodTicks = 0
     var foodDelivered = 0
+    var festivalsAttended = 0
     var socialCooldown = 0
     var lastFightTick = -100000L
     var speech = ""

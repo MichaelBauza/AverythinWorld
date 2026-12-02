@@ -35,6 +35,7 @@ import com.averythin.world.sim.CarryKind
 import com.averythin.world.sim.Crop
 import com.averythin.world.sim.Designation
 import com.averythin.world.sim.Feature
+import com.averythin.world.sim.Festival
 import com.averythin.world.sim.Life
 import com.averythin.world.sim.MAP_H
 import com.averythin.world.sim.MAP_W
@@ -673,6 +674,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         }
         val alpha = host.frameAlpha
         if (lv == 0) for (a in w.animals) drawAnimal(canvas, a, alpha, ts)
+        drawFestivalSpot(canvas, w, lv, ts)
         for (p in w.people) if (p.z == lv) drawPerson(canvas, w, p, alpha, p.id == host.selectedId, ts)
 
         updateRoofs(w, now, buildView)
@@ -691,6 +693,14 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                 for (op in deferred) op(screen)
                 screen.restore()
                 deferred.clear()
+            }
+        }
+        run {
+            val ff = w.festival
+            val key = if (ff != null && w.tick >= ff.startTick) ff.startTick else -1L
+            if (key != festShown) {
+                if (key >= 0 && ff != null) host.onToast("The ${ff.name} begins at the camp.") else if (festShown >= 0) host.onToast("The celebration is over.")
+                festShown = key
             }
         }
         // Room labels while building
@@ -1268,7 +1278,9 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
     private fun drawPerson(c: Canvas, w: World, p: Person, alpha: Float, selected: Boolean, ts: Float) {
         val px = p.prevX + (p.x - p.prevX) * alpha
         val py = p.prevY + (p.y - p.prevY) * alpha
-        val cx = sx(px); val cy = sy(py)
+        val cx = sx(px)
+        val dance = Festival.dancing(w, p)
+        val cy = sy(py) - (if (dance) Math.abs(Math.sin(SystemClock.uptimeMillis() / 150.0 + p.id * 1.7)).toFloat() * ts * 0.1f else 0f)
         if (cx < -ts * 2 || cx > width + ts * 2 || cy < -ts * 2 || cy > height + ts * 2) return
         val lying = p.asleep || p.body.downed
         if (selected) {
@@ -1416,6 +1428,40 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         val r = w.tiles[tile].room
         return if (r < 0) 0f else roofAlpha[r] ?: 1f
     }
+
+    /** Bunting and a glowing bonfire marking where the celebration is held. */
+    private fun drawFestivalSpot(c: Canvas, w: World, lv: Int, ts: Float) {
+        val f = w.festival ?: return
+        if (iz(f.spot) != lv) return
+        val cx = sx(ix(f.spot) + 0.5f); val cy = sy(iy(f.spot) + 0.5f)
+        if (cx < -ts * 6 || cx > width + ts * 6 || cy < -ts * 6 || cy > height + ts * 6) return
+        val on = w.tick >= f.startTick
+        val cols = intArrayOf(0xFFE5524B.toInt(), 0xFFF2C14E.toInt(), 0xFF4FA3D9.toInt(), 0xFF6CBF5B.toInt())
+        // A ring of small flags on poles around the gathering spot.
+        val r = ts * 4.4f
+        for (n in 0 until 12) {
+            val ang = n / 12f * 6.2832f
+            val fx = cx + Math.cos(ang.toDouble()).toFloat() * r; val fy = cy + Math.sin(ang.toDouble()).toFloat() * r * 0.85f
+            paint.color = 0xFF6B4F33.toInt()
+            c.drawRect(fx - ts * 0.02f, fy - ts * 0.36f, fx + ts * 0.02f, fy + ts * 0.04f, paint)
+            paint.color = cols[n % 4]
+            val wave = if (on) Math.sin(SystemClock.uptimeMillis() / 260.0 + n).toFloat() * ts * 0.03f else 0f
+            val path = flagPath; path.reset()
+            path.moveTo(fx + ts * 0.02f, fy - ts * 0.36f); path.lineTo(fx + ts * 0.22f, fy - ts * 0.30f + wave); path.lineTo(fx + ts * 0.02f, fy - ts * 0.22f)
+            path.close(); c.drawPath(path, paint)
+        }
+        if (on) {
+            // Warm glow and a little fire in the middle.
+            val pulse = 0.85f + 0.15f * Math.sin(SystemClock.uptimeMillis() / 120.0).toFloat()
+            paint.color = 0x22FFB347; c.drawCircle(cx, cy, ts * 2.4f * pulse, paint)
+            paint.color = 0x33FFB347; c.drawCircle(cx, cy, ts * 1.4f * pulse, paint)
+            paint.color = 0xFF5A3D24.toInt(); c.drawRect(cx - ts * 0.22f, cy + ts * 0.02f, cx + ts * 0.22f, cy + ts * 0.1f, paint)
+            paint.color = 0xFFFF8A3D.toInt(); c.drawCircle(cx, cy - ts * 0.04f, ts * 0.16f * pulse, paint)
+            paint.color = 0xFFFFD36B.toInt(); c.drawCircle(cx, cy - ts * 0.02f, ts * 0.08f * pulse, paint)
+        }
+    }
+    private val flagPath = android.graphics.Path()
+    private var festShown = -1L
 
     private fun drawRoofs(c: Canvas, w: World, x0: Int, y0: Int, x1: Int, y1: Int, ts: Float) {
         for (y in y0..y1) for (x in x0..x1) {

@@ -113,6 +113,11 @@ class World(val seed: Long) : Serializable {
     var dryDays = 0
     var rainedToday = false
     var spoiledToday = 0
+    var festival: Party? = null
+    var festivalHistory: ArrayList<FestivalRecord>? = null
+    var festivalsOff = false
+    var festivalSeason = 0          // 1 + the absolute season whose fair has been called
+    var festivalLastTick = 0L
 
     /** A rough guess at tonight's coldest outdoor temperature, with early and late frosts at the edges of winter. */
     fun minTempTonight(): Float {
@@ -196,6 +201,7 @@ class World(val seed: Long) : Serializable {
         tick++
         for (p in ArrayList(people)) Ai.step(this, p)
         Social.updateFights(this)
+        Festival.update(this)
         Beasts.update(this)
         if (floods.isNotEmpty() && tick % 2 == 0L) Levels.floodStep(this)
         if (floodChanged) { floodChanged = false; Levels.rescue(this); roomsDirty = true }
@@ -218,6 +224,7 @@ class World(val seed: Long) : Serializable {
 
     private fun hourly() {
         Beasts.hourly(this)
+        Festival.hourly(this)
         // Weather
         if (rng.nextFloat() < 0.09f) {
             val opts = when (season) {
