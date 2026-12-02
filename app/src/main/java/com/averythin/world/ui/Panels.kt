@@ -95,6 +95,17 @@ fun describeTile(w: World, i: Int): TileInfo {
                 val n = w.bills.count { b -> Recipes.get(b.recipe)?.bench == s }
                 lines.add(if (n == 0) "No orders yet. Open Craft to set some." else "$n standing order" + (if (n > 1) "s" else "") + " for this kind of workshop.")
             }
+            if (s == Structure.DOOR) {
+                val m = t.doorMode
+                lines.add(when (m) {
+                    1 -> "Locked: nobody can get through."
+                    2 -> "Held open: anyone may pass at any time."
+                    else -> "Automatic: swings open as people walk through and closes behind them."
+                })
+                if (m != 0) actions.add(TileAction("Automatic", Icon.DOOR) { w.setDoorMode(i, 0) })
+                if (m != 1) actions.add(TileAction("Lock", Icon.CROSS) { w.setDoorMode(i, 1) })
+                if (m != 2) actions.add(TileAction("Hold open", Icon.CHECK) { w.setDoorMode(i, 2) })
+            }
             if (s == Structure.BED) lines.add(w.person(t.owner)?.let { "Belongs to ${it.name}." } ?: "Not claimed yet.")
             if (t.designation == Designation.DECONSTRUCT) {
                 lines.add("Marked to be taken apart.")

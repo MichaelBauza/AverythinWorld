@@ -228,6 +228,9 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
     // While the pixel layer is drawn, tiles sit on whole art pixels: the camera is snapped to the pixel grid and the
     // leftover sub-pixel shift is applied when the finished image is placed on screen, so nothing swims while panning.
     private var layerOn = false
+    private val doorAnim = HashMap<Int, Float>()
+    private var frameDt = 0.016f
+    private var lastFrameT = 0L
     /** Text and badges are drawn after the pixel layer is scaled up, so they stay sharp. */
     private val deferred = ArrayList<(Canvas) -> Unit>()
     private fun later(c: Canvas, op: (Canvas) -> Unit) { if (layerOn) deferred.add(op) else op(c) }
@@ -491,6 +494,8 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         val x0 = max(0, floor(worldX(0f)).toInt() - margin); val x1 = min(MAP_W - 1, floor(worldX(width.toFloat())).toInt() + margin)
         val y0 = max(0, floor(worldY(0f)).toInt() - margin); val y1 = min(MAP_H - 1, floor(worldY(height.toFloat())).toInt() + margin)
         val now = SystemClock.uptimeMillis()
+        frameDt = if (lastFrameT == 0L) 0.016f else ((now - lastFrameT) / 1000f).coerceIn(0f, 0.1f)
+        lastFrameT = now
         val season = w.season
         val buildView = host.tool == Tool.BUILD || host.tool == Tool.ROOM || host.tool == Tool.REMOVE
 
@@ -999,6 +1004,21 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         if (season == Season.WINTER) pa.disc(c, cx - u * 2, cy - ts * 0.3f, ts * 0.14f, 0x77FFFFFF)
     }
 
+    /** How far open a door is, 0..1: it swings open as someone comes up to it and shuts behind them. */
+    private fun doorOpenness(w: World, i: Int, mode: Int): Float {
+        val dx = ix(i) + 0.5f; val dy = iy(i) + 0.5f; val z = iz(i)
+        val target = when (mode) {
+            1 -> 0f
+            2 -> 1f
+            else -> if (w.people.any { !it.body.dead && it.z == z && kotlin.math.abs(it.x - dx) < 1.1f && kotlin.math.abs(it.y - dy) < 1.1f } ||
+                (z == 0 && w.animals.any { kotlin.math.abs(it.x - dx) < 1.0f && kotlin.math.abs(it.y - dy) < 1.0f })) 1f else 0f
+        }
+        val cur = doorAnim[i] ?: target
+        val next = if (cur < target) min(target, cur + frameDt * 5f) else max(target, cur - frameDt * 3f)
+        doorAnim[i] = next
+        return next
+    }
+
     private fun wallAt(w: World, x: Int, y: Int, z: Int): Boolean = inMap(x, y) && w.tiles[idx(x, y, z)].isWallLike
 
     private fun drawStructure(c: Canvas, w: World, i: Int, s: Structure, cx: Float, cy: Float, ts: Float, now: Long) {
@@ -1044,9 +1064,41 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                 }
             }
             Structure.DOOR -> {
-                paint.color = 0xFF6B4A2E.toInt(); c.drawRect(cx - h, cy - h, cx + h, cy + h, paint)
-                paint.color = 0xFFB07A45.toInt(); c.drawRect(cx - h * 0.7f, cy - h * 0.8f, cx + h * 0.7f, cy + h * 0.8f, paint)
-                paint.color = 0xFFFFD166.toInt(); c.drawCircle(cx + h * 0.4f, cy, ts * 0.05f, paint)
+                val x = ix(i); val y = iy(i); val z = iz(i)
+                val horiz = (wallAt(w, x - 1, y, z) || wallAt(w, x + 1, y, z)) && !(wallAt(w, x, y - 1, z) || wallAt(w, x, y + 1, z))
+                val mode = w.tiles[i].doorMode
+                val open = doorOpenness(w, i, mode)
+                // The doorway: a dark threshold with a frame post at each end.
+                paint.color = 0xFF4A3220.toInt(); c.drawRect(cx - h, cy - h, cx + h, cy + h, paint)
+                paint.color = 0xFF8C5C35.toInt()
+                val post = ts * 0.14f
+                if (horiz) { c.drawRect(cx - h, cy - h, cx - h + post, cy + h, paint); c.drawRect(cx + h - post, cy - h, cx + h, cy + h, paint) }
+                else { c.drawRect(cx - h, cy - h, cx + h, cy - h + post, paint); c.drawRect(cx - h, cy + h - post, cx + h, cy + h, paint) }
+                // The leaf swings on a hinge at one end of the doorway.
+                val th = ts * 0.2f
+                val len = ts * 0.84f
+                val hx = if (horiz) cx - h + post * 0.6f else cx
+                val hy = if (horiz) cy else cy - h + post * 0.6f
+                c.save()
+                c.rotate(-90f * open, hx, hy)
+                val leaf = if (mode == 1) 0xFF9A5C48.toInt() else 0xFFB07A45.toInt()
+                if (horiz) {
+                    paint.color = leaf; c.drawRect(hx, hy - th / 2f, hx + len, hy + th / 2f, paint)
+                    paint.color = 0x33000000; c.drawRect(hx, hy + th * 0.15f, hx + len, hy + th / 2f, paint)
+                    paint.color = 0x22FFFFFF; c.drawRect(hx, hy - th / 2f, hx + len, hy - th * 0.3f, paint)
+                    paint.color = 0xFFFFD166.toInt(); c.drawRect(hx + len - ts * 0.14f, hy - ts * 0.03f, hx + len - ts * 0.08f, hy + ts * 0.04f, paint)
+                } else {
+                    paint.color = leaf; c.drawRect(hx - th / 2f, hy, hx + th / 2f, hy + len, paint)
+                    paint.color = 0x33000000; c.drawRect(hx + th * 0.15f, hy, hx + th / 2f, hy + len, paint)
+                    paint.color = 0x22FFFFFF; c.drawRect(hx - th / 2f, hy, hx - th * 0.3f, hy + len, paint)
+                    paint.color = 0xFFFFD166.toInt(); c.drawRect(hx - ts * 0.03f, hy + len - ts * 0.14f, hx + ts * 0.04f, hy + len - ts * 0.08f, paint)
+                }
+                c.restore()
+                if (mode == 1) { // a padlock on the closed door
+                    paint.color = 0xFFE05A4F.toInt(); c.drawRect(cx - ts * 0.09f, cy - ts * 0.04f, cx + ts * 0.09f, cy + ts * 0.12f, paint)
+                    paint.color = 0xFFFFFFFF.toInt(); c.drawRect(cx - ts * 0.05f, cy - ts * 0.12f, cx - ts * 0.025f, cy - ts * 0.03f, paint); c.drawRect(cx + ts * 0.025f, cy - ts * 0.12f, cx + ts * 0.05f, cy - ts * 0.03f, paint)
+                    c.drawRect(cx - ts * 0.05f, cy - ts * 0.13f, cx + ts * 0.05f, cy - ts * 0.09f, paint)
+                }
             }
             Structure.TORCH -> {
                 val lit = lighting.torchLit(w)
@@ -1300,7 +1352,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             paint.color = 0xFFFF2020.toInt()
             c.drawCircle(cx - ts * 0.22f, cy - ts * 0.42f, ts * 0.065f, paint)
         }
-        if (zoom > 0.6f) later(c) { d ->
+        if (zoom > 0.6f && roofAt(w, p.tile) < 0.6f) later(c) { d ->
             text.textSize = max(context.dp(9f), ts * 0.28f)
             text.color = 0xAA000000.toInt()
             d.drawText(p.name, cx + 1, cy + ts * 0.62f + 1, text)
@@ -1332,9 +1384,12 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         w.person(host.selectedId)?.let { val r = w.tiles[it.tile].room; if (r >= 0) openIds.add(r) }
         w.person(host.followId)?.let { val r = w.tiles[it.tile].room; if (r >= 0) openIds.add(r) }
         if (peekRoom >= 0 && now < peekUntil) openIds.add(peekRoom)
+        // A roof over people is see-through, so you can watch them at home; empty rooms stay roofed.
+        val occupied = HashSet<Int>()
+        for (p in w.people) if (!p.body.dead && p.z == lv) { val r = w.tiles[p.tile].room; if (r >= 0) occupied.add(r) }
         for (id in w.rooms.keys) {
             val cur = roofAlpha[id] ?: 1f
-            val target = if (buildView || id in openIds) 0f else 1f
+            val target = if (buildView || id in openIds) 0f else if (id in occupied) 0.28f else 1f
             roofAlpha[id] = if (cur < target) min(target, cur + dt / 0.35f) else max(target, cur - dt / 0.35f)
         }
         if (roofAlpha.size > w.rooms.size) roofAlpha.keys.retainAll(w.rooms.keys)

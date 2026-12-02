@@ -398,3 +398,14 @@ fun World.tableSeat(from: Int, range: Float, p: Person): Int {
     }
     return best
 }
+
+/** Set how a door behaves: 0 automatic, 1 locked (nobody can pass), 2 held open. Anyone planning to pass a locked door re-plans. */
+fun World.setDoorMode(i: Int, mode: Int) {
+    val t = tiles[i]
+    if (t.structure != Structure.DOOR) return
+    t.doorMode = mode.coerceIn(0, 2)
+    if (t.doorMode == 1) for (p in people) {
+        val path = p.path ?: continue
+        if (i in path) { p.path = null; if (p.action != null) cancelAction(p) }
+    }
+}

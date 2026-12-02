@@ -73,7 +73,7 @@ enum class Structure(
 ) {
     WALL_WOOD("Wood wall", 3, 0, 100, true, 0f, false, "Walls and doors enclose rooms. Rooms keep out rain and hold heat."),
     WALL_STONE("Stone wall", 0, 4, 150, true, 0.6f, false, "Sturdier and nicer than wood."),
-    DOOR("Door", 3, 0, 90, false, 0f, false, "Lets people through a wall."),
+    DOOR("Door", 3, 0, 90, false, 0f, false, "Lets people through a wall. Tap it to lock it, hold it open or leave it automatic."),
     FLOOR("Wood floor", 1, 0, 35, false, 0.6f, true, "Makes rooms nicer and walking faster."),
     BED("Bed", 6, 0, 130, false, 1f, false, "A real bed. Each person claims one. Private bedrooms are best."),
     TABLE("Table", 5, 0, 110, true, 1f, false, "People enjoy eating at a table."),
@@ -133,9 +133,11 @@ class Tile(var terrain: Terrain) : Serializable {
     var surface: Boolean = false    // a walkable top of the ground: grass, sand, mountain slopes
     var water: Boolean = false      // flooded: an open cell filled with water
     var floodOk: Boolean = false    // the player confirmed digging here despite the water warning
+    var doorMode: Int = 0           // doors: 0 automatic, 1 locked, 2 held open
 
     val passable: Boolean get() {
         if (water || cell.solid || feature.blocks || structure?.blocks == true) return false
+        if (doorMode == 1 && structure == Structure.DOOR) return false
         return if (terrain == Terrain.AIR) (floored || link >= 0) else terrain.passable
     }
     val isStairLike: Boolean get() = structure == Structure.STAIRS || structure == Structure.LADDER
