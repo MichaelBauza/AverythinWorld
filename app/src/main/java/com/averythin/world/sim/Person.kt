@@ -125,6 +125,9 @@ class Person(
     var lastFightTick = -100000L
     var speech = ""
     var speechUntil = 0L
+    /** What the person is visibly doing to someone, shown as a blue *action* bubble. Nullable so old saves load. */
+    var emote: String? = null
+    var emoteUntil = 0L
     var nextAmbitionTick = 0L
     var failedTargets = HashMap<Int, Long>()
     var lastName = ""
@@ -503,6 +506,13 @@ class Person(
     fun say(world: World, text: String, ticks: Int = 40) {
         speech = text
         speechUntil = world.tick + ticks
+    }
+
+    /** Show an action bubble: the text is drawn as *text* in white on blue. */
+    fun emote(world: World, text: String?, ticks: Int = 60) {
+        if (text.isNullOrEmpty()) return
+        emote = text
+        emoteUntil = world.tick + ticks
     }
 
     fun addTalk(line: String) {

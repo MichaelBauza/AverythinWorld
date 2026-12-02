@@ -99,6 +99,18 @@ object Social {
         val chance = clamp(0.55f + 0.03f * a.skill(Skill.SOCIAL).level + 0.003f * rba.opinion +
             0.1f * b.personality.agreeableness + b.mood / 400f, 0.1f, 0.95f)
         val success = rng.nextFloat() < chance
+        a.emote(world, when (kind) {
+            Kind.CHAT -> "chats with ${b.name}"
+            Kind.JOKE -> "tells ${b.name} a joke"
+            Kind.DEEP_TALK -> "talks deeply with ${b.name}"
+            Kind.TIPS -> "shows ${b.name} a tip"
+            Kind.COMPLIMENT -> "compliments ${b.name}"
+            Kind.COMFORT -> "comforts ${b.name}"
+            Kind.GOSSIP -> "gossips with ${b.name}"
+            Kind.INSULT -> "insults ${b.name}"
+            Kind.ARGUE -> "argues with ${b.name}"
+            Kind.FLIRT -> "flirts with ${b.name}"
+        })
 
         rab.familiarity = clamp(rab.familiarity + 0.025f, 0f, 1f)
         rba.familiarity = clamp(rba.familiarity + 0.025f, 0f, 1f)

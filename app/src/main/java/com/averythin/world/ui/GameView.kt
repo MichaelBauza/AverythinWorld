@@ -1409,6 +1409,21 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             text.color = if (selected) Palette.ACCENT else Color.WHITE
             d.drawText(p.name, cx, cy + ts * 0.62f, text)
         }
+        val doing = p.emote
+        if (doing != null && p.emoteUntil > w.tick && doing.isNotEmpty()) {
+            val speaking = p.speechUntil > w.tick && p.speech.isNotEmpty()
+            val shown = "*$doing*"
+            later(c) { d ->
+                text.textSize = max(context.dp(10f), ts * 0.32f)
+                val tw = text.measureText(shown) + ts * 0.34f
+                val bx = cx; val by = cy - ts * 0.85f - (if (speaking) text.textSize * 1.75f else 0f)
+                rect.set(bx - tw / 2, by - text.textSize, bx + tw / 2, by + text.textSize * 0.35f)
+                paint.color = 0xF22F6FDB.toInt()
+                d.drawRoundRect(rect, ts * 0.15f, ts * 0.15f, paint)
+                text.color = Color.WHITE
+                d.drawText(shown, bx, by, text)
+            }
+        }
         if (p.speechUntil > w.tick && p.speech.isNotEmpty()) {
             val said = p.speech
             later(c) { d ->

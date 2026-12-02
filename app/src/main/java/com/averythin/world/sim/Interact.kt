@@ -83,6 +83,18 @@ object Interact {
         val kind = act.kind
         if (kind != null) { Social.interact(world, a, b, kind); return true }
         val sk = a.skill(Skill.SOCIAL).level
+        a.emote(world, when (act) {
+            PersonAct.HUG -> "hugs ${b.name}"
+            PersonAct.SHARE_FOOD -> "shares food with ${b.name}"
+            PersonAct.GIFT -> "gives ${b.name} a gift"
+            PersonAct.TRADE -> "offers ${b.name} a trade"
+            PersonAct.APOLOGISE -> "apologises to ${b.name}"
+            PersonAct.WRESTLE -> "wrestles ${b.name}"
+            PersonAct.PRANK -> "plays a prank on ${b.name}"
+            PersonAct.FIGHT -> "squares up to ${b.name}"
+            else -> null
+        })
+        if (act == PersonAct.WRESTLE) b.emote(world, "wrestles ${a.name}")
         when (act) {
             PersonAct.HUG -> {
                 val ok = rng.nextFloat() < clampf(0.5f + 0.006f * rba.opinion + (if (rba.partner) 0.25f else 0f) + b.mood / 400f, 0.1f, 0.97f)
@@ -204,6 +216,7 @@ object Interact {
             b.remember(world, MemoryKind.STOLEN_FROM, a.id)
             a.remember(world, MemoryKind.CAUGHT_THIEVING, b.id)
             a.say(world, "…"); b.say(world, "Hey! Thief!")
+            b.emote(world, "catches ${a.name} stealing")
             val line = "${b.name} caught ${a.name} trying to steal ${what}."
             world.log(line, LogKind.SOCIAL)
             world.chronicle(line, 2, listOf(a, b), 6f)
@@ -336,6 +349,12 @@ object Interact {
         val sp = an.species
         val name = if (an.petName.isNotEmpty()) an.petName else "the ${sp.label}"
         val calmed = an.tame || an.trust > 0.15f
+        p.emote(world, when (act) {
+            AnimalAct.SHOO -> "shoos $name"
+            AnimalAct.FEED -> "feeds $name"
+            AnimalAct.PET -> "pets $name"
+            AnimalAct.PLAY -> "plays with $name"
+        })
         when (act) {
             AnimalAct.SHOO -> {
                 if (an.tame) { world.log("${p.name} shooed ${name}, who went off sulking.", LogKind.SOCIAL); an.trust = max(0f, an.trust - 0.15f) }
@@ -394,6 +413,7 @@ object Interact {
         val res = p.body.hit(rng, type, dmg, "${Beasts.article(sp.label)} it was feeding", part)
         p.body.recompute()
         p.say(world, "Ow!", 20)
+        p.emote(world, "is ${if (sp == Species.DEER) "kicked" else "bitten"} by ${Beasts.article(sp.label)}", 50)
         p.remember(world, MemoryKind.BITTEN, what = sp.label)
         an.trust = max(0f, an.trust - 0.2f)
         world.log("${p.name} was ${if (sp == Species.DEER) "kicked" else "bitten"} by ${Beasts.article(sp.label)} and ${res.text.replace("their", pos(p))}.", LogKind.BODY)
@@ -409,6 +429,7 @@ object Interact {
         if (an.petName.isEmpty()) an.petName = petNames[world.rng.nextInt(petNames.size)]
         an.hostile = false
         p.remember(world, MemoryKind.BEFRIENDED, what = an.species.label)
+        p.emote(world, "befriends ${an.petName}", 90)
         val line = "${p.name} has made a friend of ${Beasts.article(an.species.label)}: ${an.petName} follows ${p.name} now."
         world.log(line, LogKind.SOCIAL)
         world.chronicle(line, 2, listOf(p), 8f)
