@@ -919,10 +919,11 @@ object Ai {
                 accidentOnFinish(world, p, a.type)
             }
             else -> {
-                if (t.vein) { p.carry = CarryKind.ORE; p.carryAmount = 5 + lvl / 3; t.vein = false }
-                else { p.carry = CarryKind.STONE; p.carryAmount = 3 + lvl / 5 }
-                p.carryQuality = clamp(0.35f + 0.03f * lvl + world.rng.nextFloat() * 0.2f, 0.1f, 1f)
+                // A broken boulder leaves its stone or ore lying where it stood, like cut rock.
+                val q = clamp(0.35f + 0.03f * lvl + world.rng.nextFloat() * 0.2f, 0.1f, 1f)
                 t.feature = Feature.NONE
+                if (t.vein) { t.vein = false; world.dropNear(a.target, CarryKind.ORE, 5 + lvl / 3, q) }
+                else world.dropNear(a.target, CarryKind.STONE, 3 + lvl / 5, q)
                 Gear.wearTool(world, p, Skill.MINING, 0.005f)
                 accidentOnFinish(world, p, a.type)
             }
