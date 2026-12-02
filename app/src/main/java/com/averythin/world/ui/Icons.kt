@@ -67,6 +67,9 @@ object Icons {
     private val path = Path()
     private val r = RectF()
 
+    /** Switch off smoothing while the pixel-art layer is drawn, so edges stay crisp. */
+    fun crisp(on: Boolean) { p.isAntiAlias = !on }
+
     private const val WOOD_C = 0xFFB07A45.toInt()
     private const val WOOD_D = 0xFF7A4E2D.toInt()
     private const val STONE_C = 0xFFA3A7AD.toInt()

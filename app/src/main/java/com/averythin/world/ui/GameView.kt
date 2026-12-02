@@ -225,8 +225,12 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
 
     private fun worldX(sx: Float) = camX + (sx - width / 2f) / tilePx
     private fun worldY(sy: Float) = camY + (sy - height / 2f) / tilePx
-    private fun sx(wx: Float) = (wx - camX) * tilePx + width / 2f
-    private fun sy(wy: Float) = (wy - camY) * tilePx + height / 2f
+    // While the pixel layer is drawn, tiles sit on whole art pixels: the camera is snapped to the pixel grid and the
+    // leftover sub-pixel shift is applied when the finished image is placed on screen, so nothing swims while panning.
+    private var layerOn = false
+    private var lcx = 0f; private var lcy = 0f; private var lbx = 0f; private var lby = 0f
+    private fun sx(wx: Float) = if (layerOn) (wx - lcx) * tilePx + lbx else (wx - camX) * tilePx + width / 2f
+    private fun sy(wy: Float) = if (layerOn) (wy - lcy) * tilePx + lby else (wy - camY) * tilePx + height / 2f
 
     private fun screenToTile(x: Float, y: Float): Int {
         val tx = floor(worldX(x)).toInt(); val ty = floor(worldY(y)).toInt()
@@ -456,9 +460,16 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         var canvas: Canvas = screen
         val pixelMode = host.pixelArt
         var pk = 1f
+        var shiftX = 0f; var shiftY = 0f
+        var lw = 0; var lh = 0
         if (pixelMode) {
-            pk = max(2f, Math.round(ts / 20f).toFloat())
-            val lw = kotlin.math.ceil(width / pk).toInt() + 1; val lh = kotlin.math.ceil(height / pk).toInt() + 1
+            // Whole art pixels per tile, so a tile is always the same crisp grid.
+            val n = (ts / 3f).toInt().coerceIn(8, 20)
+            pk = ts / n
+            lw = kotlin.math.ceil(width / pk).toInt() + 4; lh = kotlin.math.ceil(height / pk).toInt() + 4
+            lcx = Math.round(camX * n) / n.toFloat(); lcy = Math.round(camY * n) / n.toFloat()
+            lbx = (kotlin.math.floor(width / 2f / pk) + 2f) * pk; lby = (kotlin.math.floor(height / 2f / pk) + 2f) * pk
+            shiftX = (lcx - camX) * ts + width / 2f - lbx; shiftY = (lcy - camY) * ts + height / 2f - lby
             val old = lowBmp
             if (old == null || old.width != lw || old.height != lh) {
                 old?.recycle()
@@ -467,11 +478,15 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             }
             canvas = lowCanvas!!
             canvas.save(); canvas.scale(1f / pk, 1f / pk)
+            layerOn = true
+            paint.isAntiAlias = false
+            Icons.crisp(true)
         }
         pa.u = pk
         canvas.drawColor(0xFF1A1E23.toInt())
-        val x0 = max(0, floor(worldX(0f)).toInt()); val x1 = min(MAP_W - 1, floor(worldX(width.toFloat())).toInt())
-        val y0 = max(0, floor(worldY(0f)).toInt()); val y1 = min(MAP_H - 1, floor(worldY(height.toFloat())).toInt())
+        val margin = if (pixelMode) 1 else 0
+        val x0 = max(0, floor(worldX(0f)).toInt() - margin); val x1 = min(MAP_W - 1, floor(worldX(width.toFloat())).toInt() + margin)
+        val y0 = max(0, floor(worldY(0f)).toInt() - margin); val y1 = min(MAP_H - 1, floor(worldY(height.toFloat())).toInt() + margin)
         val now = SystemClock.uptimeMillis()
         val season = w.season
         val buildView = host.tool == Tool.BUILD || host.tool == Tool.ROOM || host.tool == Tool.REMOVE
@@ -511,7 +526,10 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         }
 
         // Shadows of the sun and moon fall on the ground, under everything standing on it.
-        lighting.drawSkyShadows(canvas, w, camX, camY, ts, width.toFloat(), height.toFloat(), host.frameAlpha)
+        if (pixelMode) {
+            val vw = lw * pk; val vh = lh * pk
+            lighting.drawSkyShadows(canvas, w, lcx - (lbx - vw / 2f) / ts, lcy - (lby - vh / 2f) / ts, ts, vw, vh, host.frameAlpha)
+        } else lighting.drawSkyShadows(canvas, w, camX, camY, ts, width.toFloat(), height.toFloat(), host.frameAlpha)
 
         // Who is hitting what, for the shakes and flying chips: only work that is really under way.
         hits.clear()
@@ -654,9 +672,12 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         if (pixelMode) {
             canvas.restore()
             val bmp = lowBmp!!
-            upRect.set(0f, 0f, bmp.width * pk, bmp.height * pk)
+            upRect.set(shiftX, shiftY, shiftX + bmp.width * pk, shiftY + bmp.height * pk)
             screen.drawBitmap(bmp, null, upRect, upPaint)
             canvas = screen
+            layerOn = false
+            paint.isAntiAlias = true
+            Icons.crisp(false)
         }
         // Room labels while building
         if (buildView && zoom > 0.6f) for (room in w.rooms.values) {
