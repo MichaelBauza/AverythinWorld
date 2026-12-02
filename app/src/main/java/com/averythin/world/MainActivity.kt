@@ -13,6 +13,7 @@ import android.view.View
 import android.content.res.ColorStateList
 import android.widget.SeekBar
 import com.averythin.world.sim.Festival
+import com.averythin.world.sim.animalAt
 import com.averythin.world.sim.Inventory
 import com.averythin.world.sim.AnimalAct
 import com.averythin.world.sim.PersonAct
