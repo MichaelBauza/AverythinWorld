@@ -1291,6 +1291,15 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             text.color = if (p.body.downed) Palette.BAD else 0xFFB8C7FF.toInt()
             c.drawText(if (p.body.downed) "!" else "z", xx(0.35f), yy(-0.2f), text)
         } else {
+            // Long hair hangs behind the body: drawn first so the shoulders and chest cover it.
+            run {
+                val hx0 = cx; val hy0 = yy(-0.26f); val hr0 = ts * 0.17f * k
+                if (p.hair > 8f) {
+                    paint.color = hairCol
+                    val len = min(1f, p.hair / 30f) * ts * 0.34f * k
+                    rect.set(hx0 - hr0 * 1.1f, hy0 - hr0 * 0.2f, hx0 + hr0 * 1.1f, hy0 + len); c.drawRoundRect(rect, hr0 * 0.6f, hr0 * 0.6f, paint)
+                }
+            }
             Figure.drawStanding(c, p, paint, cx, yy(-0.12f), yy(0.28f), ts * k)
             val preg = p.pregnancy
             if (preg != null && preg.progress(w) > 0.3f) {
@@ -1299,12 +1308,6 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                 rect.set(xx(-0.05f), yy(0.02f), xx(0.05f) + bump, yy(0.26f)); c.drawOval(rect, paint)
             }
             val hx = cx; val hy = yy(-0.26f); val hr = ts * 0.17f * k
-            // Long hair falls behind the head and shoulders.
-            if (p.hair > 8f) {
-                paint.color = hairCol
-                val len = min(1f, p.hair / 30f) * ts * 0.34f * k
-                rect.set(hx - hr * 1.05f, hy - hr * 0.2f, hx + hr * 1.05f, hy + len); c.drawRoundRect(rect, hr * 0.6f, hr * 0.6f, paint)
-            }
             val hsx = Figure.headScaleX(p)
             paint.color = p.skin
             rect.set(hx - hr * hsx, hy - hr, hx + hr * hsx, hy + hr); c.drawOval(rect, paint)
