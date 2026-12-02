@@ -16,6 +16,7 @@ object Ai {
         val body = p.body
         if (body.dead) return
         needsTick(world, p)
+        if (p.theftNoticeTick > 0L) Interact.noticeTheft(world, p)
 
         // Babies and toddlers wait to be looked after.
         if (p.age < 3) {
@@ -107,7 +108,7 @@ object Ai {
     private fun isWakeHour(world: World, p: Person): Boolean = !isSleepHour(world, p)
 
     private val keepDoing = setOf(ActionType.EAT_STORE, ActionType.EAT_BUSH, ActionType.TREAT, ActionType.LABOUR, ActionType.TEND_CHILD,
-        ActionType.DRINK_WATER, ActionType.DELIVER, ActionType.WASH, ActionType.SLEEP, ActionType.BEING_TREATED, ActionType.FESTIVAL)
+        ActionType.DRINK_WATER, ActionType.DELIVER, ActionType.WASH, ActionType.SLEEP, ActionType.BEING_TREATED, ActionType.FESTIVAL, ActionType.EAT_PACK)
 
     private fun sleepTick(world: World, p: Person) {
         val e = p.need(Need.ENERGY)
@@ -298,6 +299,7 @@ object Ai {
             if (p.age >= 13) decorTask(world, p)?.let { act -> opts.add(Option(30f, "decorate") { reserve(world, p, act) }) }
         }
         playOption(world, p, f, s)?.let { opts.add(it) }
+        Interact.animalOption(world, p, f)?.let { r -> opts.add(Option(r.first, "animal") { r.second }) }
         if (Festival.wants(world, p)) opts.add(Option(Festival.score(world, p), "festival") { Action(ActionType.FESTIVAL, Festival.place(world, p)) })
         indulgeOption(world, p, false)?.let { opts.add(it) }
         indulgeOption(world, p, true)?.let { opts.add(it) }
@@ -315,7 +317,7 @@ object Ai {
         val slot = Routines.slotNow(world, p)
         if (slot != Duty.ANY) {
             val hungry = world.food < world.people.size * 2 && h < 0.7f
-            val leisure = setOf("social", "fire", "relax", "explore")
+            val leisure = setOf("social", "fire", "relax", "explore", "animal", "play")
             val adj = ArrayList<Option>()
             for (o in opts) {
                 val isWork = o.label == "work" || o.label == "hunt"
@@ -404,6 +406,12 @@ object Ai {
     }
 
     private fun eatAction(world: World, p: Person): Action? {
+        // Food in the pack is handy when the stores are far off.
+        if (Inventory.count(p, CarryKind.MEAL) + Inventory.count(p, CarryKind.FOOD) > 0) {
+            val nm = world.nearestStack(p.tile, CarryKind.MEAL); val nf = world.nearestStack(p.tile, CarryKind.FOOD)
+            val d = min(if (nm >= 0) world.dist(p.tile, nm) else 999f, if (nf >= 0) world.dist(p.tile, nf) else 999f)
+            if (d > 22f || p.need(Need.HUNGER) < 0.2f && d > 6f) return Action(ActionType.EAT_PACK)
+        }
         val meal = world.nearestStack(p.tile, CarryKind.MEAL)
         if (meal >= 0 && !p.failedTargets.containsKey(meal)) return Action(ActionType.EAT_STORE, meal)
         val ber = world.nearestStack(p.tile, CarryKind.FOOD)
@@ -773,6 +781,9 @@ object Ai {
             ActionType.DECORATE -> decorate(world, p, a)
             ActionType.DRINK, ActionType.SMOKE -> indulge(world, p, a)
             ActionType.PLAY -> play(world, p, a)
+            ActionType.INTERACT -> Interact.act(world, p, a)
+            ActionType.INTERACT_ANIMAL -> Interact.animalAct(world, p, a)
+            ActionType.EAT_PACK -> eatPack(world, p, a)
             ActionType.FESTIVAL -> if (a.stage == 2) Festival.drift(world, p, a) else Festival.act(world, p, a)
             ActionType.TREAT -> treat(world, p, a)
             ActionType.DRINK_WATER -> {
@@ -946,6 +957,27 @@ object Ai {
         p.carryThing = -1
     }
 
+    /** Eat from the pack: no walking to the stores. */
+    private fun eatPack(world: World, p: Person, a: Action) {
+        if (a.stage == 0) {
+            val k = if (Inventory.count(p, CarryKind.MEAL) > 0 && (p.need(Need.HUNGER) < 0.5f || Inventory.count(p, CarryKind.FOOD) == 0)) CarryKind.MEAL else CarryKind.FOOD
+            val (n, q) = Inventory.take(p, k, 1)
+            if (n == 0) { world.cancelAction(p); return }
+            a.auxF = q; a.timer = if (k == CarryKind.MEAL) 1 else 0; a.duration = 20; a.stage = 1
+            return
+        }
+        if (--a.duration > 0) return
+        val h0 = p.need(Need.HUNGER)
+        if (a.timer == 1) {
+            p.addNeed(Need.HUNGER, 0.8f); Physique.ate(p, Physique.MEAL, p.need(Need.HUNGER) - h0, a.auxF)
+            p.remember(world, if (a.auxF > 0.7f) MemoryKind.ATE_FINE else MemoryKind.ATE_COOKED)
+        } else {
+            p.addNeed(Need.HUNGER, 0.5f); Physique.ate(p, Physique.BERRY, p.need(Need.HUNGER) - h0)
+            p.remember(world, MemoryKind.ATE_MEAL)
+        }
+        p.action = null
+    }
+
     private fun eat(world: World, p: Person, a: Action) {
         when (a.stage) {
             0 -> {
@@ -954,7 +986,14 @@ object Ai {
                 if (!walkTo(world, p, a, a.target, false)) return
                 val kind = t.item
                 a.auxF = t.itemQuality
+                val qLeft = t.itemQuality
                 if (world.takeItemAt(a.target, kind, 1) == 0) { world.cancelAction(p); return }
+                // Plenty in store: tuck a little away for later.
+                if ((kind == CarryKind.FOOD || kind == CarryKind.MEAL) && p.age >= 8 && world.food > world.people.size * 3 + 3 &&
+                    Inventory.count(p, CarryKind.MEAL) + Inventory.count(p, CarryKind.FOOD) < 2 && Inventory.free(world, p) > 0) {
+                    val more = world.takeItemAt(a.target, kind, 2)
+                    if (more > 0) Inventory.add(world, p, kind, more, qLeft)
+                }
                 a.timer = if (kind == CarryKind.MEAL) 1 else 0     // remembers what they're holding
                 if (kind == CarryKind.MEAT) a.auxF = -1f
                 a.aux = world.tableSeat(p.tile, 14f, p)
@@ -1324,8 +1363,9 @@ object Ai {
             if (old.effective >= th.effective && th.kind.cat != ThingCat.CLOTHING) { p.gear.remove(th.id); world.dropThingNear(th, p.tile); break }
             p.gear.remove(old.id); world.dropThingNear(old, p.tile)
         }
+        Inventory.enforce(world, p)
         if (th.owner == p.id) {
-            val verb = when (th.kind.cat) { ThingCat.CLOTHING -> "put on"; else -> "took" }
+            val verb = when (th.kind.cat) { ThingCat.CLOTHING, ThingCat.JEWELRY -> "put on"; else -> "took" }
             world.log("${p.name} $verb ${th.indefinite()}${if (th.makerName.isNotEmpty()) ", made by ${th.makerName}" else ""}.", LogKind.WORK)
             if (wasBare) p.remember(world, MemoryKind.WORE_FINE, scale = 0.6f)
         }
@@ -1410,16 +1450,25 @@ object Ai {
             if (world.hour < 7 || world.hour > 22) sc -= 25f
             if (sc > bestSc) { bestSc = sc; best = th }
         }
+        // A toy or instrument of their own can be played anywhere.
+        for (th in Inventory.things(world, p)) {
+            val k = th.kind
+            if (k.cat != ThingCat.TOY || p.age < k.minAge) continue
+            val sc = (1 - f) * (1 - f) * 52f * k.joy + (if (p.age < 13) 22f else 0f) + th.effective * 6f + (if (k.music) 4f + 10f * max(0f, p.personality.openness) else 0f) - (if (world.hour < 7 || world.hour > 22) 25f else 0f)
+            if (sc > bestSc) { bestSc = sc; best = th }
+        }
         val th = best ?: return null
         if (bestSc < 16f) return null
-        return Option(bestSc, "play") { Action(ActionType.PLAY, th.tile).also { it.aux = th.id } }
+        val own = th.owner == p.id
+        return Option(bestSc, "play") { Action(ActionType.PLAY, if (own) p.tile else th.tile).also { it.aux = th.id } }
     }
 
     private fun play(world: World, p: Person, a: Action) {
         val th = world.thing(a.aux)
-        if (th == null || th.owner >= 0 || th.tile < 0) { world.cancelAction(p); return }
+        val own = th != null && th.owner == p.id
+        if (th == null || (th.owner >= 0 && !own) || (!own && th.tile < 0)) { world.cancelAction(p); return }
         if (a.stage == 0) {
-            if (walkTo(world, p, a, th.tile, true)) { a.stage = 1; a.timer = 0; a.duration = 40 + world.rng.nextInt(40); p.path = null }
+            if (own || walkTo(world, p, a, th.tile, true)) { a.stage = 1; a.timer = 0; a.duration = 40 + world.rng.nextInt(40); p.path = null }
             return
         }
         val k = th.kind

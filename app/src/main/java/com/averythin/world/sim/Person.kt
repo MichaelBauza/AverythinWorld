@@ -39,6 +39,9 @@ enum class ActionType(val label: String, val skill: Skill?) {
     DRINK("Having a drink", null),
     PLAY("Playing", null),
     FESTIVAL("Celebrating", null),
+    INTERACT("Interacting", null),
+    INTERACT_ANIMAL("With an animal", null),
+    EAT_PACK("Eating", null),
     SMOKE("Having a smoke", null),
     DRINK_WATER("Drinking water", null),
     GROOM("Grooming", null),
@@ -114,6 +117,10 @@ class Person(
     var lowMoodTicks = 0
     var foodDelivered = 0
     var festivalsAttended = 0
+    var packStore: ArrayList<PackStack>? = null   // food and the like carried in the six pack slots
+    var theftNoticeTick = 0L
+    var theftWhat = ""
+    var theftBy = -1
     var socialCooldown = 0
     var lastFightTick = -100000L
     var speech = ""

@@ -57,8 +57,9 @@ object Social {
     enum class Kind { CHAT, JOKE, DEEP_TALK, TIPS, COMPLIMENT, COMFORT, GOSSIP, INSULT, ARGUE, FLIRT }
 
     /** One social interaction initiated by [a] toward [b]. */
-    fun interact(world: World, a: Person, b: Person) {
+    fun interact(world: World, a: Person, b: Person, force: Kind? = null) {
         val rng = world.rng
+        if (force == null && Interact.spontaneous(world, a, b)) return
         val rab = a.relations[b.id] ?: return
         val rba = b.relations[a.id] ?: return
         val pa = a.personality
@@ -92,6 +93,7 @@ object Social {
         var roll = rng.nextFloat() * opts.sumOf { it.first.toDouble() }.toFloat()
         var kind = Kind.CHAT
         for (o in opts) { roll -= o.first; if (roll <= 0f) { kind = o.second; break } }
+        if (force != null) kind = force
 
         // Will it land well?
         val chance = clamp(0.55f + 0.03f * a.skill(Skill.SOCIAL).level + 0.003f * rba.opinion +

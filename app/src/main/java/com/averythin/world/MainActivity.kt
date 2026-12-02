@@ -13,6 +13,10 @@ import android.view.View
 import android.content.res.ColorStateList
 import android.widget.SeekBar
 import com.averythin.world.sim.Festival
+import com.averythin.world.sim.Inventory
+import com.averythin.world.sim.AnimalAct
+import com.averythin.world.sim.PersonAct
+import com.averythin.world.sim.Interact
 import com.averythin.world.sim.ActionType
 import com.averythin.world.sim.Weather
 import com.averythin.world.ui.SoundEngine
@@ -103,6 +107,8 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     private lateinit var sheetName: TextView
     private lateinit var sheetSub: TextView
     private lateinit var sheetFollow: IconButton
+    private lateinit var sheetInteract: IconButton
+    private var interactFrom = -1
     private lateinit var peek: LinearLayout
     private lateinit var peekThought: TextView
     private lateinit var peekMood: BarView
@@ -588,6 +594,14 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
             setOnClickListener { followId = if (followId == selectedId) -1 else selectedId; active = followId >= 0; invalidate() }
         }
         head.addView(sheetFollow)
+        sheetInteract = IconButton(this, Icon.HEART, "", false, 38f).apply {
+            setOnClickListener {
+                interactFrom = if (interactFrom == selectedId) -1 else selectedId
+                active = interactFrom >= 0; invalidate()
+                if (interactFrom >= 0) toast("Tap a person or an animal to interact with.", Palette.ACCENT)
+            }
+        }
+        head.addView(sheetInteract)
         head.addView(IconButton(this, Icon.CLOSE, "", false, 38f).apply { setOnClickListener { select(null) } })
         val toggle = View.OnClickListener { setSheetOpen(!sheetOpen) }
         handle.setOnClickListener(toggle); names.setOnClickListener(toggle); sheetAvatar.setOnClickListener(toggle)
@@ -734,9 +748,42 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
 
     // ================================================================== host callbacks
 
-    override fun onPersonTapped(p: Person?) = select(p)
+    override fun onPersonTapped(p: Person?) {
+        val from = world.person(interactFrom)
+        if (from != null && p != null && p.id != from.id) { showPersonActs(from, p); return }
+        select(p)
+    }
+
+    private fun clearInteract() { interactFrom = -1; if (::sheetInteract.isInitialized) { sheetInteract.active = false; sheetInteract.invalidate() } }
+
+    private fun showPersonActs(from: Person, to: Person) {
+        clearInteract()
+        val acts = PersonAct.values().filter { act ->
+            when (act) {
+                PersonAct.FLIRT -> from.age >= 16 && to.age >= 16
+                else -> true
+            } && Interact.blocker(world, from, to, act) == null
+        }
+        android.app.AlertDialog.Builder(this).setTitle("${from.name} and ${to.name}")
+            .setItems(acts.map { it.label }.toTypedArray()) { _, which ->
+                if (Interact.orderPersonAct(world, from, to, acts[which])) { toast("${from.name}: ${acts[which].label.lowercase()} ${to.name}", Palette.GOOD) }
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun showAnimalActs(from: Person, an: com.averythin.world.sim.Animal) {
+        clearInteract()
+        val acts = AnimalAct.values().filter { Interact.animalBlocker(world, from, an, it) == null }
+        val nm = if (an.petName.isNotEmpty()) an.petName else "the ${an.species.label}"
+        android.app.AlertDialog.Builder(this).setTitle("${from.name} and $nm")
+            .setItems(acts.map { it.label }.toTypedArray()) { _, which ->
+                if (Interact.orderAnimalAct(world, from, an, acts[which])) toast("${from.name}: ${acts[which].label.lowercase()} $nm", Palette.GOOD)
+            }.setNegativeButton("Cancel", null).show()
+    }
 
     override fun onTileTapped(i: Int) {
+        val picker = world.person(interactFrom)
+        val beast = world.animalAt(i)
+        if (picker != null && beast != null) { showAnimalActs(picker, beast); return }
         val st = world.tiles[i].structure
         if (st != null && st.isBench && world.tiles[i].blueprint == null) {
             openTray(Tray.NONE); sheet.visibility = View.GONE; tileCard.visibility = View.GONE; chronicle.root.visibility = View.GONE
@@ -810,7 +857,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         selectedId = p?.id ?: -1
         if (p != null && p.z != viewLevel) { viewLevel = p.z; onLevelChanged() }
         portraits.selectedId = selectedId; portraits.invalidate()
-        if (p == null) { sheet.visibility = View.GONE; followId = -1; return }
+        if (p == null) { sheet.visibility = View.GONE; followId = -1; clearInteract(); return }
         if (tray != Tray.NONE) openTray(Tray.NONE)
         tileCard.visibility = View.GONE
         chronicle.root.visibility = View.GONE

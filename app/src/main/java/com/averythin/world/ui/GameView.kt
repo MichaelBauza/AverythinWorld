@@ -35,6 +35,7 @@ import com.averythin.world.sim.CarryKind
 import com.averythin.world.sim.Crop
 import com.averythin.world.sim.Designation
 import com.averythin.world.sim.Feature
+import com.averythin.world.sim.Slot
 import com.averythin.world.sim.Festival
 import com.averythin.world.sim.Life
 import com.averythin.world.sim.MAP_H
@@ -982,6 +983,11 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             c.drawRect(rect, paint)
         }
         if (a.marked && zoom > 0.6f) Icons.draw(c, Icon.HUNT, cx, cy - s * 0.78f, ts * 0.38f, Palette.ACCENT)
+        if (a.tame && zoom > 0.6f) {
+            Icons.draw(c, Icon.HEART, cx, cy - s * 0.78f, ts * 0.34f, 0xFFFF7A9A.toInt())
+            val nm = a.petName
+            if (nm.isNotEmpty() && zoom > 0.9f) later(c) { cc -> text.textSize = max(context.dp(9f), ts * 0.26f); text.color = 0xFFFFE6EC.toInt(); cc.drawText(nm, cx, cy + s * 0.62f, text) }
+        }
         if (fierce && zoom > 0.6f) {
             text.textSize = ts * 0.4f; text.color = 0xFFFF6B5E.toInt()
             c.drawText("!", cx, cy - s * 0.66f, text)
@@ -1333,6 +1339,21 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                 paint.color = hairCol
                 val bl = min(1f, p.beard / 8f) * hr * 0.9f + hr * 0.15f
                 rect.set(hx - hr * 0.8f, hy + hr * 0.05f, hx + hr * 0.8f, hy + hr * 0.1f + bl); c.drawArc(rect, 0f, 180f, true, paint)
+            }
+            if (zoom > 0.55f && p.age >= 3) {
+                Gear.worn(w, p, Slot.NECK)?.let { n ->
+                    val gem = n.kind == ThingKind.GEM_PENDANT
+                    val ny = hy + hr * 1.12f
+                    paint.color = if (gem) 0xFFD9C9A3.toInt() else 0xFF4FC3D9.toInt()
+                    for (b in -2..2) c.drawCircle(hx + b * hr * 0.3f, ny + (2 - Math.abs(b)) * 0.0f + Math.abs(b) * hr * -0.0f + (2 - Math.abs(b)) * hr * 0.08f, ts * 0.022f * k, paint)
+                    if (gem) { paint.color = 0xFFE5334F.toInt(); c.drawCircle(hx, ny + hr * 0.35f, ts * 0.04f * k, paint) }
+                    else { paint.color = 0xFFF2C14E.toInt(); c.drawCircle(hx - hr * 0.3f, ny + hr * 0.16f, ts * 0.02f * k, paint) }
+                }
+                if (Gear.worn(w, p, Slot.EARS) != null) {
+                    paint.color = 0xFFC9CED6.toInt()
+                    c.drawCircle(hx - hr * hsx * 1.0f, hy + hr * 0.35f, ts * 0.028f * k, paint)
+                    c.drawCircle(hx + hr * hsx * 1.0f, hy + hr * 0.35f, ts * 0.028f * k, paint)
+                }
             }
             if (p.sweat > 0.45f) {
                 paint.color = 0xFF7FD0FF.toInt()

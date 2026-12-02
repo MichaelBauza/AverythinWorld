@@ -240,6 +240,11 @@ fun describeTile(w: World, i: Int): TileInfo {
             com.averythin.world.sim.Species.WOLF -> "Hunts in packs and takes the lone and the weak. Fears fire. Pelts."
             com.averythin.world.sim.Species.BEAR -> "Enormous strength and endurance. Only the skilled and well armed should try. Pelts and a great deal of meat."
         })
+        if (an.tame) {
+            val own = w.person(an.ownerId)?.name
+            head.add((if (an.petName.isNotEmpty()) "${an.petName} is tame" else "Tame") + (if (own != null) ": follows $own." else "."))
+        } else if (an.trust > 0.02f) head.add("Trusts the colony ${(an.trust * 100).toInt()}% — keep feeding and petting it to win it over.")
+        else if (an.species != com.averythin.world.sim.Species.BEAR) head.add("Select a person, tap their heart button, then tap this animal to feed or pet it.")
         if (an.kills > 0) head.add("Has killed ${an.kills} ${if (an.kills == 1) "person" else "people"}.")
         else if (an.mauled > 0) head.add("Has hurt ${an.mauled} ${if (an.mauled == 1) "person" else "people"}.")
         if (an.woundNotes.isNotEmpty()) head.add("Wounds: " + an.woundNotes.takeLast(3).joinToString(", ") + ".")

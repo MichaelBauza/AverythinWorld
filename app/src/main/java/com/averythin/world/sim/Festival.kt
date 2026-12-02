@@ -176,6 +176,15 @@ object Festival {
         val musicOk = f.musician >= 0 && w.person(f.musician)?.action?.let { it.type == ActionType.PLAY && w.thing(it.aux)?.kind?.music == true } == true
         if (!musicOk) {
             if (f.musician >= 0) f.musician = -1
+            val owner = here.firstOrNull { p -> p.age >= 6 && p.body.manipulation > 0.4f && Inventory.things(w, p).any { it.kind.music && p.age >= it.kind.minAge } }
+            if (owner != null && here.size >= 2) {
+                val own = Inventory.things(w, owner).first { it.kind.music }
+                w.cancelAction(owner)
+                owner.action = Action(ActionType.PLAY, owner.tile).also { it.aux = own.id; it.stage = 0 }
+                f.musician = owner.id; f.musicianName = owner.name
+                if (f.songs++ == 0) w.log("${owner.name} brings out ${w.run { if (owner.female) "her" else "his" }} ${own.kind.title}: the ${f.name} has music.", LogKind.SOCIAL)
+                return
+            }
             val instr = instruments(w, f)
             if (instr != null && here.size >= 2) {
                 val cand = here.filter { it.age >= instr.kind.minAge && it.body.manipulation > 0.4f }

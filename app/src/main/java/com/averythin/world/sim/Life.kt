@@ -21,7 +21,8 @@ enum class IllnessKind(
     FLU("influenza", true, 0.62f, 30, 7f),
     PNEUMONIA("pneumonia", false, 0.85f, 48, 12f),
     HEATSTROKE("heatstroke", false, 0.8f, 6, 2f),
-    POISONING("food poisoning", false, 0.45f, 5, 2f)
+    POISONING("food poisoning", false, 0.45f, 5, 2f),
+    WOUND_FEVER("a wound fever", false, 0.55f, 24, 5f)
 }
 
 class Illness(val kind: IllnessKind, var severity: Float, val startTick: Long, val cause: String) : Serializable {
@@ -264,7 +265,8 @@ object Life {
         fallIll(world, p, IllnessKind.POISONING, 0.3f, "raw meat")
     }
 
-    private fun fallIll(world: World, p: Person, kind: IllnessKind, sev: Float, cause: String) {
+    fun fallIll(world: World, p: Person, kind: IllnessKind, sev: Float, cause: String) {
+        if (p.illness != null) return
         p.illness = Illness(kind, sev, world.tick, cause)
         p.remember(world, MemoryKind.FELL_ILL, what = kind.label.removePrefix("a "))
         world.log("${p.name} has come down with ${kind.label}${if (cause.isNotEmpty()) " ($cause)" else ""}.", LogKind.BODY)

@@ -64,6 +64,10 @@ class Animal(val id: Int, val species: Species, var x: Float, var y: Float, val 
     var lastAttack = -1000L
     var woundNotes = ArrayList<String>()
     var born = 0L
+    var trust = 0f                 // 0..1: how much it trusts the colony
+    var ownerId = -1               // the person it follows, once it is tame
+    var petName = ""
+    val tame: Boolean get() = ownerId >= 0
 
     val tileX: Int get() = x.toInt().coerceIn(0, MAP_W - 1)
     val tileY: Int get() = y.toInt().coerceIn(0, MAP_H - 1)
@@ -238,7 +242,7 @@ object Beasts {
 
         when (a.state) {
             AState.REST -> { if (a.timer-- <= 0 && a.hp > a.species.maxHp * 0.3f) a.state = AState.GRAZE }
-            AState.GRAZE -> graze(world, a)
+            AState.GRAZE -> if (!followOwner(world, a)) graze(world, a)
             AState.FLEE -> {
                 if (--a.timer <= 0) { a.state = AState.GRAZE; a.wary = 400; a.timer = 40; return }
                 val speed = a.species.run * (if (a.health < 0.5f) 0.75f else 1f)
@@ -251,6 +255,17 @@ object Beasts {
         }
     }
 
+    /** A tame animal trots after its owner when they get too far ahead. True if it is on the move. */
+    private fun followOwner(world: World, a: Animal): Boolean {
+        if (a.ownerId < 0) return false
+        val o = world.person(a.ownerId) ?: return false
+        if (o.z != 0 || o.asleep && hypot(o.x - a.x, o.y - a.y) < 7f) return false
+        val d = hypot(o.x - a.x, o.y - a.y)
+        if (d < 5.5f) return false
+        moveToward(world, a, o.x, o.y, a.species.run * (if (d > 14f) 0.55f else 0.3f))
+        return true
+    }
+
     private fun graze(world: World, a: Animal) {
         if (a.species.game && world.isNight && a.hp >= a.species.maxHp * 0.6f && a.state == AState.GRAZE && world.rng.nextFloat() < 0.002f) { a.state = AState.REST; a.timer = 200 + world.rng.nextInt(200); return }
         if (--a.timer <= 0) {
@@ -259,6 +274,9 @@ object Beasts {
             val dist = 1f + world.rng.nextFloat() * r
             a.destX = (a.x + cos(ang) * dist).coerceIn(1f, MAP_W - 1f)
             a.destY = (a.y + sin(ang) * dist).coerceIn(1f, MAP_H - 1f)
+            if (a.ownerId >= 0) world.person(a.ownerId)?.let { o ->
+                if (o.z == 0 && hypot(o.x - a.x, o.y - a.y) > 5f) { a.destX = (o.x + (world.rng.nextFloat() - 0.5f) * 3f).coerceIn(1f, MAP_W - 1f); a.destY = (o.y + (world.rng.nextFloat() - 0.5f) * 3f).coerceIn(1f, MAP_H - 1f) }
+            }
             a.timer = 60 + world.rng.nextInt(200)
             if (world.rng.nextFloat() < 0.35f) { a.destX = a.x; a.destY = a.y }
             // Packs keep together.
@@ -309,8 +327,9 @@ object Beasts {
         val sp = a.species
         val near = nearestPerson(world, a, 16f)
         // Prey and the jumpy: startled by people.
+        if (a.tame) return
         if (!sp.predator && sp != Species.BOAR) {
-            if (near != null && a.state != AState.FLEE && rng.nextFloat() < noticeChance(a, near.first, near.second)) {
+            if (near != null && a.state != AState.FLEE && rng.nextFloat() < noticeChance(a, near.first, near.second) * Interact.calm(world, a, near.first)) {
                 scare(world, a, near.first.x, near.first.y, 80 + rng.nextInt(60))
             }
             return
@@ -319,7 +338,7 @@ object Beasts {
             if (near == null) return
             val (p, d) = near
             if (a.hostile && d < 12f && !p.asleep && a.wary <= 0) { beginAttack(world, a, p); return }
-            if (d < 2.4f && rng.nextFloat() < 0.18f) { beginAttack(world, a, p); return }
+            if (d < 2.4f && rng.nextFloat() < 0.18f * Interact.calm(world, a, p)) { beginAttack(world, a, p); return }
             if (d < sp.alert && a.state != AState.FLEE && rng.nextFloat() < noticeChance(a, p, d) * 0.5f) scare(world, a, p.x, p.y, 70)
             return
         }
@@ -337,7 +356,7 @@ object Beasts {
             }
         } else {
             val packmates = if (a.pack >= 0) world.animals.count { it.species == Species.WOLF && it.pack == a.pack && it.hp > 0f && hypot(it.x - a.x, it.y - a.y) < 14f } else 1
-            if (near != null && (a.fed < 0.4f || a.hostile)) {
+            if (near != null && (a.fed < 0.4f || a.hostile) && a.trust < 0.5f) {
                 val (p, d) = near
                 val others = world.people.count { it !== p && !it.body.dead && hypot(it.x - p.x, it.y - p.y) < 5f }
                 val weak = p.age < 13 || p.asleep || p.body.downed || p.body.moving < 0.5f
@@ -359,6 +378,16 @@ object Beasts {
                 }
             }
         }
+    }
+
+    /** Frighten an animal away from a person (they bolt, or a bold one turns on whoever bothers it). */
+    fun scareOff(world: World, a: Animal, p: Person, quiet: Boolean = false) {
+        if (a.tame) return
+        if (a.species.fights && a.hostile && a.species != Species.RABBIT) return
+        scare(world, a, p.x, p.y, 70 + world.rng.nextInt(50))
+        a.wary = 150
+        if (!quiet) world.log("${p.name} drove off the ${a.species.label}.", LogKind.SOCIAL)
+        else if (world.rng.nextInt(3) == 0) world.log("The ${a.species.label} bolted from ${p.name}.", LogKind.SOCIAL)
     }
 
     private fun scare(world: World, a: Animal, fromX: Float, fromY: Float, ticks: Int) {
@@ -743,6 +772,10 @@ object Beasts {
     fun die(world: World, a: Animal, killer: Person?, weapon: Thing?, because: String?) {
         if (!world.animals.remove(a)) return
         val sp = a.species
+        if (a.ownerId >= 0) world.person(a.ownerId)?.let { o ->
+            o.remember(world, MemoryKind.PET_LOST, what = if (a.petName.isNotEmpty()) a.petName else "my ${sp.label}")
+            world.log("${if (a.petName.isNotEmpty()) a.petName else "The ${sp.label}"} has died. ${o.name} is heartbroken.", LogKind.SOCIAL)
+        }
         // Find a free tile for the body.
         var spot = a.tile
         if (world.tiles[spot].carcass != null || !world.tiles[spot].passable) {
@@ -807,7 +840,7 @@ object Beasts {
         if (!forced && !foodShort && !keen && world.animals.none { it.marked }) return null
         var best: Animal? = null; var bestScore = -1000f
         for (a in world.animals) {
-            if (a.hp <= 0f || a.state == AState.ATTACK) continue
+            if (a.hp <= 0f || a.state == AState.ATTACK || a.tame) continue
             if (p.failedTargets.containsKey(-a.id - 1)) continue
             val sp = a.species
             if (sp.predator && !a.marked && !(a.hostile && (bow != null || (weapon?.kind?.power ?: 0f) >= 1.8f) && hunting.level >= 3)) continue
@@ -931,6 +964,12 @@ object Beasts {
 
     fun daily(world: World) {
         val rng = world.rng
+        // A tame animal near its owner is good company.
+        for (a in world.animals) if (a.ownerId >= 0) {
+            val o = world.person(a.ownerId)
+            if (o == null || o.body.dead) { a.ownerId = -1; continue }
+            if (hypot(o.x - a.x, o.y - a.y) < 10f) o.remember(world, MemoryKind.PET_COMPANY, what = if (a.petName.isNotEmpty()) a.petName else "the ${a.species.label}")
+        }
         val season = world.season
         // Prey breeds in the warm months, up to what the land will hold.
         if (season == Season.SPRING || season == Season.SUMMER) {

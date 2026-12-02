@@ -225,6 +225,7 @@ class World(val seed: Long) : Serializable {
     private fun hourly() {
         Beasts.hourly(this)
         Festival.hourly(this)
+        Inventory.hourly(this)
         // Weather
         if (rng.nextFloat() < 0.09f) {
             val opts = when (season) {
@@ -499,6 +500,8 @@ class World(val seed: Long) : Serializable {
             if (t.owner == p.id) t.owner = -1
         }
         if (p.carry != CarryKind.NONE && p.carryAmount > 0) dropNear(p.tile, p.carry, p.carryAmount, p.carryQuality)
+        for (s in Inventory.pack(p)) if (s.count > 0) dropNear(p.tile, s.kind, s.count, s.quality)
+        Inventory.pack(p).clear()
         for (id in p.gear.toList()) thing(id)?.let { dropThingNear(it, p.tile) }
         p.gear.clear()
         thing(p.carryThing)?.let { dropThingNear(it, p.tile) }
@@ -675,6 +678,7 @@ class World(val seed: Long) : Serializable {
         for (a in people) for (o in people) if (a !== o) a.relations[o.id] = Social.newRelation(this, a, o)
         Settlers.bond(this)
         Gear.startingKit(this)
+        for (p in people) Inventory.enforce(this, p)
         for (p in people) {
             Ai.markExplored(this, p)
             p.exploredThisHour = 0

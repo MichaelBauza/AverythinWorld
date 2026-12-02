@@ -8,6 +8,7 @@ import android.widget.TextView
 import com.averythin.world.sim.Emotion
 import com.averythin.world.sim.BodyPart
 import com.averythin.world.sim.Gear
+import com.averythin.world.sim.Inventory
 import com.averythin.world.sim.Life
 import com.averythin.world.sim.Slot
 import com.averythin.world.sim.Duty
@@ -24,6 +25,8 @@ import com.averythin.world.sim.Procedure
 import com.averythin.world.sim.Skill
 import com.averythin.world.sim.World
 import com.averythin.world.sim.bedOf
+import com.averythin.world.sim.dropNear
+import com.averythin.world.sim.dropThingNear
 import com.averythin.world.sim.roomAt
 import com.averythin.world.sim.describeTrait
 import com.averythin.world.sim.signed
@@ -339,13 +342,31 @@ class Inspector(
         }
         line(into, "Warmth from clothes: ${(Gear.insulation(world, p) * 100).toInt()}%", Palette.TEXT_DIM, 12f, 8f)
         line(into, "Protection from blows: body ${(Gear.protection(world, p, BodyPart.TORSO) * 100).toInt()}% · head ${(Gear.protection(world, p, BodyPart.HEAD) * 100).toInt()}% · legs ${(Gear.protection(world, p, BodyPart.LEFT_LEG) * 100).toInt()}%", Palette.TEXT_DIM, 12f, 2f)
-        val others = things.filter { it.kind.cat == ThingCat.TOOL || it.kind.cat == ThingCat.WEAPON }
-        header(into, "Tools and weapons")
-        if (others.isEmpty()) line(into, "Nothing to work with yet. A tool speeds work; a weapon makes a fight deadlier.", Palette.TEXT_DIM, 12.5f)
-        for (t in others) {
-            line(into, t.describe().replaceFirstChar { it.uppercase() }, Palette.TEXT, 13.5f, 6f)
+        val held = Gear.things(world, p).let { Inventory.equipped(world, p).filter { e -> e.kind.cat == ThingCat.WEAPON } }
+        for (t in held) {
+            line(into, "Wielding: ${t.describe()}", Palette.TEXT, 13.5f, 6f)
             for (l in thingLines(world, t)) line(into, l, Palette.TEXT_DIM, 11.5f, 1f)
         }
+        // The pack: six slots, not counting anything worn or wielded.
+        val packThings = Inventory.things(world, p)
+        val stacks = Inventory.pack(p)
+        header(into, "Pack  ${Inventory.used(world, p)} of ${Inventory.SLOTS} slots")
+        line(into, "Worn and wielded things do not take a slot. A tool, a toy, food or a gift does.", Palette.TEXT_DIM, 11.5f, 2f)
+        var n = 0
+        for (t in packThings) {
+            n++
+            val row = line(into, "$n. ${t.describe().replaceFirstChar { it.uppercase() }}", Palette.TEXT, 13.5f, 6f)
+            for (l in thingLines(world, t)) line(into, l, Palette.TEXT_DIM, 11.5f, 1f)
+            row.setOnClickListener { askDrop(world, p, t, null) }
+        }
+        for (s in stacks.toList()) {
+            n++
+            val row = line(into, "$n. ${s.count} ${s.kind.label}", Palette.TEXT, 13.5f, 6f)
+            line(into, "Quality ${(s.quality * 100).toInt()}%. Eaten when the stores are far, shared with the hungry, or offered to animals.", Palette.TEXT_DIM, 11.5f, 1f)
+            row.setOnClickListener { askDrop(world, p, null, s) }
+        }
+        while (n < Inventory.SLOTS) { n++; line(into, "$n. empty", Palette.TEXT_DIM, 13f, 6f) }
+        line(into, "Tap an item to put it down.", Palette.TEXT_DIM, 11f, 4f)
         header(into, "Habits")
         fun level(v: Float) = when { v < 0.05f -> "none"; v < 0.25f -> "occasional"; v < 0.55f -> "regular"; v < 0.8f -> "heavy"; else -> "dependent" }
         line(into, "Drink: ${level(p.alcoholHabit)}" + if (p.tipsy(world)) " · tipsy now" else "", Palette.TEXT, 13.5f, 4f)
@@ -354,6 +375,16 @@ class Inspector(
         header(into, "Made by ${p.name}")
         if (made.isEmpty()) line(into, "Nothing yet.", Palette.TEXT_DIM, 12.5f)
         for (t in made.sortedByDescending { it.value }.take(12)) line(into, "${t.describe().replaceFirstChar { it.uppercase() }} · worth ${t.value} · ${t.condition}", Palette.TEXT, 13f, 4f)
+    }
+
+    private fun askDrop(world: World, p: Person, t: com.averythin.world.sim.Thing?, s: com.averythin.world.sim.PackStack?) {
+        val name = t?.describe() ?: "${s!!.count} ${s.kind.label}"
+        android.app.AlertDialog.Builder(ctx).setTitle(name.replaceFirstChar { it.uppercase() })
+            .setItems(arrayOf("Put it down")) { _, _ ->
+                if (t != null) { p.gear.remove(t.id); world.dropThingNear(t, p.tile) }
+                else if (s != null) { Inventory.pack(p).remove(s); world.dropNear(p.tile, s.kind, s.count, s.quality) }
+                onRefresh()
+            }.setNegativeButton("Cancel", null).show()
     }
 
     private fun people(into: LinearLayout, world: World, p: Person) {

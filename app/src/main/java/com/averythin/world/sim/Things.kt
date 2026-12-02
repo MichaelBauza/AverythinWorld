@@ -5,9 +5,9 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** Where a piece of clothing sits on the body. */
-enum class Slot(val label: String) { HEAD("Head"), BODY("Body"), OUTER("Outer layer"), LEGS("Legs"), FEET("Feet"), ARMOUR("Armour"), HELM("Helm") }
+enum class Slot(val label: String) { HEAD("Head"), BODY("Body"), OUTER("Outer layer"), LEGS("Legs"), FEET("Feet"), ARMOUR("Armour"), HELM("Helm"), NECK("Neck"), EARS("Ears"), WRIST("Wrist") }
 
-enum class ThingCat(val label: String) { TOOL("Tool"), WEAPON("Weapon"), CLOTHING("Clothing"), DECOR("Decoration"), ARMOUR("Armour"), TOY("Toy or instrument") }
+enum class ThingCat(val label: String) { TOOL("Tool"), WEAPON("Weapon"), CLOTHING("Clothing"), DECOR("Decoration"), ARMOUR("Armour"), TOY("Toy or instrument"), JEWELRY("Jewelry") }
 
 /**
  * Everything a person can make that stays a single, individual object.
@@ -59,6 +59,11 @@ enum class ThingKind(
     LEATHER_CAP("cap", "leather", ThingCat.ARMOUR, 14, slot = Slot.HELM, warmth = 0.05f, beauty = 0.3f, armor = 0.22f),
     LEATHER_BOOTS("boots", "leather", ThingCat.ARMOUR, 20, slot = Slot.FEET, warmth = 0.09f, beauty = 0.4f, armor = 0.10f),
 
+    BEAD_NECKLACE("necklace", "glass bead", ThingCat.JEWELRY, 30, slot = Slot.NECK, beauty = 1.5f),
+    GEM_PENDANT("pendant", "gem", ThingCat.JEWELRY, 90, slot = Slot.NECK, beauty = 2.6f),
+    EARRINGS("earrings", "iron", ThingCat.JEWELRY, 22, slot = Slot.EARS, beauty = 1.0f),
+    BRACELET("bracelet", "woven cloth", ThingCat.JEWELRY, 14, slot = Slot.WRIST, beauty = 0.8f),
+
     GLASS_VASE("glass vase", "glass", ThingCat.DECOR, 40, beauty = 2.2f),
     GOBLET("goblet", "glass", ThingCat.DECOR, 22, beauty = 1.2f),
     STATUETTE("statuette", "stone", ThingCat.DECOR, 45, beauty = 2.6f),
@@ -71,7 +76,7 @@ enum class ThingKind(
     DRUM("drum", "hide", ThingCat.TOY, 28, joy = 1.6f, music = true, players = 2, minAge = 6),
     LUTE("lute", "wooden", ThingCat.TOY, 48, joy = 2.0f, music = true, minAge = 10);
 
-    val pair: Boolean get() = this == SHOES || this == TROUSERS || this == LEATHER_BOOTS
+    val pair: Boolean get() = this == SHOES || this == TROUSERS || this == LEATHER_BOOTS || this == EARRINGS
     val title: String get() = if (material.isEmpty()) label else "$material $label"
 }
 

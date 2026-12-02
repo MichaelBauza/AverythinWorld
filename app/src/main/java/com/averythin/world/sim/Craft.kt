@@ -56,6 +56,14 @@ object Recipes {
         Recipe("hat", "Sew a hat", Structure.LOOM, listOf(CarryKind.CLOTH to 1), Skill.TAILORING, 0, 60, thing = ThingKind.HAT),
         Recipe("coat", "Sew a coat", Structure.LOOM, listOf(CarryKind.CLOTH to 4), Skill.TAILORING, 3, 170, thing = ThingKind.COAT),
 
+        Recipe("necklace", "Thread a necklace", Structure.WORKBENCH, listOf(CarryKind.GLASS to 1, CarryKind.FIBRE to 1), Skill.GLASSWORK, 1, 110, thing = ThingKind.BEAD_NECKLACE,
+            blurb = "Glass beads on flax cord. Worn at the neck."),
+        Recipe("pendant", "Cut a gem pendant", Structure.WORKBENCH, listOf(CarryKind.GEM to 1, CarryKind.FIBRE to 1), Skill.GLASSWORK, 3, 180, thing = ThingKind.GEM_PENDANT,
+            blurb = "A cut gem on a cord: the finest thing to wear."),
+        Recipe("earrings", "Forge earrings", Structure.FORGE, listOf(CarryKind.IRON to 1), Skill.SMITHING, 1, 100, thing = ThingKind.EARRINGS,
+            blurb = "A pair of small iron rings for the ears."),
+        Recipe("bracelet", "Weave a bracelet", Structure.LOOM, listOf(CarryKind.CLOTH to 1), Skill.TAILORING, 0, 60, thing = ThingKind.BRACELET,
+            blurb = "A woven band for the wrist."),
         Recipe("vase", "Blow a glass vase", Structure.KILN, listOf(CarryKind.GLASS to 2), Skill.GLASSWORK, 2, 150, thing = ThingKind.GLASS_VASE),
         Recipe("goblet", "Blow a goblet", Structure.KILN, listOf(CarryKind.GLASS to 1), Skill.GLASSWORK, 1, 100, thing = ThingKind.GOBLET),
         Recipe("statuette", "Carve a statuette", Structure.WORKBENCH, listOf(CarryKind.STONE to 3), Skill.CARPENTRY, 3, 170, thing = ThingKind.STATUETTE),
@@ -341,9 +349,14 @@ object Gear {
                     else if (newA > curA * 1.25f && newA - curA > 0.02f) v = 8f + (newA - curA) * 60f
                     if (cur != null && cur.kind.cat == ThingCat.CLOTHING && k.warmth < cur.kind.warmth * 0.5f && k.armor < 0.15f) v = 0f
                 }
-                ThingCat.DECOR, ThingCat.TOY -> {}
+                ThingCat.JEWELRY -> if (p.age >= 4 && worn(world, p, k.slot!!) == null)
+                    v = 9f + k.beauty * 6f + 8f * max(0f, p.personality.openness) + 6f * max(0f, p.personality.extraversion)
+                ThingCat.DECOR -> {}
+                ThingCat.TOY -> if (p.age >= max(3, k.minAge) && Inventory.free(world, p) > 0 && Inventory.things(world, p).none { it.kind.cat == ThingCat.TOY })
+                    v = 7f + 6f * k.joy + (if (p.age < 13) 8f else 0f)
             }
             if (v <= 0f) continue
+            if (!Inventory.canTake(world, p, t)) continue
             v -= world.dist(p.tile, t.tile) * 0.25f
             if (v > bestV) { bestV = v; best = t }
         }
@@ -364,6 +377,9 @@ object Gear {
             kit += ThingKind.SHIRT; kit += ThingKind.TROUSERS; kit += ThingKind.SHOES
             if (coldStart || rng.nextFloat() < 0.4f) kit += ThingKind.COAT
             if (rng.nextFloat() < 0.4f) kit += ThingKind.HAT
+            if (rng.nextFloat() < 0.28f) kit += ThingKind.BRACELET
+            if (rng.nextFloat() < 0.22f) kit += if (p.female) ThingKind.BEAD_NECKLACE else ThingKind.BRACELET
+            if (p.female && rng.nextFloat() < 0.2f) kit += ThingKind.EARRINGS
             if (world.people.indexOf(p) % 3 == 0) kit += ThingKind.SCISSORS
             when (f.occupation) {
                 Occupation.WOODCUTTER, Occupation.BUILDER -> kit += if (f.occupation == Occupation.WOODCUTTER) ThingKind.AXE else ThingKind.HAMMER
@@ -414,6 +430,7 @@ object Gear {
             ThingCat.WEAPON -> if (k.ranged) setOf(Occupation.HUNTER, Occupation.CRAFTER) else setOf(Occupation.SMITH)
             ThingCat.TOOL -> setOf(Occupation.SMITH)
             ThingCat.TOY -> setOf(Occupation.CRAFTER)
+            ThingCat.JEWELRY -> setOf(Occupation.CRAFTER, Occupation.SMITH)
             else -> setOf(Occupation.CRAFTER)
         }
         val town = origin?.id ?: ownerFig.colony
