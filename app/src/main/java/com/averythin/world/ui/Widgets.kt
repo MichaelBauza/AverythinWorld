@@ -24,7 +24,7 @@ object Palette {
     const val EDGE = 0xFF3A4466.toInt()
     const val TEXT = 0xFFF4F4F4.toInt()
     const val TEXT_DIM = 0xFF94B0C2.toInt()
-    const val ACCENT = 0xFFFFCD75.toInt()
+    const val ACCENT = 0xFFDCE6F5.toInt()
     const val GOOD = 0xFFA7F070.toInt()
     const val OK = 0xFFFFB454.toInt()
     const val BAD = 0xFFEF7D57.toInt()
