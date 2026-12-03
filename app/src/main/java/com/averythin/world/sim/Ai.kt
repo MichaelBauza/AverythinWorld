@@ -163,7 +163,7 @@ object Ai {
         if ((world.tick + p.id) % 30 == 0L && a.type != ActionType.TREAT && a.type != ActionType.EAT_STORE && a.type != ActionType.LABOUR &&
             a.type != ActionType.EAT_BUSH && Medicine.canDo(p, Procedure.TEND) && p.routine.level(WorkType.MEDICINE) > 0 && emergency(world, p) != null) return true
         if (p.sulking && a.type in setOf(ActionType.HARVEST, ActionType.CHOP, ActionType.MINE, ActionType.BUILD,
-                ActionType.DECONSTRUCT, ActionType.HAUL, ActionType.COOK, ActionType.CRAFT, ActionType.SOW, ActionType.REAP, ActionType.DIG, ActionType.DECORATE, ActionType.RESEARCH)) return true
+                ActionType.DECONSTRUCT, ActionType.HAUL, ActionType.COOK, ActionType.CRAFT, ActionType.SOW, ActionType.REAP, ActionType.DIG, ActionType.DECORATE, ActionType.RESEARCH, ActionType.CLEAN)) return true
         return false
     }
 
@@ -313,6 +313,9 @@ object Ai {
         indulgeOption(world, p, false)?.let { opts.add(it) }
         indulgeOption(world, p, true)?.let { opts.add(it) }
         for (cls in DrugClass.values()) doseOption(world, p, cls)?.let { opts.add(it) }
+        if (p.age >= 10 && p.routine.level(WorkType.CLEANING) > 0 && !p.body.downed) Grime.fireNear(world, p)?.let { ft ->
+            opts.add(Option(130f, "fire") { world.tiles[ft].reservedBy = p.id; Action(ActionType.CLEAN, ft) })
+        }
 
         if (p.sulking) {
             // Even the sulking will fetch wood when the fire is dead and the camp is freezing.
@@ -386,6 +389,7 @@ object Ai {
                     t.crop != null && t.cropGrowth >= 1f -> ActionType.REAP
                     t.crop != null && t.cropGrowth < 0f && Farming.worthSowing(world, t.crop!!) -> ActionType.SOW
                     t.designation == Designation.DIG || t.designation == Designation.DIG_DOWN -> ActionType.DIG
+                    t.grimy && Grime.needsCleaning(world, t) -> ActionType.CLEAN
                     t.cell.mineable -> ActionType.MINE
                     t.itemCount > 0 && (!t.stockpile || !t.takes(t.item)) -> ActionType.HAUL
                     t.thing >= 0 && (!t.stockpile || !t.takesThings()) -> ActionType.HAUL
@@ -555,7 +559,7 @@ object Ai {
         return if (best >= 0) Action(type, best) else null
     }
 
-    private val teenJobs = setOf(ActionType.HARVEST, ActionType.HAUL, ActionType.COOK, ActionType.SOW, ActionType.REAP, ActionType.CRAFT, ActionType.BUILD, ActionType.DIG)
+    private val teenJobs = setOf(ActionType.HARVEST, ActionType.HAUL, ActionType.COOK, ActionType.SOW, ActionType.REAP, ActionType.CRAFT, ActionType.BUILD, ActionType.DIG, ActionType.CLEAN)
 
     private fun bestJob(world: World, p: Person, only: WorkType? = null): Pair<Float, Action>? {
         val per = p.personality
@@ -582,7 +586,7 @@ object Ai {
         for (i in world.tiles.indices) {
             val t = world.tiles[i]
             if (t.designation == Designation.NONE && t.blueprint == null && t.feature == Feature.NONE && t.structure == null && t.itemCount == 0 &&
-                t.crop == null && t.carcass == null && t.thing < 0 && t.terrain != Terrain.SAND) continue
+                t.crop == null && t.carcass == null && t.thing < 0 && t.terrain != Terrain.SAND && !t.grimy) continue
             if (t.reservedBy >= 0 && t.reservedBy != p.id) continue
             if (p.failedTargets.containsKey(i)) continue
             val dCamp = hypot((ix(i) - world.campX).toFloat(), (iy(i) - world.campY).toFloat())
@@ -610,6 +614,7 @@ object Ai {
                 t.feature == Feature.BUSH && t.berries > 0 && (t.designation == Designation.HARVEST || ((autoFood || only == WorkType.FORAGE) && dCamp < 22f)) -> ActionType.HARVEST
                 t.feature == Feature.BOULDER && (t.designation == Designation.MINE || (t.vein && ironWanted && dCamp < 34f) || (only == WorkType.MINING && dCamp < 34f)) -> ActionType.MINE
                 t.itemCount > 0 && (!t.stockpile || !t.takes(t.item)) && t.blueprint == null && storable[t.item.ordinal] -> ActionType.HAUL
+                t.grimy && Grime.needsCleaning(world, t) && (t.fire > 0 || dCamp < 40f) -> ActionType.CLEAN
                 t.thing >= 0 && (!t.stockpile || !t.takesThings()) && thingStore && world.thing(t.thing)?.let { it.placed || it.owner >= 0 } == false -> ActionType.HAUL
                 else -> continue
             }
@@ -653,6 +658,11 @@ object Ai {
                 ActionType.RESEARCH -> sc += 8f + (if (p.skill(Skill.SCIENCE).level >= 2) 4f else 0f)
                 ActionType.REAP -> sc += 6f
                 ActionType.SOW -> sc += 2f
+                ActionType.CLEAN -> {
+                    val sev = Grime.severity(t)
+                    sc += -6f + 22f * min(sev, 2f) + (if (p.has(Quirk.NEAT_FREAK)) 14f else 0f) - (if (p.has(Quirk.SLOB)) 10f else 0f)
+                    if (t.fire > 0) sc += 70f
+                }
                 ActionType.DIG -> if (t.designation == Designation.NONE) sc -= 6f
                 ActionType.HAUL -> sc -= 12f
                 else -> {}
@@ -764,6 +774,8 @@ object Ai {
                 else if (++a.timer >= a.duration) {
                     p.setNeed(Need.HYGIENE, 1f)
                     p.hydration = min(1f, p.hydration + 0.15f)
+                    if (world.rng.nextFloat() < 0.35f) Grime.spill(world, p.tile, Liquid.WATER, 0.15f + world.rng.nextFloat() * 0.2f)
+                    p.footDirt = 0f
                     p.remember(world, MemoryKind.WASHED)
                     p.action = null
                 }
@@ -791,6 +803,7 @@ object Ai {
             ActionType.FIGHT_BEAST -> Beasts.personTurn(world, p, a)
             ActionType.CRAFT -> craft(world, p, a)
             ActionType.RESEARCH -> research(world, p, a)
+            ActionType.CLEAN -> clean(world, p, a)
             ActionType.SOW, ActionType.REAP -> farm(world, p, a)
             ActionType.DIG -> dig(world, p, a)
             ActionType.EQUIP -> equip(world, p, a)
@@ -821,6 +834,7 @@ object Ai {
                 if (a.stage == 0) { if (walkTo(world, p, a, a.target, true)) { a.stage = 1; a.duration = 14 } }
                 else if (++a.timer >= a.duration) {
                     p.hydration = min(1f, p.hydration + 0.8f)
+                    if (world.rng.nextFloat() < 0.06f) Grime.spill(world, p.tile, Liquid.WATER, 0.15f)
                     p.action = null
                 }
             }
@@ -1293,6 +1307,18 @@ object Ai {
         }
     }
 
+    private fun clean(world: World, p: Person, a: Action) {
+        val t = world.tiles[a.target]
+        if (!Grime.needsCleaning(world, t)) { world.cancelAction(p); return }
+        t.reservedBy = p.id
+        if (a.stage == 0) {
+            if (walkTo(world, p, a, a.target, t.fire > 0)) { a.stage = 1; a.timer = 0; a.duration = Grime.cleanTicks(p, t) }
+            return
+        }
+        if (t.fire > 0) { p.say(world, "Put it out!", 20) }
+        if (++a.timer >= a.duration) { Grime.cleaned(world, p, t, a.target); world.cancelAction(p) }
+    }
+
     private fun research(world: World, p: Person, a: Action) {
         val table = world.tiles[a.target]
         if (table.structure != Structure.RESEARCH_TABLE || !Research.wanted(world)) { world.cancelAction(p); return }
@@ -1612,6 +1638,14 @@ object Ai {
                 val q = a.auxF
                 val company = world.people.count { it !== p && !it.asleep && Social.dist(it, p) < 4f }
                 val drug = Drugs.of(kind)
+                val clumsy = Substances.intox(p)
+                if (world.rng.nextFloat() < 0.03f + 0.05f * clumsy) {
+                    val spilt = if (kind == CarryKind.ALE) Liquid.ALE else if (kind == CarryKind.LAUDANUM) Liquid.LAUDANUM else Liquid.NONE
+                    if (spilt != Liquid.NONE) {
+                        Grime.spill(world, p.tile, spilt, 0.25f + world.rng.nextFloat() * 0.35f)
+                        if (spilt == Liquid.ALE) world.log("${p.name} spills ale on the floor.", LogKind.WORLD)
+                    }
+                }
                 if (drug != null) {
                     Substances.take(world, p, drug)
                     p.addNeed(Need.FUN, 0.1f * (0.4f + 0.6f * drug.potency))
@@ -1719,6 +1753,7 @@ object Ai {
 
     private fun onEnterTile(world: World, p: Person) {
         markExplored(world, p)
+        Grime.step(world, p)
         val t = world.tiles[p.tile]
         var chance = 0.0004f
         if (t.terrain == Terrain.ROCKY) chance *= 3f
@@ -1772,7 +1807,7 @@ object Ai {
         p.body.recompute()
     }
 
-    private fun fall(world: World, p: Person) {
+    internal fun fall(world: World, p: Person, cause: String? = null) {
         val rng = world.rng
         val t = world.tiles[p.tile]
         val why = ArrayList<String>()
@@ -1783,6 +1818,7 @@ object Ai {
         if (p.body.pain > 0.3f) why.add("while in pain")
         if (p.tipsy(world)) why.add("the worse for drink")
         if (world.weather.wet) why.add("on wet ground")
+        if (cause != null) why.add(0, cause)
         val how = if (why.isEmpty()) "tripping" else "tripping " + why.joinToString(" ")
         val r = rng.nextFloat()
         when {

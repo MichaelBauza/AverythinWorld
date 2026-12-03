@@ -118,6 +118,10 @@ class Lighting {
             val ct = w.campTile()
             lights.add(LightSource(w.campX + 0.5f, w.campY + 0.5f, 7.5f, 0xFFFFAA50.toInt(), 1f, ct, w.tiles[ct].room, 1))
         }
+        for (fi in w.fireSet()) if (iz(fi) == level && w.tiles[fi].fire > 0) {
+            val ft = w.tiles[fi]
+            lights.add(LightSource(ix(fi) + 0.5f, iy(fi) + 0.5f, 4.5f, 0xFFFF8A3A.toInt(), 0.9f, fi, ft.room, fi))
+        }
         for (i in (level + GROUND_OFF) * LEVEL_T until (level + GROUND_OFF + 1) * LEVEL_T) {
             val t = w.tiles[i]
             val s = t.structure ?: continue

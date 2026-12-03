@@ -20,12 +20,14 @@ enum class Quirk(val label: String, val desc: String) {
     NATURE_LOVER("Nature lover", "Happy among trees; rain doesn't bother them."),
     HATES_RAIN("Hates rain", "Getting wet ruins their day."),
     QUICK_LEARNER("Quick learner", "Learns skills 50% faster."),
-    ROMANTIC("Romantic", "Falls for people easily.");
+    ROMANTIC("Romantic", "Falls for people easily."),
+    NEAT_FREAK("Hates mess", "Dirt, blood and spills on the floor wear on them badly. Cleans without being asked."),
+    SLOB("Slob", "Hardly notices a mess, and rarely tidies up.");
 
     companion object {
         val conflicts = listOf(
             SUNNY to GLOOMY, CHATTERBOX to LONER, WORKHORSE to IDLER,
-            THIN_SKINNED to THICK_SKINNED, KIND to ABRASIVE, NATURE_LOVER to HATES_RAIN
+            THIN_SKINNED to THICK_SKINNED, KIND to ABRASIVE, NATURE_LOVER to HATES_RAIN, NEAT_FREAK to SLOB
         )
         fun clash(a: Quirk, b: Quirk): Boolean =
             conflicts.any { (x, y) -> (x == a && y == b) || (x == b && y == a) }
@@ -208,6 +210,11 @@ enum class MemoryKind(
     SAW_ORDER("Saw the law keep the peace", "Someone is keeping order.", 3f, Emotion.JOY, 24f, 1),
     WITHDRAWING("Withdrawing from {what}", "I need {what} so badly. I can't stop shaking.", -14f, Emotion.STRESS, 5f, 1),
     DOSED("Took laudanum", "The pain slipped away. Everything is soft.", 9f, Emotion.JOY, 5f, 1),
+    STEPPED_IN("Stepped in {what}", "Ugh. {what} on the floor, and now on my feet.", -4f, Emotion.STRESS, 2f, 1),
+    SLIPPED("Slipped over", "I went down hard on the wet floor, and people saw.", -7f, Emotion.STRESS, 4f, 1),
+    MESSY_PLACE("Lives in a mess", "This filth is getting to me. Nothing is clean.", -8f, Emotion.STRESS, 5f, 1),
+    CLEAN_PLACE("A clean home", "It is good to see the place spotless.", 4f, Emotion.JOY, 5f, 1),
+    SAW_FIRE("Saw a fire", "Flames on the floor! That was close.", -9f, Emotion.FEAR, 6f, 1),
     STIMMED("Felt a rush", "I feel sharp and tireless. I could do anything.", 8f, Emotion.JOY, 4f, 1),
     CALMED("Felt at ease", "The tension is gone. Everything is slow and kind.", 7f, Emotion.JOY, 4f, 1),
     NEAR_DEATH("Nearly died of it", "I nearly died. I woke up not knowing where I was.", -14f, Emotion.FEAR, 72f, 1),

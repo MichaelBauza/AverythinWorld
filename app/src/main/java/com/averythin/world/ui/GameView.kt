@@ -442,6 +442,43 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         }
     }
 
+    /** Tracked dirt, blood, puddles and flames on a tile. */
+    private fun drawGrime(c: Canvas, t: Tile, i: Int, l: Float, tp: Float, ts: Float, now: Long) {
+        val np = pa.grid(ts)
+        if (t.filth > 0.05f && (t.room >= 0 || t.floored)) {
+            paint.color = ((t.filth * 70f).toInt().coerceIn(0, 110) shl 24) or 0x5A4630
+            c.drawRect(l, tp, l + ts + 1, tp + ts + 1, paint)
+            val n = 3 + (t.filth * 10f).toInt()
+            for (k in 0 until n) { val g = pa.hs(i * 31 + k * 7); pa.px(c, l, tp, g % np, (g ushr 8) % np, 0x884A3822.toInt(), if (k % 3 == 0) 2 else 1, 1) }
+        }
+        if (t.wet > 0.05f) {
+            val col = when (t.liquid) {
+                com.averythin.world.sim.Liquid.ALE -> 0x88D9962B.toInt()
+                com.averythin.world.sim.Liquid.LAUDANUM -> 0x88402010.toInt()
+                else -> 0x663F8FD6.toInt()
+            }
+            val r = ts * (0.18f + 0.24f * t.wet)
+            pa.ellipse(c, l + ts * 0.5f + ((pa.hs(i) % 5) - 2) * ts * 0.03f, tp + ts * 0.55f, r, r * 0.8f, col)
+            pa.ellipse(c, l + ts * 0.42f, tp + ts * 0.48f, r * 0.3f, r * 0.2f, 0x55FFFFFF)
+        }
+        if (t.gore > 0.05f) {
+            val a = (90 + t.gore * 140f).toInt().coerceIn(0, 230)
+            val n = 2 + (t.gore * 7f).toInt()
+            for (k in 0 until n) {
+                val g = pa.hs(i * 17 + k * 5)
+                pa.px(c, l, tp, g % np, (g ushr 8) % np, (a shl 24) or 0x8B1A1A, if (k % 2 == 0) 2 else 1, if (k % 3 == 0) 2 else 1)
+            }
+        }
+        if (t.fire > 0) {
+            val cx = l + ts * 0.5f; val cy = tp + ts * 0.6f
+            for (k in 0 until 3) {
+                val f = 1f + 0.25f * kotlin.math.sin(now / 80.0 + i * 3 + k * 2).toFloat()
+                paint.color = 0xFFF2994A.toInt(); c.drawCircle(cx + (k - 1) * ts * 0.22f, cy - ts * 0.06f * k, ts * 0.17f * f, paint)
+                paint.color = 0xFFFFD166.toInt(); c.drawCircle(cx + (k - 1) * ts * 0.22f, cy - ts * 0.06f * k + ts * 0.02f, ts * 0.09f * f, paint)
+            }
+        }
+    }
+
     private fun terrainColor(t: Terrain, i: Int, season: Season): Int {
         val v = (hash(i) and 0x7) - 4
         val base = when (t) {
@@ -511,6 +548,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                 paint.color = 0xFFC4925C.toInt(); canvas.drawRect(l, tp, l + ts + 1, tp + ts + 1, paint)
                 pa.planks(canvas, i, l, tp, ts)
             }
+            if (t.grimy) drawGrime(canvas, t, i, l, tp, ts, now)
             val m = w.moist[i].toInt()
             if (m > 0 && !t.water && t.cell != Cell.WATER) {
                 paint.color = ((m * 13) shl 24) or 0x2F7FD8

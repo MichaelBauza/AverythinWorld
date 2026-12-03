@@ -103,6 +103,19 @@ class World(val seed: Long) : Serializable {
     var nextThing = 0
     val bills = ArrayList<Bill>()
     var research: ResearchState? = null
+    /** Tiles with dirt, blood, spills or fire (rebuilt after loading). */
+    @Transient private var grimy: HashSet<Int>? = null
+    @Transient private var burning: HashSet<Int>? = null
+    fun grimySet(): HashSet<Int> {
+        var s = grimy
+        if (s == null) { s = HashSet(); for (i in tiles.indices) if (tiles[i].grimy) s.add(i); grimy = s }
+        return s
+    }
+    fun fireSet(): HashSet<Int> {
+        var s = burning
+        if (s == null) { s = HashSet(); for (i in grimySet()) if (tiles[i].fire > 0) s.add(i); burning = s }
+        return s
+    }
     var tick: Long = 8L * TICKS_PER_HOUR
     var weather = Weather.CLEAR
     val rooms = HashMap<Int, Room>()
@@ -210,6 +223,7 @@ class World(val seed: Long) : Serializable {
         Social.updateFights(this)
         Festival.update(this)
         Beasts.update(this)
+        if (tick % 5 == 0L) Grime.fireStep(this)
         if (floods.isNotEmpty() && tick % 2 == 0L) Levels.floodStep(this)
         if (floodChanged) { floodChanged = false; Levels.rescue(this); roomsDirty = true }
         if (roomsDirty) rebuildRooms()
@@ -221,7 +235,8 @@ class World(val seed: Long) : Serializable {
                 p.updateFeelings(this)
             }
             Social.ambient(this)
-            for (p in people) Substances.step(this, p)
+            for (p in people) { Substances.step(this, p); Grime.pool(this, p) }
+            Grime.ambient(this)
             Bonds.ambient(this)
         }
         if (tick % 30 == 0L) for (p in people) p.updateThought(this)
@@ -236,6 +251,7 @@ class World(val seed: Long) : Serializable {
         Festival.hourly(this)
         Inventory.hourly(this)
         Bonds.hourly(this)
+        Grime.hourly(this)
         Roles.hourly(this)
         for (p in people) if (!p.body.dead) { Composure.hourly(this, p); Substances.hourly(this, p) }
         // Weather

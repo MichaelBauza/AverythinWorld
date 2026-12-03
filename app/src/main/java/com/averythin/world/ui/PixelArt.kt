@@ -161,19 +161,30 @@ class PixelArt(private val p: Paint) {
                 px(c, l, t, g % np, (g ushr 8) % np, if (k % 2 == 0) 0x1E000000 else 0x14FFFFFF)
             }
             Cell.ROCK, Cell.IRON_ORE, Cell.COAL, Cell.GEMS -> {
-                // Rough-cut blocks: staggered courses with mortar shadows.
-                var row = 0
-                var gy = 0
-                while (gy < np) {
-                    px(c, l, t, 0, gy, 0x16FFFFFF, np, 1)
-                    px(c, l, t, 0, gy + 4, 0x2A000000, np, 1)
-                    val jx = (if (row % 2 == 0) np / 3 else np * 2 / 3) + hs(i + row) % 3 - 1
-                    px(c, l, t, jx.coerceIn(1, np - 2), gy, 0x26000000, 1, 4)
-                    gy += 5; row++
+                // Natural rock: broad lighter and darker patches, jagged cracks and speckle. No courses or mortar.
+                for (k in 0 until 4) {
+                    val g = hs(i * 19 + k * 11)
+                    val bw = 3 + g % 4; val bh = 2 + (g ushr 4) % 3
+                    px(c, l, t, (g ushr 8) % np, (g ushr 16) % np, if (k % 2 == 0) 0x1AFFFFFF else 0x1E000000, bw, bh)
                 }
-                for (k in 0 until 5) {
+                for (k in 0 until 3) {
+                    val g = hs(i * 23 + k * 13)
+                    var cx = 1 + g % (np - 2); var cy = 1 + (g ushr 8) % (np - 2)
+                    val len = 3 + (g ushr 16) % 5
+                    var dir = if ((g ushr 20) % 2 == 0) 1 else -1
+                    for (s2 in 0 until len) {
+                        if (cx !in 0 until np || cy !in 0 until np) break
+                        px(c, l, t, cx, cy, 0x38000000)
+                        if (cx + 1 < np && cy + 1 < np) px(c, l, t, cx + 1, cy + 1, 0x14FFFFFF)
+                        val h2 = hs(i * 5 + k * 31 + s2)
+                        cy += 1
+                        cx += if (h2 % 3 == 0) dir else if (h2 % 3 == 1) 0 else -dir
+                        if (h2 % 7 == 0) dir = -dir
+                    }
+                }
+                for (k in 0 until 9) {
                     val g = hs(i * 13 + k * 7)
-                    px(c, l, t, g % np, (g ushr 8) % np, if (k % 2 == 0) 0x1FFFFFFF else 0x22000000)
+                    px(c, l, t, g % np, (g ushr 8) % np, if (k % 2 == 0) 0x24FFFFFF else 0x26000000)
                 }
                 if (kind != Cell.ROCK) {
                     val (main, edge) = when (kind) {

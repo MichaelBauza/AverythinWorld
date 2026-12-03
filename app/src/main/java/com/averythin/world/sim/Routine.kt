@@ -18,7 +18,8 @@ enum class WorkType(val label: String, val blurb: String, val skill: Skill?) {
     HAULING("Hauling", "Carries goods to storage", null),
     HUNTING("Hunting", "Hunts game and butchers carcasses", Skill.HUNTING),
     MEDICINE("Medicine", "Tends the hurt and the sick", Skill.MEDICINE),
-    CHILDCARE("Childcare", "Feeds and watches the little ones", null);
+    CHILDCARE("Childcare", "Feeds and watches the little ones", null),
+    CLEANING("Cleaning", "Mops dirt, wipes up blood and spills, and puts out fires", null);
 
     companion object {
         fun of(t: ActionType): WorkType? = when (t) {
@@ -33,6 +34,7 @@ enum class WorkType(val label: String, val blurb: String, val skill: Skill?) {
             ActionType.HUNT, ActionType.BUTCHER -> HUNTING
             ActionType.TREAT -> MEDICINE
             ActionType.TEND_CHILD -> CHILDCARE
+            ActionType.CLEAN -> CLEANING
             else -> null
         }
         val LEVELS = arrayOf("–", "1", "2", "3", "4")
@@ -47,7 +49,7 @@ enum class Duty(val label: String, val mark: String) {
 /** A person's timetable, their work assignments and any task they have been forced onto. */
 class Routine : Serializable {
     val slots = IntArray(24)                              // a Slot ordinal for each hour of the day
-    val prio = IntArray(WorkType.values().size) { 3 }     // 0 = never, 1 = first choice ... 4 = last choice
+    var prio = IntArray(WorkType.values().size) { 3 }     // 0 = never, 1 = first choice ... 4 = last choice
     var forced = -1                                       // a WorkType ordinal while forced, else -1
     var forcedTick = 0L
     var forcedJobs = 0
@@ -58,6 +60,13 @@ class Routine : Serializable {
     val forcedType: WorkType? get() = if (forced >= 0) WorkType.values()[forced] else null
 
     companion object { private const val serialVersionUID = 1L }
+
+    /** Older saves have fewer kinds of work: everyone cleans by default. */
+    private fun readObject(inp: java.io.ObjectInputStream) {
+        inp.defaultReadObject()
+        val n = WorkType.values().size
+        if (prio.size < n) { val old = prio; prio = IntArray(n) { if (it < old.size) old[it] else 3 } }
+    }
 }
 
 object Routines {

@@ -57,7 +57,8 @@ enum class ActionType(val label: String, val skill: Skill?) {
     THERAPY("Counselling", Skill.SOCIAL),
     HYSTERIA("Hysterical", null),
     PASSED_OUT("Passed out", null),
-    RESEARCH("Researching", Skill.SCIENCE)
+    RESEARCH("Researching", Skill.SCIENCE),
+    CLEAN("Cleaning", null)
 }
 
 class Action(
@@ -171,6 +172,11 @@ class Person(
     var calmHabit = 0f
     var lastCalm = 0L
     var heartStress = 0f
+    // Stage 14: what is on their feet
+    var lastGrimeTile = -1
+    var footDirt = 0f
+    var footGore = 0f
+    var softWarnedLaud = false
     var hystMode = 0                  // what a breakdown drives them to: 0 flailing about, 1 a binge, 2 murderous rage
     var gut = 0f                      // drink swallowed but not yet in the blood
     var bac = 0f                      // alcohol in the blood, in drinks

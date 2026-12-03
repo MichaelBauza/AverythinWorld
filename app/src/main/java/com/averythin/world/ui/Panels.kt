@@ -205,6 +205,10 @@ fun describeTile(w: World, i: Int): TileInfo {
         else actions.add(TileAction("Dig down", Icon.DIG_DOWN) { if (risk < 3) w.designate(i, Designation.DIG_DOWN) })
     }
     if (!t.cell.solid && !t.water && w.moist[i] > 0) lines.add("The ground here is damp.")
+    if (t.fire > 0) lines.add("On fire! Someone will beat it out. Keep clear.")
+    if (t.wet > 0.05f) lines.add(t.liquid.label.replaceFirstChar { it.uppercase() } + " on the floor" + (if (t.liquid == com.averythin.world.sim.Liquid.ALE) ": it burns if a flame reaches it." else ".") + " Slippery.")
+    if (t.gore > 0.08f) lines.add(if (t.gore > 0.5f) "A pool of blood." else "Blood stains the floor.")
+    if (t.filth > 0.2f && (t.room >= 0 || t.floored)) lines.add(if (t.filth > 0.6f) "Filthy: tracked in mud and grime." else "Dirty from foot traffic.")
     w.things[t.thing]?.let { th ->
         icon = icon ?: Icon.ITEM
         lines.add("${th.indefinite().replaceFirstChar { it.uppercase() }} lies here" + if (th.placed) ", set out as decoration." else ".")

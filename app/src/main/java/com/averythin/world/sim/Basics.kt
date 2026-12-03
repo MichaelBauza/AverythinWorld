@@ -141,6 +141,16 @@ class Tile(var terrain: Terrain) : Serializable {
     var floodOk: Boolean = false    // the player confirmed digging here despite the water warning
     var doorMode: Int = 0           // doors: 0 automatic, 1 locked, 2 held open
 
+    // Grime: dirt tracked indoors, blood, spilled liquids and fire.
+    var filth: Float = 0f           // 0..1 dirt on a floor
+    var gore: Float = 0f            // 0..1 blood
+    var liq: Int = 0                // Liquid ordinal lying here (0 = none)
+    var wet: Float = 0f             // 0..1 how much liquid
+    var fire: Int = 0               // ticks of burning left
+    var burn: Float = 0f            // how long a wooden structure here has been in the fire
+    val liquid: Liquid get() = Liquid.values()[liq.coerceIn(0, Liquid.values().size - 1)]
+    val grimy: Boolean get() = filth > 0.01f || gore > 0.01f || wet > 0.01f || fire > 0
+
     val passable: Boolean get() {
         if (water || cell.solid || feature.blocks || structure?.blocks == true) return false
         if (doorMode == 1 && structure == Structure.DOOR) return false
