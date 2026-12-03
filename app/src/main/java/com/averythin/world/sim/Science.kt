@@ -115,7 +115,7 @@ object Progress {
         val a = p.action ?: return null
         return when (a.type) {
             ActionType.CHOP, ActionType.MINE, ActionType.HARVEST, ActionType.DECONSTRUCT, ActionType.SOW, ActionType.REAP,
-            ActionType.DIG, ActionType.BUTCHER, ActionType.TREAT, ActionType.CLEAN ->
+            ActionType.DIG, ActionType.BUTCHER, ActionType.TREAT, ActionType.CLEAN, ActionType.DIG_GRAVE ->
                 if (a.stage == 1 && a.duration > 0) (a.timer.toFloat() / a.duration).coerceIn(0f, 1f) else null
             ActionType.COOK, ActionType.CRAFT -> if (a.stage == 3 && a.duration > 0) (a.timer.toFloat() / a.duration).coerceIn(0f, 1f) else null
             ActionType.BUILD -> if (a.stage == 3 && a.target >= 0 && a.target < w.tiles.size) w.tiles[a.target].buildProgress.coerceIn(0f, 1f) else null
@@ -134,7 +134,7 @@ class SavedWork(val f: Float, val tick: Long, val tile: Int, val type: ActionTyp
 object Resume {
     private val kinds = setOf(
         ActionType.CHOP, ActionType.MINE, ActionType.DECONSTRUCT, ActionType.DIG, ActionType.BUTCHER, ActionType.HARVEST,
-        ActionType.SOW, ActionType.REAP, ActionType.CLEAN, ActionType.COOK, ActionType.CRAFT
+        ActionType.SOW, ActionType.REAP, ActionType.CLEAN, ActionType.COOK, ActionType.CRAFT, ActionType.DIG_GRAVE
     )
     private const val KEEP = 2L * TICKS_PER_DAY
 

@@ -110,7 +110,7 @@ object Ai {
     private fun isWakeHour(world: World, p: Person): Boolean = !isSleepHour(world, p)
 
     private val keepDoing = setOf(ActionType.EAT_STORE, ActionType.EAT_BUSH, ActionType.TREAT, ActionType.LABOUR, ActionType.TEND_CHILD,
-        ActionType.DRINK_WATER, ActionType.DELIVER, ActionType.WASH, ActionType.SLEEP, ActionType.BEING_TREATED, ActionType.FESTIVAL, ActionType.EAT_PACK, ActionType.TALK, ActionType.DETAINED, ActionType.THERAPY, ActionType.HYSTERIA, ActionType.ENFORCE, ActionType.PASSED_OUT, ActionType.RECOVER, ActionType.CARRY, ActionType.INTERVENE, ActionType.EVACUATE)
+        ActionType.DRINK_WATER, ActionType.DELIVER, ActionType.WASH, ActionType.SLEEP, ActionType.BEING_TREATED, ActionType.FESTIVAL, ActionType.EAT_PACK, ActionType.TALK, ActionType.DETAINED, ActionType.THERAPY, ActionType.HYSTERIA, ActionType.ENFORCE, ActionType.PASSED_OUT, ActionType.RECOVER, ActionType.CARRY, ActionType.INTERVENE, ActionType.EVACUATE, ActionType.BURY, ActionType.HAUL_CARCASS)
 
     private fun sleepTick(world: World, p: Person) {
         val e = p.need(Need.ENERGY)
@@ -598,12 +598,14 @@ object Ai {
         for (k in CarryKind.values()) storable[k.ordinal] = k != CarryKind.NONE && sps.any { world.canHold(it, k) }
         storable[CarryKind.GARBAGE.ordinal] = Zones.garbageSpot(world, p.tile) >= 0
         val morgue = Zones.tiles(world, ZoneType.MORGUE).isNotEmpty()
+        val graveNeed = Graves.needs(world)
+        val openGrave = Graves.hasOpenGrave(world)
         // Work is chosen by priority first (1 before 2 before 3 before 4), then by how suitable the job is.
         val lvScore = FloatArray(5) { -Float.MAX_VALUE }; val lvAct = arrayOfNulls<Action>(5); val lvRecipe = arrayOfNulls<String>(5)
         for (i in world.tiles.indices) {
             val t = world.tiles[i]
             if (t.designation == Designation.NONE && t.blueprint == null && t.feature == Feature.NONE && t.structure == null && t.itemCount == 0 &&
-                t.crop == null && t.carcass == null && t.thing < 0 && t.terrain != Terrain.SAND && !t.grimy && t.corpse == 0) continue
+                t.crop == null && t.carcass == null && t.thing < 0 && t.terrain != Terrain.SAND && !t.grimy && t.corpse == 0 && !graveNeed.containsKey(i)) continue
             if (t.reservedBy >= 0 && t.reservedBy != p.id) continue
             if (p.failedTargets.containsKey(i)) continue
             if (Atmosphere.foul(world, i) && t.fire <= 0) continue
@@ -613,7 +615,12 @@ object Ai {
                     val (mw, ms) = world.materialsMissing(i)
                     if (mw <= woodAvail && ms <= stoneAvail) ActionType.BUILD else continue
                 }
-                t.carcass != null -> ActionType.BUTCHER
+                t.carcass != null -> {
+                    if (Decay.carcassStage(world, t.carcass!!) >= 2) continue
+                    if (!t.stockpile && Graves.carcassSpot(world, i) >= 0) ActionType.HAUL_CARCASS else ActionType.BUTCHER
+                }
+                t.designation == Designation.GRAVE && Graves.canMark(world, i) -> ActionType.DIG_GRAVE
+                graveNeed.containsKey(i) -> ActionType.TEND_GRAVE
                 t.designation == Designation.DECONSTRUCT && (t.structure != null || t.floored) -> ActionType.DECONSTRUCT
                 t.structure == Structure.STOVE && (needMeals || (only == WorkType.COOKING && world.berries + world.total(CarryKind.MEAT) >= 1)) -> ActionType.COOK
                 t.structure == Structure.RESEARCH_TABLE && Research.wanted(world) && p.age >= 14 -> ActionType.RESEARCH
@@ -632,6 +639,7 @@ object Ai {
                 t.feature == Feature.BUSH && t.berries > 0 && (t.designation == Designation.HARVEST || ((autoFood || only == WorkType.FORAGE) && dCamp < 22f)) -> ActionType.HARVEST
                 t.feature == Feature.BOULDER && (t.designation == Designation.MINE || (t.vein && ironWanted && dCamp < 34f) || (only == WorkType.MINING && dCamp < 34f)) -> ActionType.MINE
                 t.itemCount > 0 && t.itemMisplaced() && t.blueprint == null && storable[t.item.ordinal] -> ActionType.HAUL
+                t.corpse != 0 && openGrave -> ActionType.BURY
                 t.corpse != 0 && t.zone != ZoneType.MORGUE.ordinal && morgue -> ActionType.HAUL_CORPSE
                 t.grimy && Grime.needsCleaning(world, t) && (t.fire > 0 || dCamp < 40f) -> ActionType.CLEAN
                 t.thing >= 0 && (!t.stockpile || !t.takesThings()) && thingStore && world.thing(t.thing)?.let { it.placed || it.owner >= 0 } == false -> ActionType.HAUL
@@ -686,6 +694,10 @@ object Ai {
                 ActionType.DIG -> if (t.designation == Designation.NONE) sc -= 6f
                 ActionType.HAUL -> sc -= if (t.item == CarryKind.GARBAGE) 6f else 12f
                 ActionType.HAUL_CORPSE -> sc += 16f
+                ActionType.BURY -> sc += 20f
+                ActionType.DIG_GRAVE -> sc += 12f
+                ActionType.TEND_GRAVE -> sc += 16f
+                ActionType.HAUL_CARCASS -> sc += 15f + (if (world.food < ppl * 3) 8f else 0f)
                 else -> {}
             }
             val d = hypot(ix(i) + 0.5f - p.x, iy(i) + 0.5f - p.y) + 5f * abs(iz(i) - p.z)
@@ -890,6 +902,10 @@ object Ai {
             ActionType.RECOVER -> recover(world, p, a)
             ActionType.CARRY -> carryPatient(world, p, a)
             ActionType.HAUL_CORPSE -> haulCorpse(world, p, a)
+            ActionType.DIG_GRAVE -> digGrave(world, p, a)
+            ActionType.BURY -> bury(world, p, a)
+            ActionType.TEND_GRAVE -> tendGrave(world, p, a)
+            ActionType.HAUL_CARCASS -> haulCarcass(world, p, a)
             ActionType.INTERVENE -> stepIn(world, p, a)
         }
     }
@@ -1436,6 +1452,135 @@ object Ai {
         world.cancelAction(p)
     }
 
+    /** Dig a grave in the cemetery. */
+    private fun digGrave(world: World, p: Person, a: Action) {
+        val t = world.tiles[a.target]
+        if (t.designation != Designation.GRAVE) { world.cancelAction(p); return }
+        t.reservedBy = p.id
+        if (a.stage == 0) {
+            if (p.carry != CarryKind.NONE || p.carryThing >= 0) { dropCarry(world, p); return }
+            if (walkTo(world, p, a, a.target, false)) { a.stage = 1; a.duration = dur(world, p, Skill.MINING, 110f) }
+            return
+        }
+        p.gainXp(world, Skill.MINING, 0.6f)
+        accidentDuringWork(world, p, ActionType.DIG, Skill.MINING, null)
+        if (p.body.dead || p.body.downed) return
+        if (++a.timer < a.duration) return
+        Graves.dug(world, a.target)
+        t.reservedBy = -1
+        world.cancelAction(p)
+    }
+
+    /** Carry a body to an open grave and bury it. */
+    private fun bury(world: World, p: Person, a: Action) {
+        if (a.stage == 0) {
+            val t = world.tiles[a.target]
+            if (t.corpse == 0) { world.cancelAction(p); return }
+            t.reservedBy = p.id
+            if (p.carry != CarryKind.NONE || p.carryThing >= 0) { dropCarry(world, p); return }
+            if (!walkTo(world, p, a, a.target, false)) return
+            val grave = Graves.openGrave(world, p.tile)
+            if (grave < 0) { world.cancelAction(p); return }
+            p.carryBody = t.corpse; t.corpse = 0
+            world.tiles[grave].reservedBy = p.id
+            a.aux = grave; a.stage = 1; p.path = null
+            p.remember(world, MemoryKind.SAW_BODY, scale = 0.3f)
+            return
+        }
+        if (p.carryBody == 0) { world.cancelAction(p); return }
+        val g = Graves.at(world, a.aux)
+        if (g == null || g.occupied) {
+            val ng = Graves.openGrave(world, p.tile)
+            if (ng < 0) { world.cancelAction(p); return }
+            world.tiles[ng].reservedBy = p.id
+            a.aux = ng; p.path = null; return
+        }
+        world.tiles[a.aux].reservedBy = p.id
+        if (a.stage == 1) {
+            if (!walkTo(world, p, a, a.aux, false)) return
+            a.stage = 2; a.timer = 0
+            return
+        }
+        if (++a.timer < 60) return
+        val id = p.carryBody - 1
+        Graves.bury(world, a.aux, id)
+        p.carryBody = 0
+        world.tiles[a.aux].reservedBy = -1
+        world.log("${p.name} buried ${Care.anyPerson(world, id)?.name ?: "the dead"}.", LogKind.BODY)
+        p.remember(world, MemoryKind.BURIED_DEAD)
+        world.cancelAction(p)
+    }
+
+    /** Fetch a tombstone, cross, flowers or a border from storage and set it on a grave. */
+    private fun tendGrave(world: World, p: Person, a: Action) {
+        val g = Graves.at(world, a.target)
+        if (g == null || !g.occupied) { world.cancelAction(p); return }
+        val t = world.tiles[a.target]
+        t.reservedBy = p.id
+        when (a.stage) {
+            0 -> {
+                val want = Graves.nextNeed(world, g)
+                val holding = Graves.isGraveGood(p.carry) && p.carryAmount > 0
+                val kind = if (holding) p.carry else want
+                if (kind == null) { world.cancelAction(p); return }
+                a.recipe = kind.name
+                if (holding) { a.stage = 2; return }
+                if (p.carry != CarryKind.NONE || p.carryThing >= 0) { dropCarry(world, p); return }
+                val src = world.nearestStack(p.tile, kind)
+                if (src < 0) { p.failedTargets[a.target] = world.tick + 3 * TICKS_PER_HOUR; world.cancelAction(p); return }
+                a.aux = src; a.stage = 1
+            }
+            1 -> {
+                if (!walkTo(world, p, a, a.aux, false)) return
+                val kind = CarryKind.valueOf(a.recipe)
+                val got = world.takeItemAt(a.aux, kind, 1)
+                if (got > 0) { p.carry = kind; p.carryAmount = got; a.stage = 2 } else a.stage = 0
+            }
+            2 -> {
+                if (!walkTo(world, p, a, a.target, true)) return
+                a.stage = 3; a.timer = 0; a.duration = 40
+            }
+            else -> {
+                if (++a.timer < a.duration) return
+                val kind = CarryKind.valueOf(a.recipe)
+                Graves.place(world, a.target, kind)
+                p.carry = CarryKind.NONE; p.carryAmount = 0
+                if (kind == CarryKind.FLOWERS) p.remember(world, MemoryKind.BURIED_DEAD, scale = 0.5f)
+                world.cancelAction(p)
+            }
+        }
+    }
+
+    /** Carry a dead animal to a storage spot so it can be butchered there. */
+    private fun haulCarcass(world: World, p: Person, a: Action) {
+        if (a.stage == 0) {
+            val t = world.tiles[a.target]
+            val c = t.carcass
+            if (c == null) { world.cancelAction(p); return }
+            t.reservedBy = p.id
+            if (p.carry != CarryKind.NONE || p.carryThing >= 0) { dropCarry(world, p); return }
+            if (!walkTo(world, p, a, a.target, false)) return
+            val spot = Graves.carcassSpot(world, p.tile)
+            if (spot < 0) { world.cancelAction(p); return }
+            p.carryCarcass = c; t.carcass = null
+            world.tiles[spot].reservedBy = p.id
+            a.aux = spot; a.stage = 1; p.path = null
+            return
+        }
+        val c = p.carryCarcass
+        if (c == null) { world.cancelAction(p); return }
+        val st = world.tiles[a.aux]
+        if (st.carcass != null) {
+            val ns = Graves.carcassSpot(world, p.tile)
+            if (ns < 0) { world.cancelAction(p); return }
+            world.tiles[ns].reservedBy = p.id
+            a.aux = ns; p.path = null; return
+        }
+        if (!walkTo(world, p, a, a.aux, false)) return
+        st.carcass = c; p.carryCarcass = null; st.reservedBy = -1
+        world.cancelAction(p)
+    }
+
     /** Run to a fight and try to break it up. */
     private fun stepIn(world: World, p: Person, a: Action) {
         val f = world.fights.firstOrNull { it.a == a.person || it.b == a.person }
@@ -1837,6 +1982,7 @@ object Ai {
         var speed = 0.33f * (1f + 0.03f * p.skill(Skill.ATHLETICS).level) * (0.2f + 0.8f * p.body.moving)
         if (p.need(Need.ENERGY) < 0.15f) speed *= 0.75f
         if (p.sulking) speed *= 0.7f
+        if (p.carryCarcass != null) speed *= 0.75f
         speed *= Physique.pace(p)
         if (p.age < 13) speed *= 0.75f + 0.02f * p.age
         if (world.weather == Weather.SNOW && world.tiles[next].room < 0) speed *= 0.85f

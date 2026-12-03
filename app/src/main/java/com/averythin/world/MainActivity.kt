@@ -665,7 +665,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         when (tray) {
             Tray.ORDERS -> {
                 trayTitle.text = "Work orders"
-                for (t in listOf(Tool.CHOP, Tool.HARVEST, Tool.MINE, Tool.DIG, Tool.DIG_DOWN)) toolBtn(t, t.label.removeSuffix(" sand"))
+                for (t in listOf(Tool.CHOP, Tool.HARVEST, Tool.MINE, Tool.DIG, Tool.DIG_DOWN, Tool.GRAVE)) toolBtn(t, t.label.removeSuffix(" sand"))
                 for (c in Crop.values()) {
                     val active = tool == Tool.FIELD && fieldCrop == c
                     trayRow.addView(IconButton(this, Icon.forCrop(c), c.label, active, 46f).apply {
@@ -694,7 +694,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
             Tray.STORAGE -> {
                 trayTitle.text = "Storage"
                 toolBtn(Tool.ZONE_ADD, "Add"); toolBtn(Tool.ZONE_REMOVE, "Remove")
-                for (t in listOf(Tool.ZONE_MEDICAL, Tool.ZONE_GARBAGE, Tool.ZONE_MORGUE, Tool.ZONE_DORM, Tool.ZONE_ROOM)) toolBtn(t, t.label.removePrefix("Private "))
+                for (t in listOf(Tool.ZONE_MEDICAL, Tool.ZONE_GARBAGE, Tool.ZONE_MORGUE, Tool.ZONE_CEMETERY, Tool.ZONE_DORM, Tool.ZONE_ROOM)) toolBtn(t, t.label.removePrefix("Private "))
                 toolBtn(Tool.ZONE_CLEAR, "Clear")
                 trayHint.text = tool.hint + (if (tool == Tool.ZONE_ADD) " Food, wood and stone are kept here and taken from here." else "")
             }

@@ -9,6 +9,8 @@ import android.graphics.RectF
 import android.view.View
 import com.averythin.world.sim.AState
 import com.averythin.world.sim.Beasts
+import com.averythin.world.sim.Graves
+import com.averythin.world.sim.Decay
 import com.averythin.world.sim.Cell
 import com.averythin.world.sim.Levels
 import com.averythin.world.sim.MIN_Z
@@ -237,11 +239,49 @@ fun describeTile(w: World, i: Int): TileInfo {
     }
     if (t.floored && s == null && bp == null && t.designation != Designation.DECONSTRUCT)
         actions.add(TileAction("Remove floor", Icon.REMOVE) { w.designate(i, Designation.DECONSTRUCT) })
+    w.graves?.get(i)?.let { g ->
+        val tomb = g.marker == com.averythin.world.sim.CarryKind.TOMBSTONE; val cross = g.marker == com.averythin.world.sim.CarryKind.CROSS
+        if (s == null && bp == null) {
+            title = when {
+                !g.occupied -> "Open grave"
+                tomb -> "Tombstone"
+                cross -> "Wooden cross"
+                else -> "Unmarked grave"
+            }
+            icon = if (tomb) Icon.TOMBSTONE else if (cross) Icon.GRAVE_CROSS else Icon.SPADE
+        }
+        val head = ArrayList<String>()
+        if (!g.occupied) head.add("Freshly dug and waiting. Someone will carry the next of the dead here.")
+        else if (tomb || cross) {
+            head.add(g.name)
+            if (g.born.isNotEmpty()) head.add("Born: " + g.born)
+            head.add("Died: " + g.died + if (g.ageAtDeath > 0) ", aged ${g.ageAtDeath}" else "")
+            head.add("Laid to rest: " + Graves.dateText(w, g.buriedTick))
+        } else {
+            head.add("Someone lies here, but there is nothing to say who. A tombstone or cross would name them.")
+            head.add("Buried: " + Graves.dateText(w, g.buriedTick))
+        }
+        val fl = Graves.flowersFresh(w, g)
+        head.add("Marker: " + when (g.marker) { com.averythin.world.sim.CarryKind.TOMBSTONE -> "stone tombstone"; com.averythin.world.sim.CarryKind.CROSS -> "wooden cross"; else -> "none" } +
+            " · Flowers: " + (if (fl) "fresh" else if (g.flowersTick > 0L) "withered" else "none") +
+            " · Border: " + when (g.border) { com.averythin.world.sim.CarryKind.BORDER_STONE -> "stone"; com.averythin.world.sim.CarryKind.BORDER_WOOD -> "wooden"; else -> "none" })
+        if (g.occupied && !fl) head.add("Without fresh flowers the dead may rise as a ghost and sulk around the colony.")
+        lines.addAll(0, head)
+        actions.add(0, TileAction("Marker: " + listOf("any", "tombstone", "cross", "none")[g.wantMarker], Icon.TOMBSTONE) { g.wantMarker = (g.wantMarker + 1) % 4 })
+        actions.add(1, TileAction("Border: " + listOf("any", "wood", "stone", "none")[g.wantBorder], Icon.GRAVE_BORDER) { g.wantBorder = (g.wantBorder + 1) % 4 })
+        actions.add(2, TileAction(if (g.wantFlowers) "Flowers: yes" else "Flowers: no", Icon.FLOWER) { g.wantFlowers = !g.wantFlowers })
+    }
     t.carcass?.let { c ->
         if (s == null && bp == null) { title = Beasts.article(c.species.label).replaceFirstChar { it.uppercase() } + " carcass"; icon = Icon.MEAT }
         val hours = ((w.tick - c.tick) / TICKS_PER_HOUR).toInt()
         lines.add(0, "${c.species.label.replaceFirstChar { it.uppercase() }} ${c.how}, " + (if (hours < 1) "just now" else if (hours < 48) "$hours hours ago" else "${hours / 24} days ago") + ".")
-        lines.add(1, "Someone will butcher it for meat" + (if (c.species.hides > 0) ", hides" else "") + (if (c.species.pelts > 0) ", pelts" else "") + ". It spoils in a few days.")
+        val cs = Decay.carcassStage(w, c)
+        lines.add(1, when (cs) {
+            0 -> "Fresh. A hunter will carry it to storage, then a butcher cuts the meat" + (if (c.species.hides > 0) ", hides" else "") + (if (c.species.pelts > 0) ", pelts" else "") + "."
+            1 -> "Starting to turn. Still fit to butcher, but the meat will be poorer."
+            2 -> "Rotting. Too far gone to butcher."
+            else -> "Picked clean: only bones are left."
+        })
     }
     w.animalAt(i)?.let { an ->
         title = an.species.label.replaceFirstChar { it.uppercase() }

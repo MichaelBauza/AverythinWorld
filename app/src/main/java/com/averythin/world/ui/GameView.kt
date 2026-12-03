@@ -17,6 +17,8 @@ import android.view.ScaleGestureDetector
 import android.view.View
 import com.averythin.world.sim.AState
 import com.averythin.world.sim.ActionType
+import com.averythin.world.sim.Graves
+import com.averythin.world.sim.Decay
 import com.averythin.world.sim.Animal
 import com.averythin.world.sim.Cell
 import com.averythin.world.sim.Levels
@@ -74,6 +76,7 @@ enum class Tool(val label: String, val icon: Icon, val hint: String) {
     HARVEST("Harvest", Icon.BASKET, "Drag over berry bushes to mark them for harvest."),
     MINE("Mine", Icon.PICK, "Drag over boulders, rock, ore and soil to mark them for mining. Tunnel into mountains or underground."),
     DIG("Dig sand", Icon.SHOVEL, "Drag over sand to have it dug up for glassmaking."),
+    GRAVE("Dig grave", Icon.SPADE, "Drag over grass or dirt inside a cemetery zone to mark grave plots to dig."),
     DIG_DOWN("Dig down", Icon.DIG_DOWN, "Drag over floor or ground to dig stairs down to the level below. You are warned if water is near."),
     FIELD("Field", Icon.FIELD, "Drag over grass or dirt to lay out a field for the chosen crop."),
     UNFIELD("Clear field", Icon.REMOVE, "Drag over fields to plough them under."),
@@ -86,12 +89,13 @@ enum class Tool(val label: String, val icon: Icon, val hint: String) {
     ZONE_MEDICAL("Medical bay", Icon.ZONE, "Drag over floor to mark the medical bay (at least 2 × 2). Put beds in it: the badly hurt are carried here."),
     ZONE_GARBAGE("Garbage", Icon.ZONE, "Drag to mark where rubbish and spoiled goods are dumped."),
     ZONE_MORGUE("Morgue", Icon.ZONE, "Drag to mark where the dead are laid."),
+    ZONE_CEMETERY("Cemetery", Icon.ZONE, "Drag over open ground to mark a cemetery. Then mark graves in it to be dug."),
     ZONE_DORM("Dorm", Icon.ZONE, "Drag over floor (at least 2 × 2) to mark a shared sleeping area. Put beds in it."),
     ZONE_ROOM("Private room", Icon.ZONE, "Drag over floor (at least 2 × 2) to mark a private room. Tap it afterwards to give it to a person or a family."),
     ZONE_CLEAR("Clear zone", Icon.ZONE_OFF, "Drag over medical, garbage, morgue, dorm and room zones to remove them.");
 
     val zone: ZoneType? get() = when (this) {
-        ZONE_MEDICAL -> ZoneType.MEDICAL; ZONE_GARBAGE -> ZoneType.GARBAGE; ZONE_MORGUE -> ZoneType.MORGUE
+        ZONE_MEDICAL -> ZoneType.MEDICAL; ZONE_GARBAGE -> ZoneType.GARBAGE; ZONE_MORGUE -> ZoneType.MORGUE; ZONE_CEMETERY -> ZoneType.CEMETERY
         ZONE_DORM -> ZoneType.DORM; ZONE_ROOM -> ZoneType.ROOM; else -> null
     }
 }
@@ -311,6 +315,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             Tool.HARVEST -> t.feature == Feature.BUSH
             Tool.MINE -> t.feature == Feature.BOULDER || (t.cell.mineable && t.structure == null)
             Tool.DIG_DOWN -> w.canDigDown(i) == null
+            Tool.GRAVE -> Graves.canMark(w, i)
             Tool.DIG -> t.terrain == Terrain.SAND && t.cell == Cell.AIR && t.feature == Feature.NONE && t.structure == null && t.blueprint == null
             Tool.FIELD -> (t.terrain == Terrain.GRASS || t.terrain == Terrain.DIRT) && t.feature == Feature.NONE && t.structure == null &&
                 t.blueprint == null && !t.floored && t.itemCount == 0 && t.thing < 0
@@ -321,7 +326,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             Tool.ZONE_REMOVE -> t.stockpile
             Tool.BUILD -> w.canPlace(i, host.buildKind) == null
             Tool.ROOM -> true
-            Tool.ZONE_MEDICAL, Tool.ZONE_GARBAGE, Tool.ZONE_MORGUE, Tool.ZONE_DORM, Tool.ZONE_ROOM -> Zones.ok(w, i, host.tool.zone!!)
+            Tool.ZONE_MEDICAL, Tool.ZONE_GARBAGE, Tool.ZONE_MORGUE, Tool.ZONE_CEMETERY, Tool.ZONE_DORM, Tool.ZONE_ROOM -> Zones.ok(w, i, host.tool.zone!!)
             Tool.ZONE_CLEAR -> t.zone != 0
             Tool.SELECT -> false
         }
@@ -331,6 +336,10 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         val w = host.world
         var n = 0
         when (host.tool) {
+            Tool.GRAVE -> {
+                tiles.forEach { if (w.designate(it, Designation.GRAVE)) n++ }
+                if (n == 0) { host.onToast("Graves go inside a cemetery zone, on open ground."); return }
+            }
             Tool.CHOP -> tiles.forEach { if (w.designate(it, Designation.CHOP) && w.tiles[it].feature == Feature.TREE) n++ }
             Tool.HARVEST -> tiles.forEach { if (w.tiles[it].feature == Feature.BUSH && w.designate(it, Designation.HARVEST)) n++ }
             Tool.MINE, Tool.DIG_DOWN -> {
@@ -384,7 +393,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                 host.onToast("Room planned" + cost(wood, stone) + if (skipped > 0) " · $skipped tiles blocked" else "")
                 return
             }
-            Tool.ZONE_MEDICAL, Tool.ZONE_GARBAGE, Tool.ZONE_MORGUE, Tool.ZONE_DORM, Tool.ZONE_ROOM -> {
+            Tool.ZONE_MEDICAL, Tool.ZONE_GARBAGE, Tool.ZONE_MORGUE, Tool.ZONE_CEMETERY, Tool.ZONE_DORM, Tool.ZONE_ROOM -> {
                 val z = host.tool.zone!!
                 val err = Zones.paint(w, tiles, z)
                 if (err != null) host.onToast(err)
@@ -644,10 +653,20 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                 if (t.feature == Feature.TREE) { canvas.translate(amp * ts * 0.05f, 0f); canvas.rotate(amp * 5f, cx, cy + ts * 0.35f) }
                 else canvas.translate(amp * ts * 0.05f, -kotlin.math.abs(amp) * ts * 0.02f)
             }
+            w.graves?.get(i)?.let { g -> drawGrave(canvas, w, g, cx, cy, ts, now) }
             if (t.corpse != 0) Care.anyPerson(w, t.corpse - 1)?.let { dead ->
+                val st = Decay.bodyStage(w, i)
                 paint.color = 0x44000000
                 rect.set(cx - ts * 0.34f, cy + ts * 0.02f, cx + ts * 0.34f, cy + ts * 0.2f); canvas.drawOval(rect, paint)
-                Figure.drawLying(canvas, dead, paint, cx, cy - ts * 0.04f, ts, Life.hairShade(dead))
+                if (st >= 3) drawBones(canvas, cx, cy, ts * 0.8f, false)
+                else {
+                    Figure.drawLying(canvas, dead, paint, cx, cy - ts * 0.04f, ts, Life.hairShade(dead))
+                    if (st >= 1) {
+                        paint.color = if (st == 1) 0x3A8FA05A else 0x66586B2E
+                        rect.set(cx - ts * 0.34f, cy - ts * 0.14f, cx + ts * 0.34f, cy + ts * 0.1f); canvas.drawOval(rect, paint)
+                    }
+                    if (st >= 2) { text.textSize = ts * 0.22f; text.color = 0xFF9DB05A.toInt(); canvas.drawText("~", cx - ts * 0.05f, cy - ts * 0.2f - ((now / 400) % 3) * ts * 0.03f, text) }
+                }
                 text.textSize = ts * 0.26f; text.color = 0xFFBFC7D1.toInt()
                 canvas.drawText("✝", cx + ts * 0.28f, cy - ts * 0.18f, text)
             }
@@ -709,12 +728,14 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                     Designation.DECONSTRUCT -> 0xFFE05A4F.toInt()
                     Designation.DIG -> 0xFFE3D197.toInt()
                     Designation.DIG_DOWN -> 0xFFB58AF0.toInt()
+                    Designation.GRAVE -> 0xFF8FB58A.toInt()
                     else -> 0xFF9AD0FF.toInt()
                 }
                 rect.set(cx - ts * 0.42f, cy - ts * 0.42f, cx + ts * 0.42f, cy + ts * 0.42f)
                 canvas.drawRoundRect(rect, ts * 0.15f, ts * 0.15f, paint)
                 paint.style = Paint.Style.FILL
                 if (t.designation == Designation.DIG_DOWN) Icons.draw(canvas, Icon.DIG_DOWN, cx, cy, ts * 0.5f, 0xFFD9C2FF.toInt())
+                if (t.designation == Designation.GRAVE) Icons.draw(canvas, Icon.SPADE, cx, cy, ts * 0.5f, 0xFFCFE8CB.toInt())
             }
         }
 
@@ -760,12 +781,13 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             val cc = w.tiles[i].carcass ?: continue
             val cx = sx(ix(i) + 0.5f); val cy = sy(iy(i) + 0.5f)
             if (cx < -ts || cx > width + ts || cy < -ts || cy > height + ts) continue
-            drawCarcass(canvas, cc.species, cx, cy, ts)
+            drawCarcass(canvas, cc.species, cx, cy, ts, Decay.carcassStage(w, cc))
         }
         val alpha = host.frameAlpha
         if (lv == 0) for (a in w.animals) drawAnimal(canvas, a, alpha, ts)
         drawFestivalSpot(canvas, w, lv, ts)
         for (p in w.people) if (p.z == lv) drawPerson(canvas, w, p, alpha, p.id == host.selectedId, ts)
+        drawGhosts(canvas, w, lv, ts, now)
 
         updateRoofs(w, now, buildView)
         if (lv >= 0 && host.showRoofs) drawRoofs(canvas, w, x0, y0, x1, y1, ts)
@@ -1009,8 +1031,9 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         Species.BEAR -> 1.2f
     }
 
-    private fun drawCarcass(c: Canvas, sp: Species, cx: Float, cy: Float, ts: Float) {
+    private fun drawCarcass(c: Canvas, sp: Species, cx: Float, cy: Float, ts: Float, stage: Int = 0) {
         val s = speciesSize(sp) * ts
+        if (stage >= 3) { drawBones(c, cx, cy, s * 1.3f, true); return }
         paint.color = 0x55000000
         rect.set(cx - s * 0.5f, cy + s * 0.02f, cx + s * 0.5f, cy + s * 0.22f)
         c.drawOval(rect, paint)
@@ -1025,6 +1048,102 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         c.drawLine(cx + s * 0.36f - s * 0.04f, cy - s * 0.06f, cx + s * 0.36f + s * 0.04f, cy + s * 0.02f, paint)
         c.drawLine(cx + s * 0.36f + s * 0.04f, cy - s * 0.06f, cx + s * 0.36f - s * 0.04f, cy + s * 0.02f, paint)
         paint.style = Paint.Style.FILL
+        if (stage >= 1) {
+            paint.color = if (stage == 1) 0x3A8FA05A else 0x66586B2E
+            rect.set(cx - s * 0.44f, cy - s * 0.14f, cx + s * 0.34f, cy + s * 0.14f); c.drawOval(rect, paint)
+        }
+    }
+
+    /** A little pile of bones: a skull, a spine and a few ribs. */
+    private fun drawBones(c: Canvas, cx: Float, cy: Float, size: Float, animal: Boolean) {
+        val bone = 0xFFE6E0CC.toInt(); val shade = 0xFFB9B29A.toInt()
+        paint.style = Paint.Style.STROKE; paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeWidth = size * 0.06f; paint.color = bone
+        c.drawLine(cx - size * 0.3f, cy, cx + size * 0.22f, cy, paint)
+        for (k in 0 until 3) {
+            val x = cx - size * 0.18f + k * size * 0.14f
+            c.drawLine(x, cy - size * 0.13f, x, cy + size * 0.13f, paint)
+        }
+        if (!animal) {
+            c.drawLine(cx - size * 0.34f, cy - size * 0.1f, cx - size * 0.1f, cy + size * 0.12f, paint)
+            c.drawLine(cx + size * 0.1f, cy + size * 0.14f, cx + size * 0.34f, cy + size * 0.2f, paint)
+        } else {
+            paint.strokeWidth = size * 0.045f
+            c.drawLine(cx - size * 0.3f, cy, cx - size * 0.36f, cy + size * 0.16f, paint)
+            c.drawLine(cx + size * 0.2f, cy, cx + size * 0.24f, cy + size * 0.16f, paint)
+        }
+        paint.style = Paint.Style.FILL
+        paint.color = bone
+        c.drawCircle(cx + size * 0.32f, cy - size * 0.02f, size * 0.1f, paint)
+        paint.color = shade
+        c.drawCircle(cx + size * 0.34f, cy - size * 0.04f, size * 0.025f, paint)
+        c.drawCircle(cx + size * 0.30f, cy - size * 0.04f, size * 0.025f, paint)
+    }
+
+    /** A plot of ground: an open pit, or a mound with its marker, border and flowers. */
+    private fun drawGrave(c: Canvas, w: World, g: com.averythin.world.sim.Grave, cx: Float, cy: Float, ts: Float, now: Long) {
+        val half = ts * 0.44f
+        if (!g.occupied) {
+            paint.color = 0xFF3B2A1C.toInt()
+            rect.set(cx - half * 0.8f, cy - half * 0.8f, cx + half * 0.8f, cy + half * 0.8f); c.drawRoundRect(rect, ts * 0.08f, ts * 0.08f, paint)
+            paint.color = 0xFF241810.toInt()
+            rect.set(cx - half * 0.6f, cy - half * 0.6f, cx + half * 0.6f, cy + half * 0.55f); c.drawRoundRect(rect, ts * 0.06f, ts * 0.06f, paint)
+        } else {
+            paint.color = 0xFF6B4E34.toInt()
+            rect.set(cx - half * 0.7f, cy - half * 0.35f, cx + half * 0.7f, cy + half * 0.85f); c.drawOval(rect, paint)
+            paint.color = 0xFF85633F.toInt()
+            rect.set(cx - half * 0.55f, cy - half * 0.3f, cx + half * 0.5f, cy + half * 0.5f); c.drawOval(rect, paint)
+        }
+        if (g.border != com.averythin.world.sim.CarryKind.NONE) {
+            paint.style = Paint.Style.STROKE; paint.strokeWidth = ts * 0.07f
+            paint.color = if (g.border == com.averythin.world.sim.CarryKind.BORDER_STONE) 0xFF9A9A94.toInt() else 0xFF8A6238.toInt()
+            rect.set(cx - half, cy - half, cx + half, cy + half); c.drawRect(rect, paint)
+            paint.style = Paint.Style.FILL
+        }
+        if (g.occupied && Graves.flowersFresh(w, g)) {
+            val cols = intArrayOf(0xFFE8567A.toInt(), 0xFFF2C94C.toInt(), 0xFFF5F5F5.toInt(), 0xFFB07AE0.toInt())
+            for (k in 0 until 5) {
+                paint.color = cols[k % cols.size]
+                c.drawCircle(cx - half * 0.5f + k * half * 0.26f, cy + half * 0.55f - (k % 2) * half * 0.18f, ts * 0.045f, paint)
+            }
+        }
+        when (g.marker) {
+            com.averythin.world.sim.CarryKind.TOMBSTONE -> {
+                paint.color = 0xFF55555A.toInt()
+                rect.set(cx - ts * 0.15f, cy - ts * 0.34f, cx + ts * 0.18f, cy + ts * 0.02f); c.drawRoundRect(rect, ts * 0.12f, ts * 0.12f, paint)
+                paint.color = 0xFF8D8E94.toInt()
+                rect.set(cx - ts * 0.17f, cy - ts * 0.37f, cx + ts * 0.14f, cy - ts * 0.01f); c.drawRoundRect(rect, ts * 0.12f, ts * 0.12f, paint)
+                paint.color = 0x55303034
+                rect.set(cx - ts * 0.03f, cy - ts * 0.28f, cx + ts * 0.0f, cy - ts * 0.1f); c.drawRect(rect, paint)
+                rect.set(cx - ts * 0.08f, cy - ts * 0.22f, cx + ts * 0.05f, cy - ts * 0.19f); c.drawRect(rect, paint)
+            }
+            com.averythin.world.sim.CarryKind.CROSS -> {
+                paint.color = 0xFF6E4A28.toInt()
+                rect.set(cx - ts * 0.03f, cy - ts * 0.36f, cx + ts * 0.03f, cy + ts * 0.02f); c.drawRect(rect, paint)
+                rect.set(cx - ts * 0.13f, cy - ts * 0.26f, cx + ts * 0.13f, cy - ts * 0.2f); c.drawRect(rect, paint)
+            }
+            else -> {}
+        }
+    }
+
+    private fun drawGhosts(c: Canvas, w: World, lv: Int, ts: Float, now: Long) {
+        val gl = w.ghosts ?: return
+        val night = w.isNight
+        for (gh in gl) {
+            if (gh.z != lv) continue
+            val cx = sx(gh.x); val cy = sy(gh.y) - ts * 0.15f + sin(now / 500f + gh.who) * ts * 0.04f
+            if (cx < -ts || cx > width + ts || cy < -ts || cy > height + ts) continue
+            val a = if (night) 150 else 70
+            paint.color = (a shl 24) or 0xDCE8FF
+            val r = ts * 0.2f
+            rect.set(cx - r, cy - r, cx + r, cy + r); c.drawArc(rect, 180f, 180f, true, paint)
+            rect.set(cx - r, cy - r * 0.1f, cx + r, cy + r * 1.1f); c.drawRect(cx - r, cy, cx + r, cy + r * 1.0f, paint)
+            for (k in 0 until 3) c.drawCircle(cx - r * 0.66f + k * r * 0.66f, cy + r * 1.0f, r * 0.34f, paint)
+            paint.color = (a + 70).coerceAtMost(255) shl 24
+            c.drawCircle(cx - r * 0.35f, cy - r * 0.1f, r * 0.14f, paint)
+            c.drawCircle(cx + r * 0.35f, cy - r * 0.1f, r * 0.14f, paint)
+            c.drawOval(RectF(cx - r * 0.12f, cy + r * 0.25f, cx + r * 0.12f, cy + r * 0.55f), paint)
+        }
     }
 
     private fun drawAnimal(c: Canvas, a: Animal, alpha: Float, ts: Float) {

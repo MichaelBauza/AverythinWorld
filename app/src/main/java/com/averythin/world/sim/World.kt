@@ -158,6 +158,8 @@ class World(val seed: Long) : Serializable {
     var rainedToday = false
     var spoiledToday = 0
     var lastGasLog = 0L
+    var graves: HashMap<Int, Grave>? = null
+    var ghosts: ArrayList<Ghost>? = null
     var festival: Party? = null
     var weddingList: ArrayList<WeddingPlan>? = null
     var festivalHistory: ArrayList<FestivalRecord>? = null
@@ -258,6 +260,7 @@ class World(val seed: Long) : Serializable {
         if (tick % 10 == 0L) {
             Atmosphere.step(this)
             if (tick % 30 == 0L) Smell.step(this)
+            Graves.step(this)
             for (p in people) {
                 p.body.recompute()
                 p.insul = Gear.insulation(this, p)
@@ -285,6 +288,7 @@ class World(val seed: Long) : Serializable {
         Grime.hourly(this)
         Roles.hourly(this)
         Care.hourly(this)
+        Graves.hourly(this)
         Levels.unstick(this)
         Care.woundWatch(this)
         Notices.stockWatch(this)
@@ -429,6 +433,7 @@ class World(val seed: Long) : Serializable {
         Farming.daily(this)
         Research.daily(this)
         Beasts.daily(this)
+        Graves.daily(this)
         Life.daily(this)
         for (p in people) Physique.daily(this, p)
         // The rest of the world lives on: each new year, every other colony has its year too.
@@ -508,6 +513,8 @@ class World(val seed: Long) : Serializable {
         a.plan?.let { if (it.doctor == p.id) it.doctor = -1 }
         if (a.type == ActionType.CARRY) person(a.person)?.carriedBy = 0
         if (p.carryBody != 0) Care.dropBody(this, p)
+        if (p.carryCarcass != null) Graves.dropCarcass(this, p)
+        if ((a.type == ActionType.BURY || a.type == ActionType.HAUL_CARCASS) && a.aux >= 0 && tiles[a.aux].reservedBy == p.id) tiles[a.aux].reservedBy = -1
         // A half-finished craft gives its materials back.
         val got = a.fetched
         if (a.type == ActionType.CRAFT && got != null) {
@@ -646,6 +653,7 @@ class World(val seed: Long) : Serializable {
             Designation.DIG_DOWN -> canDigDown(i) == null
             Designation.DIG -> t.terrain == Terrain.SAND && t.feature == Feature.NONE && t.structure == null && t.blueprint == null && t.crop == null
             Designation.DECONSTRUCT -> t.structure != null || t.floored
+            Designation.GRAVE -> Graves.canMark(this, i)
             Designation.NONE -> true
         }
         if (ok) t.designation = d

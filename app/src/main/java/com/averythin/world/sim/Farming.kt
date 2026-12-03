@@ -29,7 +29,7 @@ object Farming {
 
     /** Per-unit chance per hour that stored goods spoil. */
     fun spoilRate(k: CarryKind): Float = when (k) {
-        CarryKind.FOOD -> 0.0025f; CarryKind.MEAL -> 0.0018f; CarryKind.GRAIN -> 0.0002f; CarryKind.LEAF -> 0.0002f
+        CarryKind.FOOD -> 0.0025f; CarryKind.MEAL -> 0.0018f; CarryKind.GRAIN -> 0.0002f; CarryKind.LEAF -> 0.0002f; CarryKind.FLOWERS -> 0.004f
         else -> 0f
     }
 

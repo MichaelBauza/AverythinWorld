@@ -918,6 +918,7 @@ object Beasts {
         val t = world.tiles[a.target]
         val c = t.carcass
         if (c == null) { world.cancelAction(p); return }
+        if (Decay.carcassStage(world, c) >= 2) { p.say(world, "Too far gone", 40); t.reservedBy = -1; world.cancelAction(p); return }
         t.reservedBy = p.id
         if (a.stage == 0) {
             if (p.carry != CarryKind.NONE || p.carryThing >= 0) { Ai.dropAll(world, p); return }
@@ -933,7 +934,8 @@ object Beasts {
         p.gainXp(world, Skill.HUNTING, 0.8f)
         if (++a.timer < a.duration) return
         val knife = Gear.tool(world, p, Skill.HUNTING) != null
-        val (meat, hides, pelts) = yields(world, p, c, knife)
+        val (meat0, hides, pelts) = yields(world, p, c, knife)
+        val meat = if (Decay.carcassStage(world, c) >= 1) max(1, (meat0 * 0.75f).toInt()) else meat0
         val q = clamp(0.3f + 0.035f * p.skill(Skill.HUNTING).level + world.rng.nextFloat() * 0.2f, 0.05f, 1f)
         t.carcass = null
         t.reservedBy = -1
@@ -962,9 +964,11 @@ object Beasts {
         // Carcasses spoil and are picked over.
         for (i in world.tiles.indices) {
             val c = world.tiles[i].carcass ?: continue
-            if (world.tick - c.tick > 3L * TICKS_PER_DAY) {
+            if (world.tick - c.tick > 40L * TICKS_PER_DAY) {
                 world.tiles[i].carcass = null
-                if (world.tiles[i].reservedBy >= 0 && world.person(world.tiles[i].reservedBy)?.action?.type == ActionType.BUTCHER) world.person(world.tiles[i].reservedBy)?.let { world.cancelAction(it) }
+            } else if (Decay.carcassStage(world, c) >= 2 && world.tiles[i].reservedBy >= 0) {
+                val rp = world.person(world.tiles[i].reservedBy)
+                if (rp?.action?.type == ActionType.BUTCHER && rp.action?.target == i) world.cancelAction(rp)
             }
         }
     }

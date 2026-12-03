@@ -252,7 +252,9 @@ enum class MemoryKind(
     SMELLED_DEATH("Smelled death", "I could smell something dead.", -7f, Emotion.SADNESS, 14f, 1),
     SMELLED_ROT("Smelled rot", "Something around here is rotting.", -3f, Emotion.STRESS, 6f, 1),
     SMELLED_FOOD("Smelled a good meal", "Something smelled wonderful.", 4f, Emotion.JOY, 4f, 1),
-    SMELLED_BAD_FOOD("Smelled burnt food", "Someone burnt the food.", -2f, Emotion.STRESS, 4f, 1);
+    SMELLED_BAD_FOOD("Smelled burnt food", "Someone burnt the food.", -2f, Emotion.STRESS, 4f, 1),
+    SAW_GHOST("Saw a ghost", "I saw {what}'s ghost. It was real.", -9f, Emotion.FEAR, 24f, 1),
+    BURIED_DEAD("Buried the dead", "We laid them to rest properly.", 3f, Emotion.SADNESS, 12f, 1);
 
     fun fill(s: String, who: String, what: String): String = s.replace("{who}", who).replace("{what}", what)
 }

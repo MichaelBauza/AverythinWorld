@@ -46,9 +46,9 @@ object Smell {
                     gas = max(gas, air.damp[i] ?: 0f)
                     smoke = max(smoke, (air.smoke[i] ?: 0f) * (1f - d * 0.12f))
                 }
-                if (t.corpse != 0) corpse = min(corpse, d)
+                if (t.corpse != 0 && Decay.bodyStage(w, i) in 1..2) corpse = min(corpse, d)
                 val c = t.carcass
-                if (c != null && w.tick - c.tick > TICKS_PER_DAY / 2L) rotMeat = min(rotMeat, d)
+                if (c != null && Decay.carcassStage(w, c) in 1..2) rotMeat = min(rotMeat, d)
                 if (d <= 4f && t.itemCount >= 3 && t.item == CarryKind.GARBAGE) junk++
                 if (t.structure != null) {
                     val s = t.structure

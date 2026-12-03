@@ -17,7 +17,7 @@ enum class Icon {
     PAUSE, PLAY, FF, FFF, WALL, STONE_WALL, DOOR, FLOOR, BED, TABLE, STOOL, TORCH, STOVE, HEARTH, ROOM, CHECK, HEART, CROSS, PERSON,
     ORE, IRON, SAND, GLASS, GRAIN, TOBACCO, FLAX, CLOTH, ALE, CIGAR, CIGARETTE,
     WORKBENCH, FORGE, KILN, LOOM, BREWERY, RACK, FIELD, SHOVEL, ITEM, ORDERS,
-    MEAT, HIDE, LEATHER, FUR, TANRACK, BOW, TOY, GAME, MUSIC, HUNT, STAIRS, LADDER, DIG_DOWN, LEVEL_UP, LEVEL_DOWN, COLONY, FLASK, LEAF, BULB, CRATE, ROOF, CHIMNEY, AIR;
+    MEAT, HIDE, LEATHER, FUR, TANRACK, BOW, TOY, GAME, MUSIC, HUNT, STAIRS, LADDER, DIG_DOWN, LEVEL_UP, LEVEL_DOWN, COLONY, FLASK, LEAF, BULB, CRATE, ROOF, CHIMNEY, AIR, TOMBSTONE, GRAVE_CROSS, FLOWER, GRAVE_BORDER, MASON, SPADE;
 
     companion object {
         fun forStructure(s: Structure): Icon = when (s) {
@@ -45,6 +45,7 @@ enum class Icon {
             Structure.DRUG_STATION -> LEAF
             Structure.LAMP -> BULB
             Structure.CHIMNEY -> CHIMNEY
+            Structure.MASON_BENCH -> MASON
         }
         fun forCarry(k: CarryKind): Icon = when (k) {
             CarryKind.FOOD -> BERRY; CarryKind.WOOD -> WOOD; CarryKind.STONE -> STONE; CarryKind.MEAL -> MEAL
@@ -56,6 +57,8 @@ enum class Icon {
             CarryKind.POPPY -> FLAX; CarryKind.LAUDANUM -> ALE
             CarryKind.COCA -> LEAF; CarryKind.HEMP -> LEAF; CarryKind.COCAINE -> SAND; CarryKind.HASHISH -> LEATHER
             CarryKind.GARBAGE -> ITEM
+            CarryKind.TOMBSTONE -> TOMBSTONE; CarryKind.CROSS -> GRAVE_CROSS; CarryKind.FLOWERS -> FLOWER
+            CarryKind.BORDER_WOOD -> GRAVE_BORDER; CarryKind.BORDER_STONE -> GRAVE_BORDER
             CarryKind.NONE -> MEAL
         }
         fun forCrop(c: Crop): Icon = when (c) { Crop.GRAIN -> GRAIN; Crop.TOBACCO -> TOBACCO; Crop.FLAX -> FLAX; Crop.ROOTS -> BERRY; Crop.POPPY -> FLAX; Crop.COCA -> LEAF; Crop.HEMP -> LEAF }
@@ -420,6 +423,32 @@ object Icons {
                 path.reset(); path.moveTo(X(3f), Y(9f)); path.cubicTo(X(9f), Y(4f), X(13f), Y(12f), X(18f), Y(7f)); c.drawPath(path, p)
                 path.reset(); path.moveTo(X(3f), Y(14f)); path.cubicTo(X(8f), Y(10f), X(14f), Y(17f), X(21f), Y(12f)); c.drawPath(path, p)
                 path.reset(); path.moveTo(X(5f), Y(19f)); path.cubicTo(X(10f), Y(15f), X(14f), Y(21f), X(19f), Y(17f)); c.drawPath(path, p)
+            }
+            Icon.TOMBSTONE -> {
+                fill(color)
+                path.reset(); path.moveTo(X(6f), Y(21f)); path.lineTo(X(6f), Y(10f)); path.cubicTo(X(6f), Y(2f), X(18f), Y(2f), X(18f), Y(10f)); path.lineTo(X(18f), Y(21f)); path.close(); c.drawPath(path, p)
+                stroke(0xFF000000.toInt() and 0x55FFFFFF, sw * 0.7f); c.drawLine(X(12f), Y(7f), X(12f), Y(14f), p); c.drawLine(X(9f), Y(10f), X(15f), Y(10f), p)
+            }
+            Icon.GRAVE_CROSS -> {
+                fill(color); r.set(X(10.5f), Y(3f), X(13.5f), Y(21f)); c.drawRect(r, p); r.set(X(5f), Y(8f), X(19f), Y(11f)); c.drawRect(r, p)
+            }
+            Icon.FLOWER -> {
+                stroke(color, sw * 0.8f); c.drawLine(X(12f), Y(13f), X(12f), Y(21f), p)
+                fill(color); for (k in 0 until 5) { val a = k * 1.2566f; c.drawCircle(X(12f + 4f * kotlin.math.cos(a)), Y(8f + 4f * kotlin.math.sin(a)), 2.4f * u, p) }
+                fill(0xFFF2C94C.toInt()); c.drawCircle(X(12f), Y(8f), 2f * u, p)
+            }
+            Icon.GRAVE_BORDER -> {
+                stroke(color, sw); r.set(X(4f), Y(5f), X(20f), Y(19f)); c.drawRect(r, p)
+                fill(color); for (k in 0 until 3) c.drawCircle(X(4f + k * 8f), Y(5f), 1.6f * u, p)
+            }
+            Icon.MASON -> {
+                fill(color); r.set(X(3f), Y(11f), X(21f), Y(14f)); c.drawRect(r, p)
+                r.set(X(5f), Y(14f), X(8f), Y(21f)); c.drawRect(r, p); r.set(X(16f), Y(14f), X(19f), Y(21f)); c.drawRect(r, p)
+                fill(0xFFB8B8B8.toInt()); r.set(X(8f), Y(6f), X(16f), Y(11f)); c.drawRect(r, p)
+            }
+            Icon.SPADE -> {
+                stroke(color, sw); c.drawLine(X(12f), Y(2f), X(12f), Y(14f), p); c.drawLine(X(9f), Y(3f), X(15f), Y(3f), p)
+                fill(color); path.reset(); path.moveTo(X(7f), Y(14f)); path.lineTo(X(17f), Y(14f)); path.lineTo(X(12f), Y(22f)); path.close(); c.drawPath(path, p)
             }
             Icon.CHIMNEY -> {
                 fill(color)

@@ -25,13 +25,13 @@ enum class WorkType(val label: String, val blurb: String, val skill: Skill?) {
         fun of(t: ActionType): WorkType? = when (t) {
             ActionType.CHOP -> WOOD
             ActionType.HARVEST -> FORAGE
-            ActionType.MINE, ActionType.DIG -> MINING
+            ActionType.MINE, ActionType.DIG, ActionType.DIG_GRAVE -> MINING
             ActionType.BUILD, ActionType.DECONSTRUCT -> BUILDING
             ActionType.COOK -> COOKING
             ActionType.CRAFT, ActionType.RESEARCH -> CRAFTING
             ActionType.SOW, ActionType.REAP -> FARMING
-            ActionType.HAUL, ActionType.HAUL_CORPSE -> HAULING
-            ActionType.HUNT, ActionType.BUTCHER -> HUNTING
+            ActionType.HAUL, ActionType.HAUL_CORPSE, ActionType.BURY, ActionType.TEND_GRAVE -> HAULING
+            ActionType.HUNT, ActionType.BUTCHER, ActionType.HAUL_CARCASS -> HUNTING
             ActionType.TREAT -> MEDICINE
             ActionType.TEND_CHILD -> CHILDCARE
             ActionType.CLEAN -> CLEANING

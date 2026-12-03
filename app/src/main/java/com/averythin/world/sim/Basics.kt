@@ -46,7 +46,7 @@ enum class Feature(val label: String, val blocks: Boolean) {
 }
 
 enum class Designation(val label: String) {
-    NONE(""), CHOP("Chop"), HARVEST("Harvest"), MINE("Mine"), DECONSTRUCT("Remove"), DIG("Dig sand"), DIG_DOWN("Dig down")
+    NONE(""), CHOP("Chop"), HARVEST("Harvest"), MINE("Mine"), DECONSTRUCT("Remove"), DIG("Dig sand"), DIG_DOWN("Dig down"), GRAVE("Dig grave")
 }
 
 /** What a farm plot grows. */
@@ -97,7 +97,8 @@ enum class Structure(
     RESEARCH_TABLE("Research table", 6, 2, 150, true, 0f, false, "Scientists study here, one technology at a time (you choose which), and craft instruments."),
     DRUG_STATION("Drug station", 5, 3, 160, true, 0f, false, "Presses and steeps raw plants into potent, valuable doses. Needs Pharmacology research."),
     LAMP("Lamp", 2, 4, 70, false, 0.5f, false, "A steady electric light that burns all night without fuel. Needs Electricity research."),
-    CHIMNEY("Chimney", 0, 6, 120, true, 0.2f, false, "A stone flue through the ceiling. Smoke and foul air rise up it to the space above, and fresh air drifts down. Needs open space overhead: dig the rock out first.");
+    CHIMNEY("Chimney", 0, 6, 120, true, 0.2f, false, "A stone flue through the ceiling. Smoke and foul air rise up it to the space above, and fresh air drifts down. Needs open space overhead: dig the rock out first."),
+    MASON_BENCH("Stone craft table", 2, 8, 150, true, 0f, false, "Cuts stone into tombstones and grave borders.");
 
     val isBench: Boolean get() = ordinal >= WORKBENCH.ordinal && this != CHIMNEY
 }
@@ -251,7 +252,9 @@ enum class CarryKind(val label: String, val stackMax: Int, val value: Int = 1) {
     COAL("coal", 50, 2), GEM("gems", 20, 30), POPPY("poppy pods", 40, 4), LAUDANUM("laudanum", 20, 16),
     MEAT("raw meat", 40, 3), HIDE("hides", 30, 4), PELT("pelts", 30, 8), LEATHER("leather", 30, 8), FUR("cured fur", 30, 14),
     COCA("coca leaves", 40, 4), COCAINE("cocaine", 20, 22), HEMP("hemp buds", 40, 3), HASHISH("hashish", 20, 14),
-    GARBAGE("rubbish", 20, 0)
+    GARBAGE("rubbish", 20, 0),
+    TOMBSTONE("tombstones", 10, 12), CROSS("wooden crosses", 10, 4), BORDER_WOOD("wooden grave borders", 20, 2),
+    BORDER_STONE("stone grave borders", 20, 5), FLOWERS("flowers", 30, 1)
 }
 
 /** What a storage plot can be told to take or refuse. */

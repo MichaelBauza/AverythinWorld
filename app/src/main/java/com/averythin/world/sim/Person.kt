@@ -63,7 +63,11 @@ enum class ActionType(val label: String, val skill: Skill?) {
     CARRY("Carrying the wounded", null),
     HAUL_CORPSE("Moving a body", null),
     INTERVENE("Stepping in to stop a fight", null),
-    EVACUATE("Getting out of the smoke", null)
+    EVACUATE("Getting out of the smoke", null),
+    DIG_GRAVE("Digging a grave", Skill.MINING),
+    BURY("Burying the dead", null),
+    TEND_GRAVE("Tending a grave", null),
+    HAUL_CARCASS("Hauling a carcass", null)
 }
 
 class Action(
@@ -198,6 +202,7 @@ class Person(
     var liverStress = 0f
     var co = 0f                       // carbon monoxide in the blood, 0..1
     var smellTicks: LongArray? = null  // when each kind of smell was last remarked on
+    var carryCarcass: Carcass? = null     // a dead animal being carried to storage
     var chokeTicks = 0                // consecutive checks spent at the edge of suffocation
     var smokeLoad = 0f                // lifetime smoke taken into the lungs, fading very slowly
     var lungStress = 0f

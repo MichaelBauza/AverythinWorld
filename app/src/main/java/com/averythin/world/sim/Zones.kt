@@ -7,7 +7,8 @@ enum class ZoneType(val label: String, val blurb: String, val colour: Int, val n
     GARBAGE("Garbage", "Rubbish and spoiled goods are carried here.", 0xFF9C8A5E.toInt(), false),
     MORGUE("Morgue", "The dead are laid here.", 0xFF8A97A6.toInt(), false),
     DORM("Dorm", "A general sleeping area. Beds here are shared, and people would rather have a room of their own.", 0xFF6FA8DC.toInt(), true),
-    ROOM("Private room", "Assign it to a person or a family. Beds here belong to them alone.", 0xFFC38AD9.toInt(), true)
+    ROOM("Private room", "Assign it to a person or a family. Beds here belong to them alone.", 0xFFC38AD9.toInt(), true),
+    CEMETERY("Cemetery", "Where graves are dug and the dead are buried. Mark graves with the Dig grave tool.", 0xFF7FA37A.toInt(), false)
 }
 
 object Zones {

@@ -95,15 +95,17 @@ object Care {
             val dead = w.dead.firstOrNull { it.id == t.corpse - 1 }
             val age = if (dead == null) Long.MAX_VALUE else w.tick - dead.deathTick
             val inMorgue = t.zone == ZoneType.MORGUE.ordinal
-            if (age > (if (inMorgue) 25L else 9L) * TICKS_PER_DAY) {
+            val stage = Decay.bodyStage(w, i)
+            if (age > Graves.BONES_GONE_DAYS * TICKS_PER_DAY) {
                 t.corpse = 0
-                w.log("${dead?.name ?: "The dead"} ${if (inMorgue) "was laid to rest" else "was carried off by scavengers"}.", LogKind.BODY)
+                w.log("The bones of ${dead?.name ?: "the dead"} crumbled to dust.", LogKind.BODY)
                 continue
             }
             if (!inMorgue) {
-                for (o in w.people) if (!o.asleep && o.z == iz(i) && abs(o.tileX - ix(i)) < 9 && abs(o.tileY - iy(i)) < 9) o.remember(w, MemoryKind.SAW_BODY, scale = 0.6f)
-                if (Zones.tiles(w, ZoneType.MORGUE).isEmpty() && Roles.holder(w, Role.ORGANIZER) == null)
-                    Notices.post(w, NoticeKind.ZONE, "${dead?.name ?: "A body"} lies where it fell: mark a morgue zone", i, key = "body-$i", lifetime = 1500)
+                val scale = when (stage) { 0 -> 0.6f; 1 -> 0.8f; 2 -> 1f; else -> 0.15f }
+                for (o in w.people) if (!o.asleep && o.z == iz(i) && abs(o.tileX - ix(i)) < 9 && abs(o.tileY - iy(i)) < 9) o.remember(w, MemoryKind.SAW_BODY, scale = scale)
+                if (Zones.tiles(w, ZoneType.MORGUE).isEmpty() && !Graves.hasOpenGrave(w) && Roles.holder(w, Role.ORGANIZER) == null)
+                    Notices.post(w, NoticeKind.ZONE, "${dead?.name ?: "A body"} lies where it fell: mark a cemetery and dig a grave, or a morgue zone", i, key = "body-$i", lifetime = 1500)
             }
         }
     }
