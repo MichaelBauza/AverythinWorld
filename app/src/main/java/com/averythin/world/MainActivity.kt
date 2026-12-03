@@ -77,6 +77,8 @@ import com.averythin.world.ui.dpi
 import com.averythin.world.ui.label
 import com.averythin.world.ui.lp
 import com.averythin.world.ui.rounded
+import com.averythin.world.ui.pixelButton
+import com.averythin.world.ui.caps
 import java.io.File
 
 class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
@@ -165,6 +167,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.averythin.world.ui.Fonts.init(this)
         val crashFile = File(filesDir, "crash.txt")
         val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
@@ -250,7 +253,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     private fun card(radius: Float = 18f) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         background = rounded(Palette.PANEL, radius)
-        setPadding(dpi(14f), dpi(12f), dpi(14f), dpi(12f))
+        setPadding(dpi(20f), dpi(18f), dpi(20f), dpi(18f))
         isClickable = true
     }
 
@@ -618,7 +621,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     }
 
     private fun buildSheet() {
-        sheet = card(20f).apply { visibility = View.GONE; setPadding(dpi(14f), dpi(6f), dpi(14f), dpi(10f)) }
+        sheet = card(20f).apply { visibility = View.GONE; setPadding(dpi(20f), dpi(12f), dpi(20f), dpi(14f)) }
         val handle = View(this).apply { background = rounded(0x55FFFFFF, 3f) }
         sheet.addView(handle, lp(dpi(40f), dpi(5f)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dpi(6f) })
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -648,7 +651,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
 
         // Peek: thought, mood and needs at a glance.
         peek = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dpi(8f), 0, 0); setOnClickListener(toggle) }
-        peekThought = label("", 14f).apply { setTypeface(typeface, Typeface.ITALIC) }
+        peekThought = label("", 14f)
         peek.addView(peekThought, lp(MATCH, WRAP))
         peek.addView(label("Mood", 10.5f, Palette.TEXT_DIM), lp(MATCH, WRAP).apply { topMargin = dpi(8f) })
         peekMood = BarView(this, 0f, Palette.GOOD, true)
@@ -694,9 +697,9 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     private fun rebuildTabs() {
         tabRow.removeAllViews()
         for (t in Tab.values()) {
-            val v = label(t.label, 13.5f, if (t == tab) Palette.ACCENT else Palette.TEXT_DIM, t == tab).apply {
-                setPadding(dpi(10f), dpi(6f), dpi(10f), dpi(6f))
-                background = if (t == tab) rounded(0x26FFC857, 14f) else null
+            val v = label(t.label, 13.5f, if (t == tab) 0xFF1A1C2C.toInt() else Palette.TEXT_DIM, true).apply {
+                setPadding(dpi(12f), dpi(8f), dpi(12f), dpi(8f))
+                background = pixelButton(t == tab)
                 setOnClickListener { tab = t; rebuildTabs(); lastBuiltFor = ""; contentScroll.scrollTo(0, 0); refreshSheet(true) }
             }
             tabRow.addView(v)
@@ -918,8 +921,8 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     private fun toast(text: String, color: Int, onTap: (() -> Unit)? = null) {
         val v = label(text, 12.5f, Palette.TEXT).apply {
             background = rounded(Palette.PANEL, 14f)
-            setPadding(dpi(12f), dpi(7f), dpi(12f), dpi(7f))
-            val dot = rounded(color, 4f).apply { setSize(dpi(8f), dpi(8f)) }
+            setPadding(dpi(16f), dpi(10f), dpi(16f), dpi(10f))
+            val dot = android.graphics.drawable.GradientDrawable().apply { setColor(color); setSize(dpi(8f), dpi(8f)) }
             setCompoundDrawablesWithIntrinsicBounds(dot, null, null, null)
             compoundDrawablePadding = dpi(8f)
             alpha = 0f
@@ -1087,7 +1090,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         for (a in alerts) {
             val v = label(a.text, 12f, 0xFF15181C.toInt(), true).apply {
                 background = rounded(a.color, 14f)
-                setPadding(dpi(10f), dpi(5f), dpi(10f), dpi(5f))
+                setPadding(dpi(14f), dpi(8f), dpi(14f), dpi(8f))
                 setOnClickListener { a.act() }
             }
             alertRow.addView(v, lp(WRAP, WRAP).apply { rightMargin = dpi(6f); topMargin = dpi(6f) })

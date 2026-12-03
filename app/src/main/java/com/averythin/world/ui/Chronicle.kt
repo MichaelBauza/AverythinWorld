@@ -27,7 +27,7 @@ class RealmMapView(context: Context, private val onPick: (Int) -> Unit) : View(c
     var realm: Realm? = null
     var selected = -1
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
+    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Fonts.bold }
     private val r = RectF()
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -95,7 +95,7 @@ class ChroniclePanel(private val ctx: Context, private val world: () -> World, p
     val root = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
         background = ctx.rounded(Palette.PANEL, 18f)
-        setPadding(ctx.dpi(14f), ctx.dpi(12f), ctx.dpi(14f), ctx.dpi(12f))
+        setPadding(ctx.dpi(20f), ctx.dpi(18f), ctx.dpi(20f), ctx.dpi(18f))
         isClickable = true
         visibility = View.GONE
     }

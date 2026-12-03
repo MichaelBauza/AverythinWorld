@@ -18,15 +18,17 @@ import com.averythin.world.sim.Body
 import com.averythin.world.sim.BodyPart
 
 object Palette {
-    const val PANEL = 0xE61B1F24.toInt()
-    const val PANEL_LIGHT = 0xFF2A3038.toInt()
-    const val TEXT = 0xFFF2F2F2.toInt()
-    const val TEXT_DIM = 0xFFA8B0B8.toInt()
-    const val ACCENT = 0xFFFFC857.toInt()
-    const val GOOD = 0xFF6CCB5F.toInt()
-    const val OK = 0xFFE8C547.toInt()
-    const val BAD = 0xFFE05A4F.toInt()
-    const val TRACK = 0xFF3A414A.toInt()
+    const val PANEL = 0xFF262B44.toInt()
+    const val PANEL_LIGHT = 0xFF1A1C2C.toInt()
+    const val BORDER = 0xFF0F1020.toInt()
+    const val EDGE = 0xFF3A4466.toInt()
+    const val TEXT = 0xFFF4F4F4.toInt()
+    const val TEXT_DIM = 0xFF94B0C2.toInt()
+    const val ACCENT = 0xFFFFCD75.toInt()
+    const val GOOD = 0xFFA7F070.toInt()
+    const val OK = 0xFFFFB454.toInt()
+    const val BAD = 0xFFEF7D57.toInt()
+    const val TRACK = 0xFF1A1C2C.toInt()
 
     fun level(v: Float): Int = when {
         v > 0.6f -> GOOD
@@ -44,21 +46,37 @@ object Palette {
 fun Context.dp(v: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics)
 fun Context.dpi(v: Float): Int = dp(v).toInt()
 
-fun Context.rounded(color: Int, radiusDp: Float = 10f): GradientDrawable =
-    GradientDrawable().apply { setColor(color); cornerRadius = dp(radiusDp) }
+/** A pixel-framed box. Tiny radii (dots, pips) stay plain squares. */
+fun Context.rounded(color: Int, radiusDp: Float = 10f): android.graphics.drawable.Drawable =
+    if (radiusDp <= 5f) GradientDrawable().apply { setColor(color); cornerRadius = 0f }
+    else PixelFrame(color, if ((color ushr 24) < 0x80) 0x33FFFFFF else Palette.BORDER, dp(if (radiusDp >= 16f) 3f else 2f))
+
+/** A pixel-framed button or tab: a coloured outline when idle, filled when active. */
+fun Context.pixelButton(active: Boolean, activeColor: Int = Palette.ACCENT): android.graphics.drawable.Drawable =
+    PixelFrame(if (active) activeColor else Palette.PANEL_LIGHT, if (active) activeColor else Palette.EDGE, dp(2.5f), bevel = false)
 
 fun Context.label(text: String, sizeSp: Float = 13f, color: Int = Palette.TEXT, bold: Boolean = false): TextView =
     TextView(this).apply {
         this.text = text
         setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
         setTextColor(color)
-        if (bold) typeface = Typeface.DEFAULT_BOLD
+        typeface = if (bold) Fonts.bold else Fonts.regular
+    }
+
+/** Small capital heading, in the pixel label face. */
+fun Context.caps(text: String, sizeSp: Float = 11f, color: Int = Palette.ACCENT): TextView =
+    TextView(this).apply {
+        this.text = text.uppercase()
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
+        setTextColor(color)
+        typeface = Fonts.caps
+        letterSpacing = 0.04f
     }
 
 fun Context.chip(text: String, active: Boolean = false, onClick: () -> Unit): TextView =
     label(text, 13f, if (active) 0xFF1B1F24.toInt() else Palette.TEXT, true).apply {
-        background = rounded(if (active) Palette.ACCENT else Palette.PANEL_LIGHT, 16f)
-        val h = dpi(12f); val v = dpi(7f)
+        background = pixelButton(active)
+        val h = dpi(15f); val v = dpi(9f)
         setPadding(h, v, h, v)
         gravity = Gravity.CENTER
         setOnClickListener { onClick() }
@@ -74,24 +92,30 @@ class BarView(context: Context, var value: Float, var color: Int, val centered: 
     private val r = RectF()
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), context.dpi(8f))
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), context.dpi(14f))
     }
 
     override fun onDraw(canvas: Canvas) {
-        val w = width.toFloat(); val h = height.toFloat(); val rad = h / 2
-        paint.color = Palette.TRACK
-        r.set(0f, 0f, w, h); canvas.drawRoundRect(r, rad, rad, paint)
-        paint.color = color
-        if (centered) {
-            val mid = w / 2
-            val v = value.coerceIn(-1f, 1f)
-            if (v >= 0) r.set(mid, 0f, mid + v * mid, h) else r.set(mid + v * mid, 0f, mid, h)
-            canvas.drawRoundRect(r, rad, rad, paint)
-            paint.color = Palette.TEXT_DIM
-            canvas.drawRect(mid - 1, 0f, mid + 1, h, paint)
-        } else {
-            r.set(0f, 0f, w * value.coerceIn(0f, 1f), h)
-            canvas.drawRoundRect(r, rad, rad, paint)
+        val d = context.dp(1f)
+        val w = width.toFloat(); val h = height.toFloat()
+        val s = 2f * d
+        Pixel.box(canvas, 0f, 0f, w, h, Palette.TRACK, Palette.BORDER, s, bevel = false)
+        // Segments: blocks with a gap, filled from the left (or from the middle).
+        val inL = 2.5f * s; val inR = w - 2.5f * s; val top = 1.6f * s; val bot = h - 1.6f * s
+        if (inR <= inL) return
+        val seg = 6f * d; val gap = 2f * d
+        val n = ((inR - inL + gap) / (seg + gap)).toInt().coerceAtLeast(1)
+        val segW = (inR - inL - gap * (n - 1)) / n
+        paint.isAntiAlias = false
+        for (k in 0 until n) {
+            val x0 = inL + k * (segW + gap)
+            val mid = (x0 + segW / 2f - inL) / (inR - inL)   // 0..1 position of this block
+            val on = if (centered) {
+                val v = value.coerceIn(-1f, 1f)
+                if (v >= 0f) mid >= 0.5f && mid <= 0.5f + v / 2f + 0.5f / n else mid <= 0.5f && mid >= 0.5f + v / 2f - 0.5f / n
+            } else mid <= value.coerceIn(0f, 1f) + 0.5f / n && value > 0.001f
+            paint.color = if (on) color else 0x22FFFFFF
+            canvas.drawRect(x0, top, x0 + segW, bot, paint)
         }
     }
 }

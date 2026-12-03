@@ -27,7 +27,7 @@ class CraftPanel(private val ctx: Context, private val world: () -> World, priva
     val root = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
         background = ctx.rounded(Palette.PANEL, 18f)
-        setPadding(ctx.dpi(14f), ctx.dpi(12f), ctx.dpi(14f), ctx.dpi(12f))
+        setPadding(ctx.dpi(20f), ctx.dpi(18f), ctx.dpi(20f), ctx.dpi(18f))
         isClickable = true
         visibility = View.GONE
     }

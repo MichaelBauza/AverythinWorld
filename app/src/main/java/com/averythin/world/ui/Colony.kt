@@ -24,7 +24,7 @@ class ColonyPanel(private val ctx: Context, private val world: () -> World, priv
     val root = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
         background = ctx.rounded(Palette.PANEL, 18f)
-        setPadding(ctx.dpi(14f), ctx.dpi(12f), ctx.dpi(14f), ctx.dpi(12f))
+        setPadding(ctx.dpi(20f), ctx.dpi(18f), ctx.dpi(20f), ctx.dpi(18f))
         isClickable = true
         visibility = View.GONE
     }
@@ -257,11 +257,11 @@ class ColonyPanel(private val ctx: Context, private val world: () -> World, priv
         val open = b.cases.filter { it.state == 0 && it.noticed }
         val recent = b.cases.filter { it.state != 0 || !it.noticed }.takeLast(6).reversed()
         if (open.isNotEmpty()) {
-            body.addView(small("Open cases", Palette.TEXT, 12.5f).apply { setTypeface(typeface, android.graphics.Typeface.BOLD) }, lp(MATCH, WRAP).apply { topMargin = ctx.dpi(6f) })
+            body.addView(small("Open cases", Palette.TEXT, 12.5f).apply { typeface = Fonts.bold }, lp(MATCH, WRAP).apply { topMargin = ctx.dpi(6f) })
             for (c in open) body.addView(small(caseLine(w, c), Palette.OK, 12f))
         }
         if (recent.isNotEmpty()) {
-            body.addView(small("Recent", Palette.TEXT, 12.5f).apply { setTypeface(typeface, android.graphics.Typeface.BOLD) }, lp(MATCH, WRAP).apply { topMargin = ctx.dpi(6f) })
+            body.addView(small("Recent", Palette.TEXT, 12.5f).apply { typeface = Fonts.bold }, lp(MATCH, WRAP).apply { topMargin = ctx.dpi(6f) })
             for (c in recent) body.addView(small(caseLine(w, c), Palette.TEXT_DIM, 12f))
         }
         if (open.isEmpty() && recent.isEmpty()) body.addView(small("No trouble to report.", Palette.TEXT_DIM))

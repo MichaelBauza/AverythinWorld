@@ -469,18 +469,19 @@ class IconButton(context: Context, var icon: Icon, var caption: String = "", var
         if (active) {
             bg.color = activeColor
             rr.set(cx - box / 2f + context.dp(3f), cy - box / 2f + context.dp(1f), cx + box / 2f - context.dp(3f), cy + box / 2f - context.dp(3f))
-            canvas.drawRoundRect(rr, context.dp(12f), context.dp(12f), bg)
+            Pixel.box(canvas, rr, activeColor, activeColor, context.dp(2.5f), bevel = false)
         }
-        Icons.draw(canvas, icon, cx, cy - context.dp(1f), box * 0.52f, if (active) 0xFF15181C.toInt() else tint)
+        Icons.draw(canvas, icon, cx, cy - context.dp(1f), box * 0.52f, if (active) 0xFF1A1C2C.toInt() else tint)
         if (caption.isNotEmpty()) {
-            txt.textSize = context.dp(10.5f)
+            txt.typeface = Fonts.caps
+            txt.textSize = context.dp(8.5f)
             txt.color = if (active) activeColor else Palette.TEXT_DIM
-            canvas.drawText(caption, cx, height - context.dp(3f), txt)
+            canvas.drawText(caption.uppercase(), cx, height - context.dp(3f), txt)
         }
         badge?.let {
             bg.color = Palette.BAD
             val bx = cx + box * 0.3f; val by = context.dp(8f)
-            canvas.drawCircle(bx, by, context.dp(7f), bg)
+            canvas.drawRect(bx - context.dp(7f), by - context.dp(7f), bx + context.dp(7f), by + context.dp(7f), bg)
             txt.textSize = context.dp(9f); txt.color = 0xFFFFFFFF.toInt()
             canvas.drawText(it, bx, by + context.dp(3f), txt)
         }

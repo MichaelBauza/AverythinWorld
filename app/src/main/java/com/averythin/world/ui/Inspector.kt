@@ -59,7 +59,7 @@ class Inspector(
         addView(v, p)
     }
 
-    private fun header(into: LinearLayout, t: String) = into.add(ctx.label(t, 12f, Palette.ACCENT, true), 10f)
+    private fun header(into: LinearLayout, t: String) = into.add(ctx.caps(t, 11f), 14f)
 
     private fun barRow(into: LinearLayout, name: String, value: Float, color: Int, right: String = "", centered: Boolean = false) {
         val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -92,7 +92,7 @@ class Inspector(
     }
 
     private fun overview(into: LinearLayout, world: World, p: Person) {
-        line(into, "“${p.thought}”", Palette.TEXT, 14f).apply { setTypeface(typeface, Typeface.ITALIC) }
+        line(into, "“${p.thought}”", Palette.TEXT, 14f)
         val doing = p.action?.type?.label ?: if (p.asleep) "Sleeping" else "Thinking"
         val carry = if (p.carryAmount > 0) " · carrying ${p.carryAmount} ${p.carry.label}" else ""
         line(into, "$doing$carry", Palette.TEXT_DIM, 12f)
@@ -382,7 +382,7 @@ class Inspector(
         barRow(into, "Nervous", per.neuroticism, 0xFF8EC5FF.toInt(), describeTrait(per.neuroticism, "steady", "nervous").take(12), true)
         header(into, "QUIRKS")
         for (q in per.quirks) {
-            line(into, q.label, Palette.TEXT, 14f).setTypeface(null, Typeface.BOLD)
+            line(into, q.label, Palette.TEXT, 14f).typeface = Fonts.bold
             line(into, q.desc, Palette.TEXT_DIM, 12f, 0f)
         }
         if (p.sulking) { header(into, "STATE"); line(into, "Sulking: ignores work and orders until their mood recovers.", Palette.BAD) }
@@ -464,7 +464,7 @@ class Inspector(
         for (r in rels) {
             val other = world.person(r.other) ?: continue
             val back = other.relations[p.id]
-            line(into, "${other.name} — ${r.label()}", Palette.TEXT, 14f, 8f).setTypeface(null, Typeface.BOLD)
+            line(into, "${other.name} — ${r.label()}", Palette.TEXT, 14f, 8f).typeface = Fonts.bold
             barRow(into, "Opinion", r.opinion / 100f, Palette.mood(r.opinion), signed(r.opinion), centered = true)
             barRow(into, "Knows", r.familiarity, 0xFF8EC5FF.toInt(), "${(r.familiarity * 100).toInt()}%")
             if (back != null) line(into, "${other.name} thinks of ${p.name}: ${back.label().lowercase()} (${signed(back.opinion)})", Palette.TEXT_DIM, 11f, 2f)
@@ -475,7 +475,7 @@ class Inspector(
         val rm = world.realm
         val f = rm.fig(p.figureId)
         if (f == null) { line(into, "Nothing is known of ${p.name}'s past.", Palette.TEXT_DIM); return }
-        line(into, f.name, Palette.TEXT, 16f).setTypeface(null, Typeface.BOLD)
+        line(into, f.name, Palette.TEXT, 16f).typeface = Fonts.bold
         val born = rm.events.firstOrNull { it.type == com.averythin.world.sim.HType.BORN && it.a == f.id }
         line(into, if (born != null) "Born in year ${f.born}, ${rm.colonyName(born.colony)}." else "Born around year ${f.born}, before records began.", Palette.TEXT_DIM, 12f)
         if (p.age >= 18 && p.motherId < 0) line(into, "Worked as a ${f.occupation.label} before coming here.", Palette.TEXT_DIM, 12f, 1f)

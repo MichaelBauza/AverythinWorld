@@ -130,7 +130,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
     private val tilePx get() = baseTile * zoom
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Fonts.bold; textAlign = Paint.Align.CENTER }
     private val rect = RectF()
     private val pa = PixelArt(paint)
     private var lowBmp: Bitmap? = null
