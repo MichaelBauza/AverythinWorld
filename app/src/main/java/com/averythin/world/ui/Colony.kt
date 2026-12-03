@@ -270,7 +270,7 @@ class ColonyPanel(private val ctx: Context, private val world: () -> World, priv
     private fun caseLine(w: World, c: com.averythin.world.sim.Case): String {
         val cul = w.person(c.culprit)?.name ?: "someone"
         val vic = w.person(c.victim)?.name ?: "someone"
-        val what = if (c.kind == 1) "$cul took ${vic}'s ${c.what}" else "$cul fought $vic"
+        val what = when (c.kind) { 1 -> "$cul took ${vic}'s ${c.what}"; 2 -> "$cul killed $vic"; else -> "$cul fought $vic" }
         val st = when (c.state) { 0 -> if (c.kind == 1 && !c.known) "unsolved so far" else "open"; 1 -> "dealt with" else -> "went cold" }
         return "$what · $st"
     }

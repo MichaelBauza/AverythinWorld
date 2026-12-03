@@ -61,7 +61,8 @@ enum class InjuryType(
     CRUSH("Crushed", 0.04f, 1.8f, 2f),
     BURN("Burn", 0f, 1.6f, 2f),
     FROSTBITE("Frostbite", 0f, 1.4f, 1.5f),
-    STUMP("Stump", 0.30f, 1.5f, 3f)
+    STUMP("Stump", 0.30f, 1.5f, 3f),
+    CHRONIC("Lasting damage", 0f, 0.15f, 0f)
 }
 
 class Injury(val part: BodyPart, val type: InjuryType, var severity: Float, val cause: String) : Serializable {
@@ -103,6 +104,7 @@ class Body : Serializable {
     var breathing = 1f
     var pain = 0f
     var vigor = 1f          // age: how much strength the years leave (or have yet to give)
+    var painRelief = 0f     // laudanum and drink dull the pain, 0..1
     var sickness = 0f       // illness and thirst, 0..1, dragging on everything
 
     fun isMissing(p: BodyPart): Boolean {
@@ -127,7 +129,7 @@ class Body : Serializable {
     fun recompute() {
         pain = min(1f, injuries.sumOf {
             (it.severity * it.type.pain * (if (it.tended) 0.75f else 1f) * (if (it.boneSet) 0.6f else 1f)).toDouble()
-        }.toFloat() / 90f)
+        }.toFloat() / 90f) * (1f - painRelief.coerceIn(0f, 0.85f))
         val bloodFactor = clamp((blood - 0.3f) / 0.4f, 0f, 1f)
         breathing = (efficiency(BodyPart.LEFT_LUNG) + efficiency(BodyPart.RIGHT_LUNG)) / 2f
         val breathFactor = clamp(0.3f + breathing, 0f, 1f)
@@ -189,6 +191,7 @@ class Body : Serializable {
         InjuryType.BURN -> "burned"
         InjuryType.FROSTBITE -> "got frostbite on"
         InjuryType.STUMP -> "lost"
+        InjuryType.CHRONIC -> "damaged"
     }
 
     private fun pickOuter(rng: Random): BodyPart {

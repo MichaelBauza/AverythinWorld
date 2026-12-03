@@ -108,7 +108,7 @@ object Ai {
     private fun isWakeHour(world: World, p: Person): Boolean = !isSleepHour(world, p)
 
     private val keepDoing = setOf(ActionType.EAT_STORE, ActionType.EAT_BUSH, ActionType.TREAT, ActionType.LABOUR, ActionType.TEND_CHILD,
-        ActionType.DRINK_WATER, ActionType.DELIVER, ActionType.WASH, ActionType.SLEEP, ActionType.BEING_TREATED, ActionType.FESTIVAL, ActionType.EAT_PACK, ActionType.TALK, ActionType.DETAINED, ActionType.THERAPY, ActionType.HYSTERIA, ActionType.ENFORCE)
+        ActionType.DRINK_WATER, ActionType.DELIVER, ActionType.WASH, ActionType.SLEEP, ActionType.BEING_TREATED, ActionType.FESTIVAL, ActionType.EAT_PACK, ActionType.TALK, ActionType.DETAINED, ActionType.THERAPY, ActionType.HYSTERIA, ActionType.ENFORCE, ActionType.PASSED_OUT)
 
     private fun sleepTick(world: World, p: Person) {
         val e = p.need(Need.ENERGY)
@@ -183,7 +183,8 @@ object Ai {
         val per = p.personality
 
         // Someone who has fallen apart does nothing but flail about until they are brought back.
-        if (Bonds.hysteric(world, p) && !p.asleep) { p.action = Action(ActionType.HYSTERIA); return }
+        if (p.action?.type == ActionType.PASSED_OUT && !p.body.dead) return
+        if (Bonds.hysteric(world, p) && !p.asleep) { if (p.action?.type != ActionType.HYSTERIA) p.action = Action(ActionType.HYSTERIA); return }
         // A held person stays held.
         if (Roles.isDetained(world, p)) { p.action = Action(ActionType.DETAINED); return }
 
@@ -311,6 +312,7 @@ object Ai {
         if (Festival.wants(world, p)) opts.add(Option(Festival.score(world, p), "festival") { Action(ActionType.FESTIVAL, Festival.place(world, p)) })
         indulgeOption(world, p, false)?.let { opts.add(it) }
         indulgeOption(world, p, true)?.let { opts.add(it) }
+        doseOption(world, p)?.let { opts.add(it) }
 
         if (p.sulking) {
             // Even the sulking will fetch wood when the fire is dead and the camp is freezing.
@@ -796,6 +798,7 @@ object Ai {
             ActionType.DETAINED -> Roles.detained(world, p, a)
             ActionType.THERAPY -> Roles.therapy(world, p, a)
             ActionType.HYSTERIA -> Bonds.hysteriaStep(world, p, a)
+            ActionType.PASSED_OUT -> Substances.passedOut(world, p, a)
             ActionType.TALK -> {
                 val t = world.person(a.person)
                 if (a.duration == 0) a.duration = 30
@@ -1531,8 +1534,12 @@ object Ai {
             sc = (1 - f) * (1 - f) * 28f + (if (world.hour in 18..23) 12f + (if (p.drinksSinceSleep == 0) 4f else 0f) else 0f) +
                 p.alcoholHabit * 45f * (if (now - p.lastDrink > 6L * TICKS_PER_HOUR) 1f else 0.3f)
             if (world.hour < 11 && p.alcoholHabit < 0.5f) sc -= 25f
-            if (p.drinksSinceSleep >= 2) sc -= 25f
-            if (p.drinksSinceSleep >= 4) sc -= 60f
+            // Drinking to cope: low spirits and a dependent body both push for more, and a dependent drinker stops later.
+            sc += max(0f, 50f - p.composure) * 0.45f * (0.5f + p.alcoholHabit)
+            val restraint = 1f - 0.9f * p.alcoholHabit
+            if (p.drinksSinceSleep >= 2) sc -= 25f * restraint
+            if (p.drinksSinceSleep >= 4) sc -= 60f * restraint
+            if (Substances.intox(p) > 4f) sc -= 70f
             if (now - p.lastDrink < 3L * TICKS_PER_HOUR) sc -= 40f
             if (p.tipsy(world)) sc -= 18f
             if (p.body.pain > 0.3f) sc += 10f
@@ -1546,6 +1553,7 @@ object Ai {
             if (now - p.lastSmoke < 3L * TICKS_PER_HOUR) sc -= 40f
             sc -= 10f * max(0f, per.conscientiousness)
             sc += 6f * max(0f, per.neuroticism)
+            sc += max(0f, 55f - p.composure) * 0.4f      // it settles the nerves, which is why tense people light up
         }
         if (p.sulking) sc += 5f
         if (sc < 14f) return null
@@ -1553,6 +1561,16 @@ object Ai {
             val src = world.nearestStack(p.tile, kind)
             if (src < 0 || p.failedTargets.containsKey(src)) null
             else Action(if (smoke) ActionType.SMOKE else ActionType.DRINK, src).also { it.recipe = kind.name }
+        }
+    }
+
+    private fun doseOption(world: World, p: Person): Option? {
+        if (world.total(CarryKind.LAUDANUM) <= 0) return null
+        val sc = Substances.doseWant(world, p)
+        if (sc < 20f) return null
+        return Option(sc, "take laudanum") {
+            val src = world.nearestStack(p.tile, CarryKind.LAUDANUM)
+            if (src < 0 || p.failedTargets.containsKey(src)) null else Action(ActionType.DRINK, src).also { it.recipe = CarryKind.LAUDANUM.name }
         }
     }
 
@@ -1569,29 +1587,33 @@ object Ai {
                 p.path = null
                 a.stage = 1
             }
-            1 -> if (a.aux < 0 || walkTo(world, p, a, a.aux, false)) { a.stage = 2; a.timer = 0; a.duration = when (kind) { CarryKind.CIGAR -> 45; CarryKind.CIGARETTE -> 22; else -> 28 } }
+            1 -> if (a.aux < 0 || walkTo(world, p, a, a.aux, false)) { a.stage = 2; a.timer = 0; a.duration = when (kind) { CarryKind.CIGAR -> 45; CarryKind.CIGARETTE -> 22; CarryKind.LAUDANUM -> 8; else -> 28 } }
             else -> {
                 if (++a.timer < a.duration) return
                 val q = a.auxF
                 val company = world.people.count { it !== p && !it.asleep && Social.dist(it, p) < 4f }
-                if (kind == CarryKind.ALE) {
+                if (kind == CarryKind.LAUDANUM) {
+                    Substances.dosed(world, p)
+                    p.addNeed(Need.FUN, 0.1f)
+                } else if (kind == CarryKind.ALE) {
                     p.addNeed(Need.FUN, 0.16f + 0.12f * q)
                     p.addNeed(Need.SOCIAL, if (company > 0) 0.12f else 0.02f)
                     p.addNeed(Need.HUNGER, 0.02f)
                     Physique.drank(p)
                     p.remember(world, MemoryKind.HAD_DRINK, scale = 0.7f + q + (if (company > 0) 0.3f else 0f))
                     p.drinksSinceSleep++
-                    p.tipsyUntil = max(world.tick, p.tipsyUntil) + 90
-                    p.alcoholHabit = min(1f, p.alcoholHabit + 0.014f + (if (p.mood < -10f) 0.014f else 0f))
-                    p.lastDrink = world.tick
+                    Substances.drank(world, p, q)
+                    // Drinking to feel better is what makes a habit: relief teaches the body to ask for it.
+                    p.alcoholHabit = min(1f, p.alcoholHabit + 0.014f + (if (p.mood < -10f || p.composure < 45f) 0.016f else 0f))
                     p.pregnancy?.let { it.harm += 1f }
                     p.memories.removeAll { it.kind == MemoryKind.CRAVING && it.what == "a drink" }
                 } else {
                     p.addNeed(Need.FUN, if (kind == CarryKind.CIGAR) 0.22f else 0.1f)
                     p.addNeed(Need.SOCIAL, if (company > 0) 0.05f else 0f)
                     p.remember(world, MemoryKind.HAD_SMOKE, scale = (if (kind == CarryKind.CIGAR) 1.2f else 0.7f) + q * 0.4f)
-                    p.tobaccoHabit = min(1f, p.tobaccoHabit + 0.016f)
+                    p.tobaccoHabit = min(1f, p.tobaccoHabit + 0.016f + (if (p.composure < 45f) 0.01f else 0f))
                     p.lastSmoke = world.tick
+                    Substances.smoked(world, p, kind == CarryKind.CIGAR)
                     p.pregnancy?.let { it.harm += 0.6f }
                     p.memories.removeAll { it.kind == MemoryKind.CRAVING && it.what == "a smoke" }
                 }

@@ -55,7 +55,8 @@ enum class Crop(val label: String, val yields: CarryKind, val days: Float, val p
     GRAIN("Grain", CarryKind.GRAIN, 7f, 6, 1f, 1.25f, 0.6f, 0f, false, "Likes spring and summer. Frost kills young plants."),
     TOBACCO("Tobacco", CarryKind.LEAF, 8f, 4, 0.6f, 1.45f, 0.4f, 0f, false, "Loves summer heat. Frost kills young plants."),
     FLAX("Flax", CarryKind.FIBRE, 6f, 6, 1.2f, 1f, 0.5f, 0f, false, "Quick in spring. Frost kills young plants."),
-    ROOTS("Roots", CarryKind.FOOD, 6f, 7, 0.9f, 1f, 0.9f, 0.12f, true, "Hardy food crop: survives frost, grows slowly even in winter.");
+    ROOTS("Roots", CarryKind.FOOD, 6f, 7, 0.9f, 1f, 0.9f, 0.12f, true, "Hardy food crop: survives frost, grows slowly even in winter."),
+    POPPY("Poppy", CarryKind.POPPY, 7f, 4, 1.1f, 1.2f, 0.4f, 0f, false, "Seed pods that give opium for laudanum, a strong painkiller and a dangerous habit. Frost kills young plants.");
 
     fun rate(s: Season): Float = when (s) { Season.SPRING -> spring; Season.SUMMER -> summer; Season.AUTUMN -> autumn; Season.WINTER -> winter }
 }
@@ -221,7 +222,7 @@ enum class CarryKind(val label: String, val stackMax: Int, val value: Int = 1) {
     ORE("iron ore", 50, 3), IRON("iron", 40, 8), SAND("sand", 50, 1), GLASS("glass", 30, 7),
     GRAIN("grain", 50, 2), LEAF("tobacco leaf", 40, 3), FIBRE("flax", 50, 2), CLOTH("cloth", 40, 6),
     ALE("ale", 30, 5), CIGAR("cigars", 30, 12), CIGARETTE("cigarettes", 40, 2),
-    COAL("coal", 50, 2), GEM("gems", 20, 30),
+    COAL("coal", 50, 2), GEM("gems", 20, 30), POPPY("poppy pods", 40, 4), LAUDANUM("laudanum", 20, 16),
     MEAT("raw meat", 40, 3), HIDE("hides", 30, 4), PELT("pelts", 30, 8), LEATHER("leather", 30, 8), FUR("cured fur", 30, 14)
 }
 
@@ -234,7 +235,7 @@ enum class StoreGroup(val label: String, val kinds: List<CarryKind>) {
     GLASS("Sand & glass", listOf(CarryKind.SAND, CarryKind.GLASS)),
     CLOTH("Flax & cloth", listOf(CarryKind.FIBRE, CarryKind.CLOTH)),
     HIDES("Hides & leather", listOf(CarryKind.HIDE, CarryKind.PELT, CarryKind.LEATHER, CarryKind.FUR)),
-    DRINK("Ale & smokes", listOf(CarryKind.ALE, CarryKind.CIGAR, CarryKind.CIGARETTE, CarryKind.LEAF)),
+    DRINK("Ale, smokes & tinctures", listOf(CarryKind.ALE, CarryKind.CIGAR, CarryKind.CIGARETTE, CarryKind.LEAF, CarryKind.POPPY, CarryKind.LAUDANUM)),
     GEMS("Gems", listOf(CarryKind.GEM)),
     GOODS("Tools, clothes & toys", emptyList());
 

@@ -16,6 +16,8 @@ class Fight(val a: Int, val b: Int, var ticksLeft: Int, val reason: String = "")
     val wounds = ArrayList<String>()
     var armedA = false      // has drawn a weapon
     var armedB = false
+    var deadly = false      // meant to kill
+    var finishing = 0
     companion object { private const val serialVersionUID = 3L }
 }
 
@@ -216,6 +218,7 @@ class World(val seed: Long) : Serializable {
                 p.updateFeelings(this)
             }
             Social.ambient(this)
+            for (p in people) Substances.step(this, p)
             Bonds.ambient(this)
         }
         if (tick % 30 == 0L) for (p in people) p.updateThought(this)
@@ -231,6 +234,7 @@ class World(val seed: Long) : Serializable {
         Inventory.hourly(this)
         Bonds.hourly(this)
         Roles.hourly(this)
+        for (p in people) if (!p.body.dead) { Composure.hourly(this, p); Substances.hourly(this, p) }
         // Weather
         if (rng.nextFloat() < 0.09f) {
             val opts = when (season) {

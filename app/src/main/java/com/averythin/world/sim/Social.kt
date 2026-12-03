@@ -248,13 +248,14 @@ object Social {
         }
     }
 
-    fun startFight(world: World, a: Person, b: Person, reason: String = "") {
+    fun startFight(world: World, a: Person, b: Person, reason: String = "", deadly: Boolean = false) {
         if (world.fights.any { it.a == a.id || it.b == a.id || it.a == b.id || it.b == b.id }) return
         if (a.age < 13 || b.age < 13 || a.pregnancy != null && a.pregnancy!!.progress(world) > 0.7f) return
         world.cancelAction(a); world.cancelAction(b)
         a.action = Action(ActionType.FIGHT, person = b.id)
         b.action = Action(ActionType.FIGHT, person = a.id)
-        val fight = Fight(a.id, b.id, 25 + world.rng.nextInt(30), reason)
+        val fight = Fight(a.id, b.id, if (deadly) 260 else 25 + world.rng.nextInt(30), reason)
+        fight.deadly = deadly
         world.fights.add(fight)
         // Anyone who owns a weapon may reach for it when tempers are high.
         val wa = Gear.weapon(world, a); val wb = Gear.weapon(world, b)
@@ -265,7 +266,7 @@ object Social {
             c -= 0.12f * max(0f, p.personality.agreeableness)
             return world.rng.nextFloat() < c
         }
-        fight.armedA = draws(a, b, wb)
+        fight.armedA = draws(a, b, wb) || (deadly && wa != null)
         fight.armedB = draws(b, a, wa) || (fight.armedA && wb != null && world.rng.nextFloat() < 0.6f)
         if (fight.armedA) world.log("${a.name} draws ${wa!!.indefinite()}!", LogKind.COMBAT)
         if (fight.armedB) world.log("${b.name} draws ${wb!!.indefinite()}!", LogKind.COMBAT)
@@ -298,14 +299,25 @@ object Social {
                 f.damageB += Combat.attack(world, a, b, f)
                 if (!b.body.downed && !b.body.dead) f.damageA += Combat.attack(world, b, a, f)
             }
+            // Someone bent on killing finishes a man who is down.
+            if (f.deadly && f.finishing < 7 && world.tick % 4 == 0L && !a.body.downed && !a.body.dead && b.body.downed && !b.body.dead && rng.nextFloat() < 0.5f) {
+                f.finishing++
+                val armedNow = f.armedA && Gear.weapon(world, a) != null
+                b.lastHurtBy = a.id; b.lastHurtTick = world.tick
+                b.body.hit(rng, if (armedNow) InjuryType.STAB else InjuryType.CRUSH, 14f + rng.nextFloat() * 10f, "a killing blow from ${a.name}", BodyPart.TORSO)
+                f.lines.add("${a.name} goes in for the kill.")
+            }
             // A kind or calm bystander may break it up.
             val breaker = world.people.firstOrNull { o ->
                 o !== a && o !== b && !o.asleep && !o.body.downed && dist(o, a) < 6f &&
                     (o.has(Quirk.KIND) || o.personality.agreeableness > 0.4f)
             }
             val brokenUp = breaker != null && rng.nextFloat() < 0.03f
-            if (f.ticksLeft <= 0 || a.body.downed || b.body.downed || a.body.dead || b.body.dead || brokenUp) {
+            val over = if (f.deadly) f.ticksLeft <= 0 || a.body.downed && !a.body.dead || a.body.dead || b.body.dead || f.finishing >= 7 || brokenUp
+                else f.ticksLeft <= 0 || a.body.downed || b.body.downed || a.body.dead || b.body.dead || brokenUp
+            if (over) {
                 it.remove()
+                if (a.body.dead || b.body.dead) { val dead = if (a.body.dead) a else b; Bonds.killed(world, if (dead === a) b else a, dead, f.deadly && dead === b) }
                 if (brokenUp) world.log("${breaker!!.name} steps in and breaks up the fight.", LogKind.COMBAT)
                 val loser = if (f.damageA > f.damageB) a else b
                 val winner = if (loser === a) b else a

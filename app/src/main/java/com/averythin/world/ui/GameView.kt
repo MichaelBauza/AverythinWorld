@@ -1184,6 +1184,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             Crop.TOBACCO -> if (ripe) 0xFF7BA350.toInt() else 0xFF5E9A45.toInt()
             Crop.FLAX -> if (ripe) 0xFF7DA6F0.toInt() else 0xFF6CA05A.toInt()
             Crop.ROOTS -> if (ripe) 0xFFB5733C.toInt() else 0xFF5FA050.toInt()
+            Crop.POPPY -> if (ripe) 0xFFD9506A.toInt() else 0xFF7FB06A.toInt()
         }
         for (a in 0..2) for (b in 0..1) {
             val gx = np / 6 + a * (np / 3) ; val gy = np * 2 / 5 + b * (np * 2 / 5)

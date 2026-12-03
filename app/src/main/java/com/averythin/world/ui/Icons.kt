@@ -48,9 +48,10 @@ enum class Icon {
             CarryKind.ALE -> ALE; CarryKind.CIGAR -> CIGAR; CarryKind.CIGARETTE -> CIGARETTE
             CarryKind.MEAT -> MEAT; CarryKind.HIDE -> HIDE; CarryKind.PELT -> HIDE; CarryKind.LEATHER -> LEATHER; CarryKind.FUR -> FUR
             CarryKind.COAL -> ORE; CarryKind.GEM -> GLASS
+            CarryKind.POPPY -> FLAX; CarryKind.LAUDANUM -> ALE
             CarryKind.NONE -> MEAL
         }
-        fun forCrop(c: Crop): Icon = when (c) { Crop.GRAIN -> GRAIN; Crop.TOBACCO -> TOBACCO; Crop.FLAX -> FLAX; Crop.ROOTS -> BERRY }
+        fun forCrop(c: Crop): Icon = when (c) { Crop.GRAIN -> GRAIN; Crop.TOBACCO -> TOBACCO; Crop.FLAX -> FLAX; Crop.ROOTS -> BERRY; Crop.POPPY -> FLAX }
         fun forWeather(w: Weather, night: Boolean): Icon = when (w) {
             Weather.CLEAR -> if (night) MOON else SUN
             Weather.CLOUDY -> CLOUD

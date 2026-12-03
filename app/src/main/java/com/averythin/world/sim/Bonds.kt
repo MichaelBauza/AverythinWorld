@@ -217,31 +217,62 @@ object Bonds {
                 }
             }
             // Breakdowns
+            Composure.init(a)
             if (hysteric(w, a)) {
                 if (w.tick >= a.hystericUntil) {
-                    if (a.mood > -45f) recover(w, a) else a.hystericUntil = w.tick + 120
+                    // It ends only when the person has some grip back and nothing is feeding it.
+                    if (a.composure > 24f && Substances.intox(a) < 2f) recover(w, a) else a.hystericUntil = w.tick + 120
                 }
-            } else if (a.age >= 10 && (a.mood < -55f && a.emotions[Emotion.STRESS.ordinal] > 25f || a.lowMoodTicks > 400)) {
-                var c = 0.06f * (0.6f + max(0f, pe.neuroticism))
+            } else if (a.age >= 10 && a.composure < 6f) {
+                // Only a mind that has been all but emptied gives way.
+                var c = 0.05f * (0.6f + max(0f, pe.neuroticism))
                 if (a.counselledUntil > w.tick) c *= 0.2f
-                if (rng.nextFloat() < c) fallApart(w, a)
+                if (rng.nextFloat() < c) breakDown(w, a, "after too much misery")
             }
         }
     }
 
-    private fun fallApart(w: World, a: Person) {
+    /** The most-hated living person within reach, if there is anyone hated enough to kill. */
+    fun enemyOf(w: World, a: Person): Person? {
+        var best: Person? = null; var bv = -45f
+        for (o in w.people) {
+            if (o === a || o.body.dead || o.age < 13) continue
+            val op = a.relations[o.id]?.opinion ?: continue
+            if (op < bv) { bv = op; best = o }
+        }
+        return best
+    }
+
+    fun breakDown(w: World, a: Person, why: String) {
         a.hystericUntil = w.tick + 300
         a.sulking = false
         w.cancelAction(a)
         a.remember(w, MemoryKind.HYSTERIA)
         a.say(w, "I can't take this!", 60)
-        w.log("${a.name} has fallen apart, frantic and in tears.", LogKind.SOCIAL)
-        w.chronicle("${a.name} lost ${if (a.female) "her" else "his"} grip after too much misery and fell into hysterics.", 2, listOf(a), 8f)
+        // What the breakdown drives them to: a rampage at a hated rival, a binge, or just frantic flailing.
+        val enemy = if (a.age >= 14) enemyOf(w, a) else null
+        val hasDrink = w.total(CarryKind.ALE) > 0 || w.total(CarryKind.LAUDANUM) > 0
+        val pe = a.personality
+        val murder = if (enemy != null) 0.18f + 0.25f * max(0f, -pe.agreeableness) + (if (Substances.intox(a) > 2f) 0.1f else 0f) +
+            (if (a.emotions[Emotion.ANGER.ordinal] > 20f) 0.15f else 0f) - 0.2f * max(0f, pe.agreeableness) else 0f
+        val binge = if (hasDrink && a.age >= 16) 0.25f + 0.5f * a.alcoholHabit + 0.5f * a.opioidHabit + 0.15f * max(0f, pe.neuroticism) else 0f
+        val roll = w.rng.nextFloat()
+        a.hystMode = when {
+            roll < murder -> 2
+            roll < murder + binge -> 1
+            else -> 0
+        }
+        a.bingeSince = w.tick
+        val extra = when (a.hystMode) { 2 -> " and is hunting ${enemy?.name ?: "someone"}"; 1 -> " and is reaching for the bottle"; else -> "" }
+        w.log("${a.name} has fallen apart, frantic and in tears$extra.", LogKind.SOCIAL)
+        w.chronicle("${a.name} lost ${if (a.female) "her" else "his"} grip $why and fell into hysterics$extra.", 2, listOf(a), 8f)
         for (o in w.people) if (o !== a && !o.asleep && !o.body.downed && Social.dist(o, a) < 9f) o.remember(w, MemoryKind.SAW_HYSTERIA, a.id)
     }
 
     fun recover(w: World, a: Person) {
         a.hystericUntil = 0L
+        a.hystMode = 0
+        a.composure = max(a.composure, 35f)
         a.lowMoodTicks = 0
         a.remember(w, MemoryKind.RECOVERED_HYSTERIA)
         w.log("${a.name} has come back to ${if (a.female) "herself" else "himself"}.", LogKind.SOCIAL)
@@ -252,6 +283,9 @@ object Bonds {
         if (!hysteric(w, p)) { p.action = null; return }
         if (p.asleep) return
         if (w.tick % 90L == (p.id % 90).toLong()) p.say(w, listOf("Make it stop!", "I can't!", "No, no, no…", "Leave me alone!")[w.rng.nextInt(4)], 40)
+        if (p.hystMode == 1 && binge(w, p, a)) return
+        if (p.hystMode == 2 && rampage(w, p, a)) return
+        if (a.aux >= 0 && a.auxF != 0f) { a.aux = -1; a.auxF = 0f; a.dest = -1 }
         if (a.dest < 0 || a.timer++ % 25 == 0) {
             val tx = (p.x + (w.rng.nextFloat() - 0.5f) * 10f).toInt().coerceIn(1, MAP_W - 2)
             val ty = (p.y + (w.rng.nextFloat() - 0.5f) * 10f).toInt().coerceIn(1, MAP_H - 2)
@@ -259,6 +293,62 @@ object Bonds {
             if (w.tiles[t].passable) { a.dest = -1; p.path = null; a.aux = t }
         }
         if (a.aux >= 0 && Ai.walkTo(w, p, a, a.aux, false)) a.aux = -1
+    }
+
+    /** A binge: drink or dose again and again, which can keep the breakdown going. Returns true while it has their attention. */
+    private fun binge(w: World, p: Person, a: Action): Boolean {
+        if (p.action?.type == ActionType.PASSED_OUT) return true
+        if (Substances.intox(p) >= 6f) { p.hystMode = 0; return false }
+        if (w.tick - p.lastDrink < 12 && w.tick - p.lastDose < 12) return false
+        val laud = p.opioidHabit > p.alcoholHabit && w.total(CarryKind.LAUDANUM) > 0 || w.total(CarryKind.ALE) <= 0
+        val kind = if (laud) CarryKind.LAUDANUM else CarryKind.ALE
+        val src = w.nearestStack(p.tile, kind)
+        if (src < 0) { p.hystMode = 0; return false }
+        if (!Ai.walkTo(w, p, a, src, false)) return true
+        if (w.takeItemAt(src, kind, 1) == 0) { p.hystMode = 0; return false }
+        p.path = null
+        p.say(w, listOf("More.", "Make it stop.", "Just one more.", "I don't care.")[w.rng.nextInt(4)], 40)
+        if (kind == CarryKind.ALE) { Substances.drank(w, p, 0.3f); p.alcoholHabit = min(1f, p.alcoholHabit + 0.03f); p.drinksSinceSleep++ }
+        else Substances.dosed(w, p)
+        return true
+    }
+
+    /** A rampage: hunt the one person hated most and try to kill them. */
+    private fun rampage(w: World, p: Person, a: Action): Boolean {
+        val f = w.fights.any { it.a == p.id || it.b == p.id }
+        if (f) return true
+        if (a.timer % 40 == 0 || a.auxF == 0f) {
+            val e = enemyOf(w, p)
+            a.auxF = if (e != null) e.id + 1f else 0f
+        }
+        a.timer++
+        val t = w.person(a.auxF.toInt() - 1)?.takeIf { !it.body.dead && !it.body.downed && Roles.isDetained(w, it).not() }
+        if (t == null) { p.hystMode = 0; return false }
+        if (Social.dist(p, t) > 1.7f) { if (a.dest != t.tile && a.timer % 12 == 1) p.path = null; Ai.walkTo(w, p, a, t.tile, true); return true }
+        p.say(w, "This is your fault!", 50)
+        Social.startFight(w, p, t, "in a murderous rage", deadly = true)
+        return true
+    }
+
+    /** A death in a fight: a killing, or a murder when it was meant. */
+    fun killed(w: World, killer: Person, victim: Person, deadly: Boolean) {
+        val line = if (deadly) "${killer.name} murdered ${victim.name}." else "${killer.name} killed ${victim.name} in a fight."
+        w.log(line, LogKind.COMBAT)
+        w.chronicle(line, 3, listOf(killer, victim), 12f)
+        killer.remember(w, MemoryKind.COMMITTED_MURDER, victim.id, scale = if (deadly) 1f else 0.6f)
+        Composure.add(killer, if (deadly) -25f else -12f)
+        killer.hystMode = 0
+        for (o in w.people) {
+            if (o === killer || o === victim || o.body.dead) continue
+            if (!o.asleep && Social.dist(o, killer) < 10f) o.remember(w, MemoryKind.SAW_MURDER, killer.id)
+            val op = o.relations[victim.id]?.opinion ?: 0f
+            if (op >= 20f) {
+                o.remember(w, MemoryKind.FRIEND_MURDERED, killer.id, what = victim.name, scale = 0.6f + op / 100f)
+                o.relations[killer.id]?.let { it.opinion = min(it.opinion, -70f) }
+                if (op > 45f) o.hostileUntil = max(o.hostileUntil, w.tick + 180)
+            }
+        }
+        Roles.reportMurder(w, killer, victim, deadly)
     }
 
     // ------------------------------------------------------------ soothing

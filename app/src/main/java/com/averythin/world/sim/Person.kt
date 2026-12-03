@@ -55,7 +55,8 @@ enum class ActionType(val label: String, val skill: Skill?) {
     ENFORCE("Keeping the peace", null),
     DETAINED("Held by the sheriff", null),
     THERAPY("Counselling", Skill.SOCIAL),
-    HYSTERIA("Hysterical", null)
+    HYSTERIA("Hysterical", null),
+    PASSED_OUT("Passed out", null)
 }
 
 class Action(
@@ -158,6 +159,24 @@ class Person(
     var lastSmoke = 0L
     var tipsyUntil = 0L
     var drinksSinceSleep = 0
+    // State of mind and what they put in their bodies (all default to zero, so old saves load)
+    var composure = 70f               // the slow meter of a person's state of mind, 0..100; hysteria comes only when it is nearly gone
+    var composureInit = false
+    var hystMode = 0                  // what a breakdown drives them to: 0 flailing about, 1 a binge, 2 murderous rage
+    var gut = 0f                      // drink swallowed but not yet in the blood
+    var bac = 0f                      // alcohol in the blood, in drinks
+    var opioid = 0f                   // laudanum in the blood, in doses
+    var opioidHabit = 0f
+    var lastDose = 0L
+    var liverStress = 0f
+    var smokeLoad = 0f                // lifetime smoke taken into the lungs, fading very slowly
+    var lungStress = 0f
+    var cancer = 0f                   // 0 none; grows slowly once begun; death at 1
+    var cancerKnown = false
+    var hangoverUntil = 0L
+    var bingeSince = 0L
+    var liverWarned = false
+    var coughWarned = false
     var madeCount = 0
     var insul = 0.18f                   // warmth of what they wear, refreshed regularly
 

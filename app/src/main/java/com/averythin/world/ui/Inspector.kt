@@ -6,6 +6,9 @@ import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.averythin.world.sim.Bonds
+import com.averythin.world.sim.Composure
+import com.averythin.world.sim.Substances
+import com.averythin.world.sim.BodyPart
 import com.averythin.world.sim.Roles
 import com.averythin.world.sim.Emotion
 import com.averythin.world.sim.BodyPart
@@ -110,6 +113,9 @@ class Inspector(
             else -> "Sleeps in: no bed yet"
         }, Palette.TEXT_DIM, 12f, 1f)
         barRow(into, "Mood", p.mood / 100f, Palette.mood(p.mood), signed(p.mood), centered = true)
+        Composure.init(p)
+        barRow(into, "State of mind", p.composure / 100f, when { p.composure < 15f -> Palette.BAD; p.composure < 40f -> Palette.OK; else -> Palette.GOOD }, Composure.label(p))
+        substanceLines(into, world, p)
         header(into, "NEEDS")
         for (n in Need.values()) barRow(into, n.label, p.need(n), Palette.level(p.need(n)), "${(p.need(n) * 100).toInt()}%")
         if (p.age >= 3) barRow(into, "Water", p.hydration, Palette.level(p.hydration), "${(p.hydration * 100).toInt()}%")
@@ -125,6 +131,22 @@ class Inspector(
             header(into, "BODY")
             line(into, "Pain ${(b.pain * 100).toInt()}% · Blood ${(b.blood * 100).toInt()}% · see Health tab", if (b.pain > 0.3f || b.blood < 0.7f) Palette.BAD else Palette.TEXT_DIM, 12f)
         }
+    }
+
+    private fun substanceLines(into: LinearLayout, world: World, p: Person) {
+        Substances.state(p)?.let { line(into, it, Palette.OK, 12.5f, 2f) }
+        val bits = ArrayList<String>()
+        if (p.alcoholHabit >= 0.55f) bits.add("dependent on drink") else if (p.alcoholHabit >= 0.25f) bits.add("drinks regularly")
+        if (p.opioidHabit >= 0.3f) bits.add("addicted to laudanum") else if (p.opioidHabit >= 0.08f) bits.add("has taken to laudanum")
+        if (p.tobaccoHabit >= 0.5f) bits.add("a heavy smoker") else if (p.tobaccoHabit >= 0.2f) bits.add("smokes")
+        if (bits.isNotEmpty()) line(into, bits.joinToString(" · ").replaceFirstChar { it.uppercase() }, Palette.TEXT_DIM, 12f, 1f)
+        if (p.hystMode == 2 && Bonds.hysteric(world, p)) line(into, "In a murderous rage", Palette.BAD, 12f, 1f)
+        else if (p.hystMode == 1 && Bonds.hysteric(world, p)) line(into, "On a binge", Palette.BAD, 12f, 1f)
+        val liver = p.body.damageOn(BodyPart.LIVER)
+        val lungs = p.body.damageOn(BodyPart.LEFT_LUNG) + p.body.damageOn(BodyPart.RIGHT_LUNG)
+        if (liver > 1f) line(into, if (liver > 8f) "Liver failing from drink" else if (liver > 3f) "Liver badly damaged by drink" else "Liver strained by drink", Palette.OK, 12f, 1f)
+        if (lungs > 1f) line(into, if (lungs > 10f) "Lungs badly scarred by smoke" else "Smoker's cough", Palette.OK, 12f, 1f)
+        if (p.cancerKnown) line(into, "Has lung cancer", Palette.BAD, 12f, 1f)
     }
 
     private fun chipRows(into: LinearLayout, chips: List<android.view.View>, perRow: Int) {

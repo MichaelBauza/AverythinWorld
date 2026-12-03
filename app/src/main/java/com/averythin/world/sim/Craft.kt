@@ -33,6 +33,8 @@ object Recipes {
             blurb = "Spin and weave flax into linen."),
         Recipe("ale", "Brew ale", Structure.BREWERY, listOf(CarryKind.GRAIN to 4), Skill.BREWING, 0, 150, CarryKind.ALE, 4,
             blurb = "Mash and ferment grain."),
+        Recipe("laudanum", "Steep laudanum", Structure.BREWERY, listOf(CarryKind.POPPY to 3, CarryKind.ALE to 1), Skill.BREWING, 2, 140, CarryKind.LAUDANUM, 2,
+            blurb = "Opium steeped in strong drink. Kills pain and cheers the heart, but it hooks people and too much stops the breath."),
         Recipe("cigar", "Roll cigars", Structure.CURING_RACK, listOf(CarryKind.LEAF to 2), Skill.BREWING, 3, 120, CarryKind.CIGAR, 2,
             blurb = "Cure and roll whole leaf. Needs a practised hand."),
         Recipe("cigarette", "Roll cigarettes", Structure.CURING_RACK, listOf(CarryKind.LEAF to 2), Skill.BREWING, 0, 70, CarryKind.CIGARETTE, 6,

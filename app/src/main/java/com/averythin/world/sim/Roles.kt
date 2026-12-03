@@ -266,7 +266,7 @@ object Roles {
         }
         for (v in b.staff.values) v.removeAll { w.person(it)?.body?.dead != false }
         // Old cases lapse.
-        for (c in b.cases) if (c.state == 0 && w.tick - c.tick > 3L * TICKS_PER_DAY) c.state = 2
+        for (c in b.cases) if (c.state == 0 && w.tick - c.tick > (if (c.kind == 2) 8L else 3L) * TICKS_PER_DAY) c.state = 2
         if (b.cases.size > 60) b.cases.removeAll { it.state != 0 && w.tick - it.tick > 2L * TICKS_PER_DAY }
         b.detained.entries.removeAll { it.value <= w.tick }
     }
@@ -537,6 +537,13 @@ object Roles {
         b.cases.add(c)
     }
 
+    fun reportMurder(w: World, culprit: Person, victim: Person, deadly: Boolean) {
+        val b = w.board ?: return
+        if (b.holder[Role.SHERIFF.ordinal] < 0) return
+        val c = Case(b.nextCase++, 2, culprit.id, victim.id, w.tick, if (deadly) "murder" else "a killing", -1)
+        b.cases.add(c)
+    }
+
     fun theftNoticed(w: World, victim: Person) {
         val b = w.board ?: return
         b.cases.lastOrNull { it.kind == 1 && it.victim == victim.id && !it.noticed }?.noticed = true
@@ -583,6 +590,7 @@ object Roles {
     private fun resolve(w: World, p: Person, c: Case, cul: Person, e: Float) {
         val b = board(w)
         var dur = (150f + 90f * e).toInt()
+        if (c.kind == 2) dur = 1800
         val vic = w.person(c.victim)
         if (c.kind == 1) {
             dur = 100
@@ -594,7 +602,7 @@ object Roles {
         cul.action = Action(ActionType.DETAINED).also { it.aux = p.tile }
         cul.remember(w, MemoryKind.ARRESTED, p.id)
         for (o in w.people) if (o !== cul && o !== p && !o.asleep && !o.body.downed && Social.dist(o, p) < 9f) o.remember(w, MemoryKind.SAW_ORDER)
-        val why = if (c.kind == 1) "for stealing" else "for fighting"
+        val why = when (c.kind) { 1 -> "for stealing"; 2 -> "for killing ${w.person(c.victim)?.name ?: "someone"}"; else -> "for fighting" }
         val line = "${p.name} held ${cul.name} $why."
         w.log(line, LogKind.SOCIAL)
         w.chronicle(line, 2, listOf(p, cul), 8f)
