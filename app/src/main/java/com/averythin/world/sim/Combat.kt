@@ -219,7 +219,9 @@ object Combat {
         val wasMissing = def.body.missing.toSet()
         val wasInj = def.body.injuries.size
         val tool = mv.weapon?.let { " ${pos(att)} ${it.kind.label}" } ?: ""
-        val res = def.body.hit(rng, kind, max(0.3f, through), "${mv.noun} from ${att.name}${if (mv.weapon != null) " with${tool}" else ""} in a fight ${fight.reason}", part)
+        // Fists and elbows in a scrap that is not meant to kill can knock a man senseless, but never batter a head, neck or chest to destruction.
+        val dealt = if (!fight.deadly && mv.weapon == null && part.vital) min(through, max(0.3f, def.body.hp(part) - 0.3f * part.maxHp)) else through
+        val res = def.body.hit(rng, kind, max(0.3f, dealt), "${mv.noun} from ${att.name}${if (mv.weapon != null) " with${tool}" else ""} in a fight ${fight.reason}", part)
         hurtBy(world, def, att)
         if (mv.noun == "a headbutt" && rng.nextFloat() < 0.4f) att.body.hit(rng, InjuryType.BRUISE, 1f + rng.nextFloat() * 2f, "headbutting ${def.name}", BodyPart.HEAD)
         // A blow to the hands can knock a weapon loose; edged blows can take fingers and toes.

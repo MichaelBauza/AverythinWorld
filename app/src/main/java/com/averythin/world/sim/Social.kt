@@ -305,6 +305,10 @@ object Social {
         Notices.post(world, NoticeKind.FIGHT, "${f.nameA} and ${f.nameB}: $verdict", -1, fightId = f.id, key = "fight-${f.id}", lifetime = 900)
     }
 
+    /** Beaten senseless: head, neck or chest down to a third. A scrap is over when someone is like this. */
+    private fun battered(p: Person): Boolean =
+        listOf(BodyPart.HEAD, BodyPart.NECK, BodyPart.TORSO).any { !p.body.isMissing(it) && p.body.hp(it) < 0.4f * it.maxHp }
+
     fun updateFights(world: World) {
         val rng = world.rng
         val it = world.fights.iterator()
@@ -335,7 +339,7 @@ object Social {
             val yielded = !f.deadly && (a.body.pain > 0.55f || b.body.pain > 0.55f || a.body.blood < 0.5f || b.body.blood < 0.5f) && world.tick % 4 == 0L && f.round > 6
             val stopped = f.stoppedBy >= 0
             val over = if (f.deadly) f.ticksLeft <= 0 || a.body.downed && !a.body.dead || a.body.dead || b.body.dead || f.finishing >= 7 || stopped
-                else f.ticksLeft <= 0 || a.body.downed || b.body.downed || a.body.dead || b.body.dead || stopped || yielded
+                else f.ticksLeft <= 0 || a.body.downed || b.body.downed || a.body.dead || b.body.dead || stopped || yielded || battered(a) || battered(b)
             if (over) {
                 it.remove()
                 val loser = if (f.damageA > f.damageB) a else b
