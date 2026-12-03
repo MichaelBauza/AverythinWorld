@@ -112,6 +112,8 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     private lateinit var bannerText: TextView
     private lateinit var bannerCount: TextView
     private lateinit var dropPanel: LinearLayout
+    private lateinit var battleBar: LinearLayout
+    private var battleSig = ""
     private lateinit var dropList: LinearLayout
     private class Hist(val text: String, val color: Int, val tick: Long)
     private val history = ArrayList<Hist>()
@@ -319,7 +321,6 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         }
         banner.addView(bannerText, lp(0, WRAP, 1f))
         banner.addView(bannerCount, lp(WRAP, WRAP).apply { leftMargin = dpi(10f) })
-        top.addView(banner, lp(resources.displayMetrics.widthPixels / 2, WRAP).apply { topMargin = dpi(6f) })
         dropList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val dropScroll = MaxHeightScroll(this, (resources.displayMetrics.heightPixels * 0.42f).toInt()).apply { addView(dropList) }
         dropPanel = LinearLayout(this).apply {
@@ -334,7 +335,22 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         dropHead.addView(chip("Clear all", false) { clearNotifications() }, lp(WRAP, WRAP))
         dropPanel.addView(dropHead, lp(MATCH, WRAP).apply { bottomMargin = dpi(8f) })
         dropPanel.addView(dropScroll, lp(MATCH, WRAP))
-        top.addView(dropPanel, lp(resources.displayMetrics.widthPixels / 2, WRAP).apply { topMargin = dpi(4f) })
+        // Notifications on the left half, recent battles on the right half.
+        val half = (resources.displayMetrics.widthPixels - dpi(16f) - dpi(6f)) / 2
+        val leftCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        leftCol.addView(banner, lp(MATCH, WRAP))
+        leftCol.addView(dropPanel, lp(MATCH, WRAP).apply { topMargin = dpi(4f) })
+        battleBar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded((Palette.PANEL and 0x00FFFFFF) or 0xCC000000.toInt(), 14f)
+            setPadding(dpi(12f), dpi(10f), dpi(10f), dpi(8f))
+            visibility = View.GONE
+            isClickable = true
+        }
+        val noteRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        noteRow.addView(leftCol, LinearLayout.LayoutParams(half, WRAP))
+        noteRow.addView(battleBar, LinearLayout.LayoutParams(half, WRAP).apply { leftMargin = dpi(6f) })
+        top.addView(noteRow, lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
         updateBanner()
         root.addView(top, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
 
@@ -1112,8 +1128,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
             val t = e.text
             if (t.startsWith("The weather turns") && !t.contains("storm") && !t.contains("snow")) continue
             if (e.kind == LogKind.TALK && !t.contains("learned from")) continue
-            if (e.kind == LogKind.COMBAT && !(t.contains(" attacks ") || t.contains("better of") || t.contains("breaks up") || t.contains("collapses") ||
-                    t.contains("springs at") || t.contains("charges ") || t.contains("bursts out") || t.contains("runs for the fire") || t.contains("gives up and limps") || t.contains("runs to help"))) continue
+            if (e.kind == LogKind.COMBAT) continue   // fights have their own battle bar
             val bad = listOf("died", "collapsed", "fighting", "insulted", "botched", "gone out", "refused", "sulking", "broke", "lost",
                 "frostbite", "crushed", "cut ", "fell", "burned", "springs at", "bursts out", "charges ", "runs for the fire").any { t.contains(it) }
             val good = listOf("friends", "love", "achieved", "built", "saved", "learned", "reached", "dream").any { t.contains(it) }
@@ -1139,7 +1154,44 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         fightPanel.show(id)
     }
 
+    /** Fights still going or lately ended, newest first, that the player has not cleared. */
+    private fun recentBattles(): List<com.averythin.world.sim.Fight> {
+        val past = (world.pastFights ?: ArrayList()).filter { world.tick - it.endTick < 2 * TICKS_PER_DAY }
+        return (world.fights + past).filter { !it.dismissed }.sortedByDescending { it.started }.take(6)
+    }
+
+    private fun refreshBattles() {
+        if (!::battleBar.isInitialized) return
+        val list = recentBattles()
+        val sig = list.joinToString("|") { "${it.id}:${it.verdict}:${world.fights.any { f -> f === it }}" }
+        if (sig == battleSig) return
+        battleSig = sig
+        battleBar.removeAllViews()
+        if (list.isEmpty()) { battleBar.visibility = View.GONE; return }
+        battleBar.visibility = View.VISIBLE
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(label("Battles", 13f, Palette.TEXT, true), lp(0, WRAP, 1f))
+        head.addView(chip("Clear", false) { recentBattles().forEach { it.dismissed = true }; battleSig = ""; refreshBattles() }, lp(WRAP, WRAP))
+        battleBar.addView(head, lp(MATCH, WRAP).apply { bottomMargin = dpi(4f) })
+        for (f in list) {
+            val live = world.fights.any { it === f }
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val txt = label("${f.nameA} vs ${f.nameB}" + if (live) "" else ": ${f.verdict}", 12f, if (live) Palette.TEXT else Palette.TEXT_DIM).apply {
+                maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(0, dpi(7f), dpi(4f), dpi(7f))
+                val dot = android.graphics.drawable.GradientDrawable().apply { setColor(if (live) Palette.BAD else 0xFF8A97A6.toInt()); setSize(dpi(8f), dpi(8f)) }
+                setCompoundDrawablesWithIntrinsicBounds(dot, null, null, null)
+                compoundDrawablePadding = dpi(8f)
+                setOnClickListener { openFight(f.id) }
+            }
+            row.addView(txt, lp(0, WRAP, 1f))
+            row.addView(IconButton(this, Icon.CLOSE, "", false, 26f).apply { setOnClickListener { f.dismissed = true; battleSig = ""; refreshBattles() } }, lp(WRAP, WRAP))
+            battleBar.addView(row, lp(MATCH, WRAP))
+        }
+    }
+
     private fun refreshAlerts() {
+        refreshBattles()
         val alerts = ArrayList<Alert>()
         for (p in world.people) {
             when {
@@ -1163,6 +1215,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         })
         // Things that have happened: fights, fires, births, deaths, the wounded, shortages. Tap to go there.
         for (n in Notices.active(world).reversed()) {
+            if (n.kind == NoticeKind.FIGHT) continue
             val col = when (n.kind) {
                 NoticeKind.FIGHT, NoticeKind.FIRE, NoticeKind.DEATH, NoticeKind.WOUND -> Palette.BAD
                 NoticeKind.BIRTH -> Palette.GOOD

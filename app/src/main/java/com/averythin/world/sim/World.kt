@@ -29,6 +29,7 @@ class Fight(val a: Int, val b: Int, var ticksLeft: Int, val reason: String = "")
     var verdict = ""                  // how it ended
     var engaged = false               // a skilled pair settles in for a long fight
     var stoppedBy = -1                // someone who broke it up
+    var dismissed = false             // cleared from the battle bar by the player
     companion object { private const val serialVersionUID = 4L }
 }
 
