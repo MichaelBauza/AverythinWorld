@@ -48,6 +48,7 @@ enum class Tab(val label: String) {
 class Inspector(
     private val ctx: Context,
     private val onRefresh: () -> Unit = {},
+    private val onExile: (Person) -> Unit = {},
     private val onPlan: (Person, Procedure, com.averythin.world.sim.BodyPart?) -> Unit
 ) {
     private var brush = Duty.WORK
@@ -133,6 +134,7 @@ class Inspector(
             header(into, "BODY")
             line(into, "Pain ${(b.pain * 100).toInt()}% · Blood ${(b.blood * 100).toInt()}% · see Health tab", if (b.pain > 0.3f || b.blood < 0.7f) Palette.BAD else Palette.TEXT_DIM, 12f)
         }
+        into.add(ctx.chip("Exile from the colony", false) { onExile(p) }.apply { background = ctx.pixelButton(true, Palette.BAD) }, 18f)
     }
 
     private fun substanceLines(into: LinearLayout, world: World, p: Person) {
@@ -450,12 +452,12 @@ class Inspector(
 
     private fun askDrop(world: World, p: Person, t: com.averythin.world.sim.Thing?, s: com.averythin.world.sim.PackStack?) {
         val name = t?.describe() ?: "${s!!.count} ${s.kind.label}"
-        android.app.AlertDialog.Builder(ctx).setTitle(name.replaceFirstChar { it.uppercase() })
-            .setItems(arrayOf("Put it down")) { _, _ ->
+        PixelDialog(ctx).title(name.replaceFirstChar { it.uppercase() })
+            .items(listOf("Put it down")) { _ ->
                 if (t != null) { p.gear.remove(t.id); world.dropThingNear(t, p.tile) }
                 else if (s != null) { Inventory.pack(p).remove(s); world.dropNear(p.tile, s.kind, s.count, s.quality) }
                 onRefresh()
-            }.setNegativeButton("Cancel", null).show()
+            }.negative("Cancel").show()
     }
 
     private fun people(into: LinearLayout, world: World, p: Person) {

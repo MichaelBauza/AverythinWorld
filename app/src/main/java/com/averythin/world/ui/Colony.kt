@@ -1,6 +1,5 @@
 package com.averythin.world.ui
 
-import android.app.AlertDialog
 import android.content.Context
 import android.view.Gravity
 import android.view.View
@@ -158,22 +157,22 @@ class ColonyPanel(private val ctx: Context, private val world: () -> World, priv
 
     private fun pick(w: World, r: Role, helper: Boolean) {
         val list = Roles.candidates(w, r, helper).take(14)
-        if (list.isEmpty()) { AlertDialog.Builder(ctx).setMessage("Nobody free to ask.").setPositiveButton("OK", null).show(); return }
+        if (list.isEmpty()) { PixelDialog(ctx).message("Nobody free to ask.").positive("OK").show(); return }
         val items = list.map { p -> "${p.name} · age ${p.age} · ${stars(Roles.rating(w, p, r))}" }.toTypedArray()
-        AlertDialog.Builder(ctx).setTitle(if (helper) "Hire a ${r.helper.lowercase()}" else "Who should be ${r.label.lowercase()}?")
-            .setItems(items) { _, which ->
+        PixelDialog(ctx).title(if (helper) "Hire a ${r.helper.lowercase()}" else "Who should be ${r.label.lowercase()}?")
+            .items(items.toList()) { which ->
                 val p = list[which]
                 if (helper) Roles.hire(w, r, p) else Roles.assign(w, r, p, "chosen by you")
                 lastSig = ""; refresh(true)
-            }.setNegativeButton("Cancel", null).show()
+            }.negative("Cancel").show()
     }
 
     private fun dismissPick(w: World, r: Role) {
         val list = Roles.staff(w, r)
         if (list.isEmpty()) return
-        AlertDialog.Builder(ctx).setTitle("Let go of whom?")
-            .setItems(list.map { it.name }.toTypedArray()) { _, which -> Roles.dismiss(w, list[which]); lastSig = ""; refresh(true) }
-            .setNegativeButton("Cancel", null).show()
+        PixelDialog(ctx).title("Let go of whom?")
+            .items(list.map { it.name }) { which -> Roles.dismiss(w, list[which]); lastSig = ""; refresh(true) }
+            .negative("Cancel").show()
     }
 
     // ------------------------------------------------------------------ stock

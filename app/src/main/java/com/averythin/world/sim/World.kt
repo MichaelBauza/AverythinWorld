@@ -106,6 +106,7 @@ class World(val seed: Long) : Serializable {
     }
     val people = ArrayList<Person>()
     val dead = ArrayList<Person>()
+    var exiledList: ArrayList<Person>? = null     // cast out by the player
     val logEntries = ArrayList<LogEntry>()
     val fights = ArrayList<Fight>()
     val animals = ArrayList<Animal>()
@@ -585,6 +586,42 @@ class World(val seed: Long) : Serializable {
             o.relations.remove(p.id)
             if (o.action?.person == p.id) cancelAction(o)
         }
+    }
+
+    /** Cast someone out of the colony for good. They take only what they wear and leave. */
+    fun exile(p: Person): Boolean {
+        if (p.body.dead || p !in people || people.size <= 1) return false
+        cancelAction(p)
+        p.order = null
+        p.path = null
+        Roles.release(this, p, true)
+        Bonds.circleOf(this, p)?.let { Bonds.leave(this, it, p, "was driven out of") }
+        for (f in fights.filter { it.a == p.id || it.b == p.id }) Social.endRecord(this, f, "${p.name} was exiled")
+        fights.removeAll { it.a == p.id || it.b == p.id }
+        procedures.removeAll { it.patient == p.id }
+        p.carriedBy = 0
+        for (t in tiles) {
+            if (t.reservedBy == p.id) t.reservedBy = -1
+            if (t.owner == p.id) t.owner = -1
+        }
+        if (p.carry != CarryKind.NONE && p.carryAmount > 0) { dropNear(p.tile, p.carry, p.carryAmount, p.carryQuality); p.carry = CarryKind.NONE; p.carryAmount = 0 }
+        for (s in Inventory.pack(p)) if (s.count > 0) dropNear(p.tile, s.kind, s.count, s.quality)
+        Inventory.pack(p).clear()
+        thing(p.carryThing)?.let { dropThingNear(it, p.tile) }
+        p.carryThing = -1
+        people.remove(p)
+        (exiledList ?: ArrayList<Person>().also { exiledList = it }).add(p)
+        log("${p.name} was exiled from the colony.", LogKind.SOCIAL)
+        chronicle("${p.name} was exiled from the colony.", 3, listOf(p), 12f)
+        realm.fig(p.figureId)?.let { f -> realm.colony(f.colony)?.members?.remove(f.id) }
+        for (o in people) {
+            val r = o.relations[p.id]
+            if (r != null && r.partner) { o.remember(this, MemoryKind.EXILED_PARTNER, p.id); r.partner = false }
+            else if (r != null && r.opinion >= 20f) o.remember(this, MemoryKind.EXILED_FRIEND, p.id, scale = 0.6f + r.opinion / 100f)
+            else if (!o.asleep && Social.dist(o, p) < 14f) o.remember(this, MemoryKind.SAW_EXILE, p.id)
+            if (o.action?.person == p.id) cancelAction(o)
+        }
+        return true
     }
 
     // ------------------------------------------------------------ player orders

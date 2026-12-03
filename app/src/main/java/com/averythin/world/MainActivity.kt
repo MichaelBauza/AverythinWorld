@@ -62,6 +62,7 @@ import com.averythin.world.ui.Tool
 import com.averythin.world.ui.CraftPanel
 import com.averythin.world.ui.ColonyPanel
 import com.averythin.world.ui.FightPanel
+import com.averythin.world.ui.PixelDialog
 import com.averythin.world.sim.Crop
 import com.averythin.world.sim.Designation
 import com.averythin.world.sim.StoreGroup
@@ -191,7 +192,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         pixelArt = prefs.getBoolean("pixel_art", true)
         window.statusBarColor = 0xFF14171B.toInt()
         window.navigationBarColor = 0xFF14171B.toInt()
-        inspector = Inspector(this, { lastBuiltFor = ""; refreshSheet(true) }) { p, proc, part -> world.planProcedure(p, proc, part); lastBuiltFor = "" }
+        inspector = Inspector(this, onRefresh = { lastBuiltFor = ""; refreshSheet(true) }, onExile = { p -> askExile(p) }) { p, proc, part -> world.planProcedure(p, proc, part); lastBuiltFor = "" }
         buildUi()
         val saved = SaveGame.load(saveFile)
         if (saved != null) installWorld(saved, false) else showNewWorld()
@@ -200,9 +201,9 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
             val trace = try { crashFile.readText() } catch (_: Throwable) { "" }
             try { crashFile.delete() } catch (_: Throwable) { }
             if (trace.isNotEmpty()) handler.postDelayed({
-                android.app.AlertDialog.Builder(this).setTitle("The game crashed last time")
-                    .setMessage(trace.lines().take(14).joinToString("\n")).setPositiveButton("OK", null)
-                    .setNeutralButton("Copy text") { _, _ ->
+                PixelDialog(this).title("The game crashed last time")
+                    .message(trace.lines().take(14).joinToString("\n")).positive("OK")
+                    .neutral("Copy text") {
                         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                         cm.setPrimaryClip(android.content.ClipData.newPlainText("Averythin World crash report", trace))
                         toast("Crash report copied", Palette.GOOD)
@@ -803,16 +804,16 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     override fun onFloodRisk(tiles: List<Int>, designation: Designation) {
         val n = tiles.size
         val where = if (designation == Designation.DIG_DOWN) "Digging down here" else "Mining here"
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Water ahead")
-            .setMessage("$where would breach water. The level it floods will fill up, and so will every connected tunnel and shaft below it, up to the height of the water. Anyone caught inside may drown. ${if (n > 1) "$n tiles are marked as dangerous. " else ""}Dig anyway?")
-            .setPositiveButton("Dig anyway") { _, _ ->
+        PixelDialog(this)
+            .title("Water ahead")
+            .message("$where would breach water. The level it floods will fill up, and so will every connected tunnel and shaft below it, up to the height of the water. Anyone caught inside may drown. ${if (n > 1) "$n tiles are marked as dangerous. " else ""}Dig anyway?")
+            .positive("Dig anyway", danger = true) {
                 var done = 0
                 for (i in tiles) { world.tiles[i].floodOk = true; if (world.designate(i, designation)) done++ }
                 if (done > 0) toast("Marked $done to ${if (designation == Designation.DIG_DOWN) "dig down" else "mine"}, knowing the water risk.", Palette.BAD)
                 game.invalidate()
             }
-            .setNegativeButton("Leave it", null)
+            .negative("Leave it")
             .show()
     }
 
@@ -865,20 +866,31 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
                 else -> true
             } && Interact.blocker(world, from, to, act) == null
         }
-        android.app.AlertDialog.Builder(this).setTitle("${from.name} and ${to.name}")
-            .setItems(acts.map { it.label }.toTypedArray()) { _, which ->
+        PixelDialog(this).title("${from.name} and ${to.name}")
+            .items(acts.map { it.label }) { which ->
                 if (Interact.orderPersonAct(world, from, to, acts[which])) { toast("${from.name}: ${acts[which].label.lowercase()} ${to.name}", Palette.GOOD) }
-            }.setNegativeButton("Cancel", null).show()
+            }.negative("Cancel").show()
     }
 
     private fun showAnimalActs(from: Person, an: com.averythin.world.sim.Animal) {
         clearInteract()
         val acts = AnimalAct.values().filter { Interact.animalBlocker(world, from, an, it) == null }
         val nm = if (an.petName.isNotEmpty()) an.petName else "the ${an.species.label}"
-        android.app.AlertDialog.Builder(this).setTitle("${from.name} and $nm")
-            .setItems(acts.map { it.label }.toTypedArray()) { _, which ->
+        PixelDialog(this).title("${from.name} and $nm")
+            .items(acts.map { it.label }) { which ->
                 if (Interact.orderAnimalAct(world, from, an, acts[which])) toast("${from.name}: ${acts[which].label.lowercase()} $nm", Palette.GOOD)
-            }.setNegativeButton("Cancel", null).show()
+            }.negative("Cancel").show()
+    }
+
+    /** Cast someone out of the colony, after asking. */
+    private fun askExile(p: Person) {
+        if (world.people.size <= 1) { toast("You can't exile the last settler.", Palette.OK); return }
+        PixelDialog(this).title("Exile ${p.name}?")
+            .message("${p.name} will be cast out of the colony and will not come back. Posts are lost and friends will grieve. Anyone who loves ${if (p.female) "her" else "him"} may take it badly.")
+            .positive("Exile", danger = true) {
+                if (world.exile(p)) { select(null); toast("${p.name} was exiled.", Palette.BAD) }
+            }
+            .negative("Keep").show()
     }
 
     override fun onTileTapped(i: Int) {
