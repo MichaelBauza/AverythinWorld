@@ -32,7 +32,11 @@ enum class BodyPart(
     LEFT_LEG("left leg", 35f, TORSO, 0.10f, false, false, true),
     LEFT_FOOT("left foot", 15f, LEFT_LEG, 0.05f, false, false, true),
     RIGHT_LEG("right leg", 35f, TORSO, 0.10f, false, false, true),
-    RIGHT_FOOT("right foot", 15f, RIGHT_LEG, 0.05f, false, false, true);
+    RIGHT_FOOT("right foot", 15f, RIGHT_LEG, 0.05f, false, false, true),
+    NOSE("nose", 6f, HEAD, 0f, false, false, false),
+    LEFT_EAR("left ear", 6f, HEAD, 0f, false, false, false),
+    RIGHT_EAR("right ear", 6f, HEAD, 0f, false, false, false),
+    PRIVATES("privates", 8f, TORSO, 0f, false, false, false);
 
     val severable: Boolean get() = this in setOf(LEFT_ARM, RIGHT_ARM, LEFT_HAND, RIGHT_HAND, LEFT_LEG, RIGHT_LEG, LEFT_FOOT, RIGHT_FOOT)
 
@@ -66,6 +70,7 @@ enum class InjuryType(
 }
 
 class Injury(val part: BodyPart, val type: InjuryType, var severity: Float, val cause: String) : Serializable {
+    var peak = severity           // how bad it was at its worst (old saves read 0: fall back on severity)
     var bleedFactor = 1f
     var tended = false
     var tendQuality = 0f
@@ -75,7 +80,11 @@ class Injury(val part: BodyPart, val type: InjuryType, var severity: Float, val 
     fun bleeding(): Float = if (type.bleeds == 0f) 0f else severity * type.bleeds * bleedFactor
     val bleedsNow: Boolean get() = bleeding() > 0.05f
 
+    /** A cut that goes deep needs sewing and always scars. */
+    val deep: Boolean get() = type == InjuryType.CUT && max(peak, severity) >= 6f
+
     fun describe(): String = when (type) {
+        InjuryType.CUT -> "${if (deep) "Deep cut" else "Minor cut"}, ${part.label}"
         InjuryType.FRACTURE -> "Broken ${part.boneName()}"
         InjuryType.STUMP -> "Stump on the ${part.label}"
         InjuryType.STAB -> if (part.internal) "Punctured ${part.label}" else "Puncture wound, ${part.label}"
@@ -85,6 +94,11 @@ class Injury(val part: BodyPart, val type: InjuryType, var severity: Float, val 
     companion object { private const val serialVersionUID = 2L }
 }
 
+/** A permanent mark on one part of the body: a scar, a badly knit bone. */
+class Mark(val part: BodyPart, val text: String) : Serializable {
+    companion object { private const val serialVersionUID = 1L }
+}
+
 /** Outcome of one blow, so callers can write logs and memories. */
 class HitResult(val text: String, val severe: Boolean, val lostPart: BodyPart?)
 
@@ -92,6 +106,11 @@ class Body : Serializable {
     val injuries = ArrayList<Injury>()
     val missing = HashSet<BodyPart>()
     val scars = ArrayList<String>()
+    var markList: ArrayList<Mark>? = null
+    var fingersL = 0            // fingers lost, per hand
+    var fingersR = 0
+    var toesL = 0               // toes lost, per foot
+    var toesR = 0
     var blood = 1f
     var dead = false
     var causeOfDeath = ""
@@ -106,6 +125,42 @@ class Body : Serializable {
     var vigor = 1f          // age: how much strength the years leave (or have yet to give)
     var painRelief = 0f     // laudanum and drink dull the pain, 0..1
     var sickness = 0f       // illness and thirst, 0..1, dragging on everything
+
+    val marks: ArrayList<Mark> get() = markList ?: ArrayList<Mark>().also { markList = it }
+
+    fun addMark(part: BodyPart, text: String) {
+        marks.add(Mark(part, text))
+        while (marks.size > 40) marks.removeAt(0)
+    }
+
+    /** Litres of blood (an adult carries about five). */
+    val litres: Float get() = blood * 5f
+
+    fun bloodState(): String = when {
+        blood > 0.92f -> "full"
+        blood > 0.8f -> "a little low"
+        blood > 0.65f -> "low"
+        blood > 0.5f -> "dangerously low"
+        blood > 0.35f -> "critical"
+        else -> "nearly drained"
+    }
+
+    fun digitsLost(left: Boolean, hand: Boolean): Int = if (hand) (if (left) fingersL else fingersR) else (if (left) toesL else toesR)
+
+    /** A blade or crushing blow takes fingers or toes. Returns what was lost, in words, or null. */
+    fun loseDigits(rng: Random, part: BodyPart, dmg: Float): String? {
+        val hand = part == BodyPart.LEFT_HAND || part == BodyPart.RIGHT_HAND
+        val foot = part == BodyPart.LEFT_FOOT || part == BodyPart.RIGHT_FOOT
+        if ((!hand && !foot) || isMissing(part)) return null
+        val left = part == BodyPart.LEFT_HAND || part == BodyPart.LEFT_FOOT
+        val have = 5 - digitsLost(left, hand)
+        if (have <= 0 || rng.nextFloat() > 0.18f + dmg * 0.025f) return null
+        val n = min(have, 1 + (if (dmg > 9f && rng.nextFloat() < 0.5f) 1 else 0) + (if (dmg > 14f && rng.nextFloat() < 0.5f) 1 else 0))
+        if (hand) { if (left) fingersL += n else fingersR += n } else { if (left) toesL += n else toesR += n }
+        val what = if (hand) (if (n == 1) "finger" else "fingers") else (if (n == 1) "toe" else "toes")
+        addMark(part, "missing ${if (n == 1) "a" else n.toString()} $what")
+        return "${if (n == 1) "a" else n.toString()} $what"
+    }
 
     fun isMissing(p: BodyPart): Boolean {
         var c: BodyPart? = p
@@ -136,7 +191,7 @@ class Body : Serializable {
         consciousness = clamp(efficiency(BodyPart.BRAIN) * (1f - pain * 0.55f) * bloodFactor * breathFactor * (1f - 0.6f * sickness), 0f, 1f)
         fun leg(l: BodyPart, f: BodyPart): Float = efficiency(l) * (if (isMissing(f)) 0.4f else 0.5f + 0.5f * efficiency(f))
         moving = clamp((leg(BodyPart.LEFT_LEG, BodyPart.LEFT_FOOT) + leg(BodyPart.RIGHT_LEG, BodyPart.RIGHT_FOOT)) / 2f * min(1f, consciousness * 1.4f) * vigor * (1f - 0.35f * sickness), 0f, 1f)
-        fun arm(a: BodyPart, h: BodyPart): Float = efficiency(a) * efficiency(h)
+        fun arm(a: BodyPart, h: BodyPart): Float = efficiency(a) * efficiency(h) * (1f - 0.12f * (if (h == BodyPart.LEFT_HAND) fingersL else fingersR))
         manipulation = clamp((arm(BodyPart.LEFT_ARM, BodyPart.LEFT_HAND) + arm(BodyPart.RIGHT_ARM, BodyPart.RIGHT_HAND)) / 2f * min(1f, consciousness * 1.4f) * (0.5f + 0.5f * vigor) * (1f - 0.3f * sickness), 0f, 1f)
         sight = (efficiency(BodyPart.LEFT_EYE) + efficiency(BodyPart.RIGHT_EYE)) / 2f
     }
@@ -151,6 +206,14 @@ class Body : Serializable {
         var type = kind
         var dmg = damage
 
+        // A heavy blade at the neck or head can take the head clean off.
+        if (type == InjuryType.CUT && (part == BodyPart.NECK || part == BodyPart.HEAD) && dmg >= 11f && rng.nextFloat() < 0.10f + (dmg - 11f) * 0.02f) {
+            missing.add(BodyPart.HEAD)
+            injuries.removeAll { isMissing(it.part) }
+            addMark(BodyPart.NECK, "decapitated")
+            die("decapitation, from $cause")
+            return HitResult("was decapitated", true, BodyPart.HEAD)
+        }
         // Penetration to organs.
         if ((type == InjuryType.STAB || type == InjuryType.CUT && dmg > 8f || type == InjuryType.CRUSH && dmg > 12f) &&
             (part == BodyPart.TORSO || part == BodyPart.HEAD) && rng.nextFloat() < 0.45f) {
@@ -221,7 +284,7 @@ class Body : Serializable {
                     p == BodyPart.LEFT_FOOT || p == BodyPart.RIGHT_FOOT) 8f else 14f, cause))
             return p
         }
-        return if (p == BodyPart.LEFT_EYE || p == BodyPart.RIGHT_EYE) p else null
+        return if (p == BodyPart.LEFT_EYE || p == BodyPart.RIGHT_EYE || p == BodyPart.NOSE || p == BodyPart.LEFT_EAR || p == BodyPart.RIGHT_EAR || p == BodyPart.PRIVATES) p else null
     }
 
     fun die(cause: String) {
@@ -248,18 +311,31 @@ class Body : Serializable {
             if (inj.stitched) heal *= 1.3f
             if (inj.type == InjuryType.FRACTURE && inj.boneSet) heal *= 2.5f
             if (!fed) heal *= 0.3f
+            if (inj.deep && !inj.stitched) heal *= 0.55f      // a gaping cut knits slowly and badly
             inj.severity -= heal
             if (inj.severity <= 0f) {
                 it.remove()
-                if (inj.type == InjuryType.FRACTURE || inj.type == InjuryType.STAB || inj.type == InjuryType.STUMP || inj.type == InjuryType.BURN)
-                    scars.add("Old ${inj.describe().replaceFirstChar { c -> c.lowercase() }}")
+                val part = inj.part.label
+                when {
+                    inj.deep -> addMark(inj.part, if (inj.stitched) "neat scar across the $part" else "ragged scar across the $part")
+                    inj.type == InjuryType.STAB -> addMark(inj.part, "puncture scar, $part")
+                    inj.type == InjuryType.STUMP -> addMark(inj.part, "scarred stump on the $part")
+                    inj.type == InjuryType.BURN && inj.peak >= 4f -> addMark(inj.part, "burn scar, $part")
+                    inj.type == InjuryType.FRACTURE -> addMark(inj.part, "badly knit ${inj.part.boneName()}")
+                }
             }
         }
-        while (scars.size > 8) scars.removeAt(0)
+        while (scars.size > 12) scars.removeAt(0)
+    }
+
+    /** Extra mending from good nursing, as a share of a day's natural healing per hour. */
+    fun extraHeal(f: Float) {
+        for (inj in injuries) if (inj.type.healPerDay > 0f) inj.severity -= inj.type.healPerDay / 24f * f
+        injuries.removeAll { it.severity <= 0f && it.type != InjuryType.CHRONIC }
     }
 
     fun needsTending(): Boolean = injuries.any { !it.tended && (it.bleedsNow || it.type == InjuryType.FRACTURE || it.severity > 6f) }
-    fun needsStitches(): Boolean = injuries.any { !it.stitched && it.bleedsNow && it.severity > 5f }
+    fun needsStitches(): Boolean = injuries.any { !it.stitched && (it.type == InjuryType.CUT || it.type == InjuryType.STAB || it.type == InjuryType.CRUSH) && ((it.bleedsNow && it.severity > 5f) || it.deep) }
     fun unsetFracture(): BodyPart? = injuries.firstOrNull { it.type == InjuryType.FRACTURE && !it.boneSet }?.part
     fun puncturedOrgan(): BodyPart? = injuries.filter { it.part.internal && it.type == InjuryType.STAB }.maxByOrNull { it.severity }?.part
 

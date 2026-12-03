@@ -13,6 +13,11 @@ import android.view.View
 import android.content.res.ColorStateList
 import android.widget.SeekBar
 import com.averythin.world.sim.Research
+import com.averythin.world.sim.Zones
+import com.averythin.world.sim.ZoneType
+import com.averythin.world.sim.Notices
+import com.averythin.world.sim.NoticeKind
+import com.averythin.world.sim.iz
 import com.averythin.world.sim.Festival
 import com.averythin.world.sim.animalAt
 import com.averythin.world.sim.Inventory
@@ -90,6 +95,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     private enum class Tray { NONE, ORDERS, BUILD, STORAGE }
     private lateinit var craft: CraftPanel
     private lateinit var colony: ColonyPanel
+    private lateinit var fightPanel: FightPanel
     private var tray = Tray.NONE
 
     private lateinit var game: GameView
@@ -321,6 +327,8 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         bottom.addView(craft.root, spaced(8f))
         colony = ColonyPanel(this, { world }, { toggleColony() }, { p -> toggleColony(); select(p) })
         bottom.addView(colony.root, spaced(8f))
+        fightPanel = FightPanel(this, { world }, { if (selectedId >= 0) sheet.visibility = View.VISIBLE }, { p -> goTo(p) })
+        bottom.addView(fightPanel.root, spaced(8f))
         bottom.addView(buildDock(), lp(WRAP, WRAP).apply { gravity = Gravity.CENTER_HORIZONTAL })
         root.addView(bottom, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
         root.addView(levelBox, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.END or Gravity.BOTTOM).apply { rightMargin = dpi(6f); bottomMargin = dpi(86f) })
@@ -543,7 +551,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         tileCard.visibility = View.GONE
         chronicle.root.visibility = View.GONE
         if (::craft.isInitialized) craft.root.visibility = View.GONE
-        if (::colony.isInitialized) colony.root.visibility = View.GONE
+        if (::colony.isInitialized) colony.root.visibility = View.GONE; hideFight()
         tool = when (t) {
             Tray.NONE -> Tool.SELECT
             Tray.ORDERS -> Tool.CHOP
@@ -600,7 +608,9 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
             Tray.STORAGE -> {
                 trayTitle.text = "Storage"
                 toolBtn(Tool.ZONE_ADD, "Add"); toolBtn(Tool.ZONE_REMOVE, "Remove")
-                trayHint.text = tool.hint + " Food, wood and stone are kept here and taken from here."
+                for (t in listOf(Tool.ZONE_MEDICAL, Tool.ZONE_GARBAGE, Tool.ZONE_MORGUE, Tool.ZONE_DORM, Tool.ZONE_ROOM)) toolBtn(t, t.label.removePrefix("Private "))
+                toolBtn(Tool.ZONE_CLEAR, "Clear")
+                trayHint.text = tool.hint + (if (tool == Tool.ZONE_ADD) " Food, wood and stone are kept here and taken from here." else "")
             }
             Tray.NONE -> {}
         }
@@ -695,18 +705,18 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     private fun toggleColony() {
         val show = colony.root.visibility != View.VISIBLE
         if (show) { openTray(Tray.NONE); craft.root.visibility = View.GONE; sheet.visibility = View.GONE; tileCard.visibility = View.GONE; chronicle.root.visibility = View.GONE; colony.show() }
-        else { colony.root.visibility = View.GONE; if (selectedId >= 0) sheet.visibility = View.VISIBLE }
+        else { colony.root.visibility = View.GONE; hideFight(); if (selectedId >= 0) sheet.visibility = View.VISIBLE }
     }
 
     private fun toggleCraft() {
         val show = craft.root.visibility != View.VISIBLE
-        if (show) { openTray(Tray.NONE); colony.root.visibility = View.GONE; sheet.visibility = View.GONE; tileCard.visibility = View.GONE; chronicle.root.visibility = View.GONE; craft.show() }
+        if (show) { openTray(Tray.NONE); colony.root.visibility = View.GONE; hideFight(); sheet.visibility = View.GONE; tileCard.visibility = View.GONE; chronicle.root.visibility = View.GONE; craft.show() }
         else { craft.root.visibility = View.GONE; if (selectedId >= 0) sheet.visibility = View.VISIBLE }
     }
 
     private fun toggleLog() {
         val show = chronicle.root.visibility != View.VISIBLE
-        if (show) { openTray(Tray.NONE); craft.root.visibility = View.GONE; colony.root.visibility = View.GONE; sheet.visibility = View.GONE; tileCard.visibility = View.GONE; chronicle.show() }
+        if (show) { openTray(Tray.NONE); craft.root.visibility = View.GONE; colony.root.visibility = View.GONE; hideFight(); sheet.visibility = View.GONE; tileCard.visibility = View.GONE; chronicle.show() }
         else { chronicle.root.visibility = View.GONE; if (selectedId >= 0) sheet.visibility = View.VISIBLE }
     }
 
@@ -839,9 +849,40 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
             tileCard.addView(row, lp(MATCH, WRAP).apply { topMargin = dpi(10f) })
         }
         if (world.tiles[i].stockpile) addStorageFilter(i)
+        if (world.tiles[i].zone != 0) addZoneCard(i)
         tileCard.visibility = View.VISIBLE
         chronicle.root.visibility = View.GONE
-        colony.root.visibility = View.GONE
+        colony.root.visibility = View.GONE; hideFight()
+    }
+
+    /** What a painted zone is for; a private room can be given to a person or a family. */
+    private fun addZoneCard(i: Int) {
+        val w = world
+        val t = w.tiles[i]
+        val z = Zones.typeOf(t)
+        val size = Zones.component(w, i).size
+        tileCard.addView(label("${z.label} · $size tiles. ${z.blurb}", 12f, Palette.TEXT_DIM), lp(MATCH, WRAP).apply { topMargin = dpi(8f) })
+        if (z == ZoneType.ROOM) {
+            tileCard.addView(label("Belongs to: ${Zones.ownerText(w, i)}", 13f, Palette.TEXT, true), lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
+            var row: LinearLayout? = null
+            val chips = ArrayList<android.view.View>()
+            chips.add(chip("No one", !Zones.assigned(w, i)) { Zones.assign(w, i, null, null); onTileTapped(i) })
+            for (fam in w.people.filter { it.age >= 8 }.map { it.lastName }.filter { it.isNotEmpty() }.distinct()
+                .filter { f -> w.people.count { it.lastName == f } > 1 }) {
+                chips.add(chip("The $fam family", t.zoneFam == fam) { Zones.assign(w, i, null, fam); onTileTapped(i) })
+            }
+            for (p in w.people.filter { it.age >= 13 }) chips.add(chip(p.name, t.zoneOwn == p.id + 1) { Zones.assign(w, i, p, null); onTileTapped(i) })
+            for ((n, c) in chips.withIndex()) {
+                if (n % 3 == 0) { row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }; tileCard.addView(row, lp(MATCH, WRAP).apply { topMargin = dpi(6f) }) }
+                row!!.addView(c, lp(WRAP, WRAP).apply { rightMargin = dpi(6f) })
+            }
+            val beds = Zones.component(w, i).count { w.tiles[it].structure == Structure.BED }
+            tileCard.addView(label(if (beds == 0) "No bed in this room yet: build one inside." else "$beds bed${if (beds == 1) "" else "s"} here.", 12f, Palette.TEXT_DIM), lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
+        }
+        if (z == ZoneType.MEDICAL) {
+            val beds = Zones.component(w, i).count { w.tiles[it].structure == Structure.BED }
+            tileCard.addView(label(if (beds == 0) "No bed here yet: build beds inside for the badly hurt." else "$beds medical bed${if (beds == 1) "" else "s"}.", 12f, Palette.TEXT_DIM), lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
+        }
     }
 
     /** Chips to choose what this whole storage plot takes. A lit chip is stored here; a dim one is sent elsewhere. */
@@ -897,7 +938,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         if (tray != Tray.NONE) openTray(Tray.NONE)
         tileCard.visibility = View.GONE
         chronicle.root.visibility = View.GONE
-        colony.root.visibility = View.GONE
+        colony.root.visibility = View.GONE; hideFight()
         sheet.visibility = View.VISIBLE
         sheetFollow.active = followId == selectedId; sheetFollow.invalidate()
         lastBuiltFor = ""
@@ -962,6 +1003,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         chronicle.refresh(false)
         craft.refresh(false)
         colony.refresh(false)
+        if (::fightPanel.isInitialized) fightPanel.refresh()
     }
 
     private fun refreshToasts() {
@@ -982,6 +1024,22 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     }
 
     private class Alert(val text: String, val color: Int, val act: () -> Unit)
+
+    private fun hideFight() { if (::fightPanel.isInitialized && fightPanel.open) fightPanel.hide() }
+
+    /** Move the map to a tile, changing level if needed. */
+    private fun goTo(tile: Int) {
+        if (iz(tile) != viewLevel) { viewLevel = iz(tile); onLevelChanged() }
+        game.centerOn(ix(tile) + 0.5f, iy(tile) + 0.5f)
+    }
+
+    private fun openFight(id: Int) {
+        openTray(Tray.NONE)
+        sheet.visibility = View.GONE; tileCard.visibility = View.GONE; chronicle.root.visibility = View.GONE
+        colony.root.visibility = View.GONE
+        if (::craft.isInitialized) craft.root.visibility = View.GONE
+        fightPanel.show(id)
+    }
 
     private fun refreshAlerts() {
         val alerts = ArrayList<Alert>()
@@ -1005,6 +1063,22 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         if (world.procedures.isNotEmpty()) alerts.add(Alert("${world.procedures.size} treatment planned", 0xFF8EC5FF.toInt()) {
             world.person(world.procedures.first().patient)?.let { select(it); tab = Tab.HEALTH; rebuildTabs(); setSheetOpen(true) }
         })
+        // Things that have happened: fights, fires, births, deaths, the wounded, shortages. Tap to go there.
+        for (n in Notices.active(world).takeLast(8).reversed().take(5)) {
+            val col = when (n.kind) {
+                NoticeKind.FIGHT, NoticeKind.FIRE, NoticeKind.DEATH, NoticeKind.WOUND -> Palette.BAD
+                NoticeKind.BIRTH -> Palette.GOOD
+                NoticeKind.STOCK, NoticeKind.TOOL, NoticeKind.ZONE -> Palette.OK
+                NoticeKind.INFO -> 0xFF8EC5FF.toInt()
+            }
+            val pre = if (n.kind == NoticeKind.FIGHT && world.fights.any { it.id == n.fightId }) "▶ " else ""
+            alerts.add(Alert(pre + n.text, col) {
+                if (n.tile >= 0) goTo(n.tile)
+                if (n.kind == NoticeKind.FIGHT && n.fightId >= 0) openFight(n.fightId)
+                else if (n.kind != NoticeKind.DEATH) Notices.dismiss(world, n.id)
+                alertSig = ""
+            })
+        }
         val sig = alerts.joinToString("|") { it.text }
         if (sig == alertSig) return
         alertSig = sig

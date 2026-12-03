@@ -55,7 +55,7 @@ object Levels {
             !t.water && t.link < 0 && t.feature == Feature.NONE && t.structure == null && !t.floored && t.blueprint == null &&
             t.designation == Designation.NONE && t.itemCount == 0 && t.thing < 0 && t.carcass == null && !t.stockpile &&
             t.crop == null && t.owner < 0 && !t.vein && !t.floodOk && t.refuse == 0 && t.matWood == 0 && t.matStone == 0 &&
-            !t.grimy
+            !t.grimy && t.zone == 0 && t.corpse == 0
     }
 
     // ------------------------------------------------------------------ generation

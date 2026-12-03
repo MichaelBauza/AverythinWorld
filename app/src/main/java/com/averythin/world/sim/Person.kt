@@ -58,7 +58,11 @@ enum class ActionType(val label: String, val skill: Skill?) {
     HYSTERIA("Hysterical", null),
     PASSED_OUT("Passed out", null),
     RESEARCH("Researching", Skill.SCIENCE),
-    CLEAN("Cleaning", null)
+    CLEAN("Cleaning", null),
+    RECOVER("Resting to recover", null),
+    CARRY("Carrying the wounded", null),
+    HAUL_CORPSE("Moving a body", null),
+    INTERVENE("Stepping in to stop a fight", null)
 }
 
 class Action(
@@ -155,6 +159,10 @@ class Person(
     // Belongings and habits
     val gear = ArrayList<Int>()          // ids of things owned: worn clothes, tools, weapons
     var carryThing = -1                  // a made object being carried
+    var carryBody = 0                    // a dead body being carried (person id + 1)
+    var carriedBy = 0                    // someone is carrying this person to a bed (their id + 1)
+    var deathTick = 0L
+    var recoverEnd = 0L
     var alcoholHabit = 0f                // 0..1: how much they've come to lean on a drink
     var tobaccoHabit = 0f
     var lastDrink = 0L

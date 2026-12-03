@@ -3,6 +3,7 @@ package com.averythin.world.sim
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 
 object Social {
 
@@ -256,7 +257,11 @@ object Social {
         b.action = Action(ActionType.FIGHT, person = a.id)
         val fight = Fight(a.id, b.id, if (deadly) 260 else 25 + world.rng.nextInt(30), reason)
         fight.deadly = deadly
+        fight.id = world.nextFightId++
+        fight.started = world.tick
+        fight.nameA = a.name; fight.nameB = b.name
         world.fights.add(fight)
+        Notices.post(world, NoticeKind.FIGHT, "${a.name} and ${b.name} are fighting", a.tile, fightId = fight.id, key = "fight-${fight.id}", lifetime = 600)
         // Anyone who owns a weapon may reach for it when tempers are high.
         val wa = Gear.weapon(world, a); val wb = Gear.weapon(world, b)
         fun draws(p: Person, o: Person, other: Thing?): Boolean {
@@ -279,6 +284,8 @@ object Social {
 
     /** The law steps in and ends a fight. */
     fun breakUp(world: World, f: Fight, by: Person) {
+        f.stoppedBy = by.id
+        endRecord(world, f, "${by.name} broke it up")
         world.fights.remove(f)
         val a = world.person(f.a); val b = world.person(f.b)
         if (a?.action?.type == ActionType.FIGHT) a.action = null
@@ -287,14 +294,32 @@ object Social {
         world.log("${by.name} breaks up the fight between ${a?.name ?: "someone"} and ${b?.name ?: "someone"}.", LogKind.COMBAT)
     }
 
+    /** Keep a finished fight where the player can still read it. */
+    fun endRecord(world: World, f: Fight, verdict: String) {
+        if (f.endTick >= 0) return
+        f.endTick = world.tick
+        f.verdict = verdict
+        val l = world.pastFights ?: ArrayList<Fight>().also { world.pastFights = it }
+        if (f !in l) l.add(f)
+        while (l.size > 12) l.removeAt(0)
+        Notices.post(world, NoticeKind.FIGHT, "${f.nameA} and ${f.nameB}: $verdict", -1, fightId = f.id, key = "fight-${f.id}", lifetime = 900)
+    }
+
     fun updateFights(world: World) {
         val rng = world.rng
         val it = world.fights.iterator()
         while (it.hasNext()) {
             val f = it.next()
             val a = world.person(f.a); val b = world.person(f.b)
-            if (a == null || b == null) { it.remove(); continue }
+            if (a == null || b == null) { endRecord(world, f, "ended"); it.remove(); continue }
             f.ticksLeft--
+            f.round++
+            // Two practised fighters settle in for a long, hard contest.
+            if (!f.engaged) {
+                f.engaged = true
+                f.ticksLeft += min(90, 6 * min(Combat.skill(a), Combat.skill(b)))
+            }
+            if (world.tick % 30 == 0L) Notices.post(world, NoticeKind.FIGHT, "${f.nameA} and ${f.nameB} are fighting", a.tile, fightId = f.id, key = "fight-${f.id}", lifetime = 600)
             if (world.tick % 4 == 0L) {
                 f.damageB += Combat.attack(world, a, b, f)
                 if (!b.body.downed && !b.body.dead) f.damageA += Combat.attack(world, b, a, f)
@@ -302,31 +327,38 @@ object Social {
             // Someone bent on killing finishes a man who is down.
             if (f.deadly && f.finishing < 7 && world.tick % 4 == 0L && !a.body.downed && !a.body.dead && b.body.downed && !b.body.dead && rng.nextFloat() < 0.5f) {
                 f.finishing++
-                val armedNow = f.armedA && Gear.weapon(world, a) != null
+                val armedNow = Combat.wielded(world, f, a) != null
                 b.lastHurtBy = a.id; b.lastHurtTick = world.tick
                 b.body.hit(rng, if (armedNow) InjuryType.STAB else InjuryType.CRUSH, 14f + rng.nextFloat() * 10f, "a killing blow from ${a.name}", BodyPart.TORSO)
-                f.lines.add("${a.name} goes in for the kill.")
+                Combat.log(world, f, "${a.name} goes in for the kill.")
             }
-            // A kind or calm bystander may break it up.
-            val breaker = world.people.firstOrNull { o ->
-                o !== a && o !== b && !o.asleep && !o.body.downed && dist(o, a) < 6f &&
-                    (o.has(Quirk.KIND) || o.personality.agreeableness > 0.4f)
-            }
-            val brokenUp = breaker != null && rng.nextFloat() < 0.03f
-            val over = if (f.deadly) f.ticksLeft <= 0 || a.body.downed && !a.body.dead || a.body.dead || b.body.dead || f.finishing >= 7 || brokenUp
-                else f.ticksLeft <= 0 || a.body.downed || b.body.downed || a.body.dead || b.body.dead || brokenUp
+            val yielded = !f.deadly && (a.body.pain > 0.55f || b.body.pain > 0.55f || a.body.blood < 0.5f || b.body.blood < 0.5f) && world.tick % 4 == 0L && f.round > 6
+            val stopped = f.stoppedBy >= 0
+            val over = if (f.deadly) f.ticksLeft <= 0 || a.body.downed && !a.body.dead || a.body.dead || b.body.dead || f.finishing >= 7 || stopped
+                else f.ticksLeft <= 0 || a.body.downed || b.body.downed || a.body.dead || b.body.dead || stopped || yielded
             if (over) {
                 it.remove()
-                if (a.body.dead || b.body.dead) { val dead = if (a.body.dead) a else b; Bonds.killed(world, if (dead === a) b else a, dead, f.deadly && dead === b) }
-                if (brokenUp) world.log("${breaker!!.name} steps in and breaks up the fight.", LogKind.COMBAT)
                 val loser = if (f.damageA > f.damageB) a else b
                 val winner = if (loser === a) b else a
                 val hurt = if (f.wounds.isEmpty()) "" else "; " + f.wounds.joinToString("; ")
+                val stopper = world.person(f.stoppedBy)
+                if (yielded && !stopped) Combat.log(world, f, "${loser.name} raises ${if (loser.female) "her" else "his"} hands and yields.")
+                val verdict = when {
+                    a.body.dead || b.body.dead -> "${(if (a.body.dead) a else b).name} was killed"
+                    stopper != null -> "${stopper.name} broke it up"
+                    loser.body.downed -> "${winner.name} won; ${loser.name} was left on the ground"
+                    yielded -> "${winner.name} won; ${loser.name} yielded"
+                    else -> "${winner.name} got the better of it"
+                }
+                endRecord(world, f, verdict)
+                if (a.body.dead || b.body.dead) { val dead = if (a.body.dead) a else b; Bonds.killed(world, if (dead === a) b else a, dead, f.deadly && dead === b) }
+                if (stopper != null) world.log("${stopper.name} steps in and breaks up the fight.", LogKind.COMBAT)
                 world.chronicle("${a.name} fought ${b.name} ${f.reason}. ${winner.name} got the better of it" +
-                    (if (brokenUp) " before ${breaker!!.name} broke it up" else "") + hurt + ".", 2, listOf(a, b))
+                    (if (stopper != null) " before ${stopper.name} broke it up" else "") + hurt + ".", 2, listOf(a, b))
                 loser.remember(world, MemoryKind.BEATEN_BY, winner.id)
                 winner.remember(world, MemoryKind.WON_FIGHT, loser.id)
                 winner.remember(world, MemoryKind.FOUGHT, loser.id)
+                if (f.wounds.size >= 2) for (o in world.people) if (o !== a && o !== b && !o.asleep && dist(o, a) < 9f) o.remember(world, MemoryKind.SAW_BRAWL)
                 if (!loser.body.dead) world.log("${winner.name} got the better of ${loser.name}.", LogKind.COMBAT)
                 if (a.action?.type == ActionType.FIGHT) a.action = null
                 if (b.action?.type == ActionType.FIGHT) b.action = null

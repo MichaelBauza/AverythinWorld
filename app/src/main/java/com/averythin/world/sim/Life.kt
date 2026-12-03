@@ -408,6 +408,7 @@ object Life {
             mother.remember(world, MemoryKind.HAD_BABY, what = what)
             father?.remember(world, MemoryKind.HAD_BABY, mother.id, what = what)
             world.log("${mother.name} gave birth${if (born > 1) " to twins" else ""}: $what.", LogKind.SOCIAL)
+            Notices.post(world, NoticeKind.BIRTH, "${mother.name} gave birth: $what", mother.tile, person = mother.id, key = "birth-${mother.id}", lifetime = 900)
         }
         if (rng.nextFloat() < compl) {
             mother.body.blood -= 0.28f

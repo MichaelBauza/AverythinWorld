@@ -20,16 +20,22 @@ fun World.total(k: CarryKind): Int {
 fun World.canHold(i: Int, k: CarryKind): Boolean {
     val t = tiles[i]
     if (!t.passable || t.crop != null || t.blueprint?.blocks == true || t.structure != null && t.structure != Structure.STOOL) return false
+    if (k == CarryKind.GARBAGE && t.stockpile) return false
     if (t.stockpile && t.refuse != 0) { val g = StoreGroup.of(k); if (g != null && t.refuse and g.bit != 0) return false }
     return (t.itemCount == 0 && t.thing < 0) || (t.item == k && t.itemCount < k.stackMax)
 }
 
 /** True when this storage tile is allowed to hold kind [k]. Non-storage tiles take anything. */
 fun Tile.takes(k: CarryKind): Boolean {
+    if (k == CarryKind.GARBAGE) return zone == ZoneType.GARBAGE.ordinal
     if (!stockpile || refuse == 0) return true
     val g = StoreGroup.of(k) ?: return true
     return refuse and g.bit == 0
 }
+
+/** An item lying on a tile that is not where it should be kept. */
+fun Tile.itemMisplaced(): Boolean =
+    if (item == CarryKind.GARBAGE) zone != ZoneType.GARBAGE.ordinal else (!stockpile || !takes(item))
 
 fun Tile.takesThings(): Boolean = !stockpile || refuse and StoreGroup.GOODS.bit == 0
 
@@ -100,6 +106,7 @@ fun World.takeNearest(from: Int, k: CarryKind, n: Int): Int {
 
 /** Best stockpile tile to store [k], or -1. Prefers topping up existing stacks. */
 fun World.storageSpot(from: Int, k: CarryKind): Int {
+    if (k == CarryKind.GARBAGE) return Zones.garbageSpot(this, from)
     var best = -1; var bestD = Float.MAX_VALUE
     for (i in stockpileTiles()) {
         val t = tiles[i]

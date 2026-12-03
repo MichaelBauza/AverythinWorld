@@ -53,6 +53,7 @@ enum class Icon {
             CarryKind.COAL -> ORE; CarryKind.GEM -> GLASS
             CarryKind.POPPY -> FLAX; CarryKind.LAUDANUM -> ALE
             CarryKind.COCA -> LEAF; CarryKind.HEMP -> LEAF; CarryKind.COCAINE -> SAND; CarryKind.HASHISH -> LEATHER
+            CarryKind.GARBAGE -> ITEM
             CarryKind.NONE -> MEAL
         }
         fun forCrop(c: Crop): Icon = when (c) { Crop.GRAIN -> GRAIN; Crop.TOBACCO -> TOBACCO; Crop.FLAX -> FLAX; Crop.ROOTS -> BERRY; Crop.POPPY -> FLAX; Crop.COCA -> LEAF; Crop.HEMP -> LEAF }

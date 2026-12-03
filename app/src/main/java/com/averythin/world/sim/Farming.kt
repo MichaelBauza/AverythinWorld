@@ -55,6 +55,11 @@ object Farming {
             if (world.rng.nextFloat() < exp - n) n++
             if (n > 0) { n = world.takeItemAt(i, t.item, n); lost += n }
         }
+        if (lost > 0) {
+            // Spoiled goods become rubbish someone has to carry away.
+            val spot = world.tiles.indices.firstOrNull { world.tiles[it].stockpile && world.tiles[it].item == CarryKind.NONE && world.tiles[it].itemCount == 0 }
+            if (spot != null && Zones.tiles(world, ZoneType.GARBAGE).isNotEmpty()) Care.garbage(world, spot, (lost + 1) / 2)
+        }
         world.spoiledToday += lost
     }
 

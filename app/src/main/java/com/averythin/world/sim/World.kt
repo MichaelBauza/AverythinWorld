@@ -18,7 +18,18 @@ class Fight(val a: Int, val b: Int, var ticksLeft: Int, val reason: String = "")
     var armedB = false
     var deadly = false      // meant to kill
     var finishing = 0
-    companion object { private const val serialVersionUID = 3L }
+    var id = 0                        // for the notice that lets the player watch
+    var started = 0L
+    var endTick = -1L
+    var nameA = ""
+    var nameB = ""
+    var droppedA = false              // weapon knocked out of the hand
+    var droppedB = false
+    var round = 0
+    var verdict = ""                  // how it ended
+    var engaged = false               // a skilled pair settles in for a long fight
+    var stoppedBy = -1                // someone who broke it up
+    companion object { private const val serialVersionUID = 4L }
 }
 
 class World(val seed: Long) : Serializable {
@@ -103,6 +114,13 @@ class World(val seed: Long) : Serializable {
     var nextThing = 0
     val bills = ArrayList<Bill>()
     var research: ResearchState? = null
+    var noticeList: ArrayList<Notice>? = null
+    var nextNotice = 1
+    var nextFightId = 1
+    var pastFights: ArrayList<Fight>? = null
+    @Transient var zoneCache: Array<IntArray>? = null
+    @Transient var zoneCacheTick = 0L
+    @Transient var zoneDirty = true
     /** Tiles with dirt, blood, spills or fire (rebuilt after loading). */
     @Transient private var grimy: HashSet<Int>? = null
     @Transient private var burning: HashSet<Int>? = null
@@ -253,6 +271,10 @@ class World(val seed: Long) : Serializable {
         Bonds.hourly(this)
         Grime.hourly(this)
         Roles.hourly(this)
+        Care.hourly(this)
+        Care.woundWatch(this)
+        Notices.stockWatch(this)
+        if (tick % (6L * TICKS_PER_HOUR) == 0L) Zones.validate(this)
         for (p in people) if (!p.body.dead) { Composure.hourly(this, p); Substances.hourly(this, p) }
         // Weather
         if (rng.nextFloat() < 0.09f) {
@@ -292,7 +314,9 @@ class World(val seed: Long) : Serializable {
         for (p in people) {
             val awake = !p.asleep && !p.body.downed
             // Body: bleeding, healing
-            p.body.hourly(p.asleep || p.body.downed || p.action?.type == ActionType.RELAX_FIRE, p.need(Need.HUNGER) > 0.2f)
+            val bedRest = p.action?.type == ActionType.RECOVER && p.action?.stage == 1
+            p.body.hourly(p.asleep || p.body.downed || bedRest || p.action?.type == ActionType.RELAX_FIRE, p.need(Need.HUNGER) > 0.2f)
+            if (bedRest && tiles[p.tile].zone == ZoneType.MEDICAL.ordinal) p.body.extraHeal(0.6f)
             if (p.need(Need.HUNGER) <= 0f) {
                 p.body.blood -= 0.004f
                 if (p.body.blood < 0.25f) p.body.die("starvation")
@@ -468,6 +492,8 @@ class World(val seed: Long) : Serializable {
         val a = p.action ?: return
         if (a.target >= 0 && tiles[a.target].reservedBy == p.id) tiles[a.target].reservedBy = -1
         a.plan?.let { if (it.doctor == p.id) it.doctor = -1 }
+        if (a.type == ActionType.CARRY) person(a.person)?.carriedBy = 0
+        if (p.carryBody != 0) Care.dropBody(this, p)
         // A half-finished craft gives its materials back.
         val got = a.fetched
         if (a.type == ActionType.CRAFT && got != null) {
@@ -523,8 +549,13 @@ class World(val seed: Long) : Serializable {
         cancelAction(p)
         people.remove(p)
         dead.add(p)
+        for (f in fights.filter { it.a == p.id || it.b == p.id }) Social.endRecord(this, f, "${p.name} died")
         fights.removeAll { it.a == p.id || it.b == p.id }
         procedures.removeAll { it.patient == p.id }
+        Care.dropBody(this, p)
+        p.carriedBy = 0
+        Care.layBody(this, p)
+        Notices.post(this, NoticeKind.DEATH, "${p.name} has died (${p.body.causeOfDeath})", p.tile, key = "death-${p.id}", lifetime = 1800)
         for (t in tiles) {
             if (t.reservedBy == p.id) t.reservedBy = -1
             if (t.owner == p.id) t.owner = -1

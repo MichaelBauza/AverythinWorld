@@ -56,6 +56,8 @@ object Recipes {
         Recipe("knife", "Forge a kitchen knife", Structure.FORGE, listOf(CarryKind.IRON to 1, CarryKind.WOOD to 1), Skill.SMITHING, 1, 120, thing = ThingKind.KNIFE),
         Recipe("scissors", "Forge scissors", Structure.FORGE, listOf(CarryKind.IRON to 1), Skill.SMITHING, 1, 110, thing = ThingKind.SCISSORS),
         Recipe("scalpel", "Forge a scalpel", Structure.FORGE, listOf(CarryKind.IRON to 1), Skill.SMITHING, 3, 150, thing = ThingKind.SCALPEL),
+        Recipe("mop", "Make a mop", Structure.WORKBENCH, listOf(CarryKind.WOOD to 2), Skill.CARPENTRY, 0, 70, thing = ThingKind.MOP,
+            blurb = "A pole with a rag head. Cleaners need one to mop floors."),
         Recipe("club", "Carve a club", Structure.WORKBENCH, listOf(CarryKind.WOOD to 3), Skill.CARPENTRY, 0, 90, thing = ThingKind.CLUB),
         Recipe("dagger", "Forge a dagger", Structure.FORGE, listOf(CarryKind.IRON to 1, CarryKind.WOOD to 1), Skill.SMITHING, 2, 150, thing = ThingKind.DAGGER),
         Recipe("spear", "Make a spear", Structure.FORGE, listOf(CarryKind.IRON to 1, CarryKind.WOOD to 2), Skill.SMITHING, 2, 170, thing = ThingKind.SPEAR),
@@ -192,6 +194,12 @@ object Craft {
             if (users > 0 && have < min(users, 3)) want(Recipes.forThing(k)!!.id, have + 1)
         }
         if (world.things.values.none { it.kind == ThingKind.SCISSORS && it.wear < 0.9f }) want("scissors", 1)
+        // Whatever the work needs: a spare axe, pickaxe and mop for those who are sent to fetch one.
+        for (k in listOf(ThingKind.AXE, ThingKind.PICKAXE)) {
+            val have = world.things.values.count { it.kind == k && it.wear < 0.8f }
+            if (have < 2) want(Recipes.forThing(k)!!.id, have + 1)
+        }
+        if (world.things.values.count { it.kind == ThingKind.MOP && it.wear < 0.8f } < 2) want("mop", world.things.values.count { it.kind == ThingKind.MOP && it.wear < 0.8f } + 1)
         // Hunting, tanning and leather armour.
         val hunters = world.people.count { it.age >= 16 && (it.skill(Skill.HUNTING).level >= 2 || it.skill(Skill.HUNTING).passion != Passion.NONE) }
         val danger = world.animals.any { it.species.predator }
@@ -251,8 +259,9 @@ object Gear {
         things(world, p).filter { it.kind.ranged && it.wear < 0.95f }.maxByOrNull { it.effective }
 
     /** Which worn slots shield a part of the body. */
-    private fun slotsFor(part: BodyPart): List<Slot> = when (part) {
-        BodyPart.HEAD, BodyPart.BRAIN, BodyPart.LEFT_EYE, BodyPart.RIGHT_EYE -> listOf(Slot.HEAD, Slot.HELM)
+    fun slotsFor(part: BodyPart): List<Slot> = when (part) {
+        BodyPart.HEAD, BodyPart.BRAIN, BodyPart.LEFT_EYE, BodyPart.RIGHT_EYE, BodyPart.NOSE, BodyPart.LEFT_EAR, BodyPart.RIGHT_EAR -> listOf(Slot.HEAD, Slot.HELM)
+        BodyPart.PRIVATES -> listOf(Slot.LEGS)
         BodyPart.TORSO, BodyPart.NECK, BodyPart.HEART, BodyPart.LEFT_LUNG, BodyPart.RIGHT_LUNG, BodyPart.LIVER, BodyPart.STOMACH,
         BodyPart.LEFT_ARM, BodyPart.RIGHT_ARM, BodyPart.LEFT_HAND, BodyPart.RIGHT_HAND -> listOf(Slot.BODY, Slot.OUTER, Slot.ARMOUR)
         BodyPart.LEFT_LEG, BodyPart.RIGHT_LEG -> listOf(Slot.LEGS)
@@ -307,7 +316,7 @@ object Gear {
         if (skill == Skill.SOCIAL || skill == Skill.ATHLETICS) return 1f
         val needs = ThingKind.values().any { it.cat == ThingCat.TOOL && skill in it.skills }
         if (!needs) return 1f
-        val t = tool(world, p, skill) ?: return 0.72f
+        val t = tool(world, p, skill) ?: return if (skill == Skill.WOODCUTTING || skill == Skill.MINING) 0.4f else 0.72f
         return 0.9f + 0.55f * t.effective
     }
 
@@ -319,6 +328,7 @@ object Gear {
 
     fun breakThing(world: World, p: Person, t: Thing) {
         world.log("${p.name}'s ${t.name} ${if (t.kind.pair) "were" else "was"} worn out and thrown away.", LogKind.WORK)
+        if (t.kind.cat == ThingCat.TOOL) Notices.post(world, NoticeKind.TOOL, "${p.name}'s ${t.name} broke", p.tile, key = "broke-${t.kind.name}", lifetime = 600)
         world.destroyThing(t)
     }
 
@@ -414,6 +424,20 @@ object Gear {
                 val th = madeInHistory(world, k, p, f, origin)
                 th.owner = p.id
                 p.gear.add(th.id)
+            }
+        }
+        // Shared tools for the storage area: a spare axe and pickaxe and two mops.
+        val store = world.tiles.indices.filter { world.tiles[it].stockpile }
+        if (store.isNotEmpty()) {
+            val any = world.people.firstOrNull()
+            val anyFig = any?.let { realm.fig(it.figureId) }
+            if (any != null && anyFig != null) {
+                for (k in listOf(ThingKind.AXE, ThingKind.PICKAXE, ThingKind.MOP, ThingKind.MOP)) {
+                    val th = madeInHistory(world, k, any, anyFig, origin)
+                    th.owner = -1
+                    th.wear = (th.wear * 0.5f)
+                    world.dropThingNear(th, store[world.rng.nextInt(store.size)])
+                }
             }
         }
         // Every band that sets out brings someone who can hunt: the likeliest hand is given a bow and a blade.

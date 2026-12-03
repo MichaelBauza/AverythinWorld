@@ -38,6 +38,10 @@ import com.averythin.world.sim.Feature
 import com.averythin.world.sim.Slot
 import com.averythin.world.sim.Festival
 import com.averythin.world.sim.Life
+import com.averythin.world.sim.Zones
+import com.averythin.world.sim.ZoneType
+import com.averythin.world.sim.Care
+import com.averythin.world.sim.ToolNeed
 import com.averythin.world.sim.MAP_H
 import com.averythin.world.sim.MAP_W
 import com.averythin.world.sim.Person
@@ -77,7 +81,18 @@ enum class Tool(val label: String, val icon: Icon, val hint: String) {
     BUILD("Build", Icon.HAMMER, ""),
     ROOM("Room", Icon.ROOM, "Drag a rectangle: walls, a door and a floor are planned for you."),
     ZONE_ADD("Storage", Icon.ZONE, "Drag to mark a storage area. People bring goods here."),
-    ZONE_REMOVE("Unzone", Icon.ZONE_OFF, "Drag to remove storage.")
+    ZONE_REMOVE("Unzone", Icon.ZONE_OFF, "Drag to remove storage."),
+    ZONE_MEDICAL("Medical bay", Icon.ZONE, "Drag over floor to mark the medical bay (at least 2 × 2). Put beds in it: the badly hurt are carried here."),
+    ZONE_GARBAGE("Garbage", Icon.ZONE, "Drag to mark where rubbish and spoiled goods are dumped."),
+    ZONE_MORGUE("Morgue", Icon.ZONE, "Drag to mark where the dead are laid."),
+    ZONE_DORM("Dorm", Icon.ZONE, "Drag over floor (at least 2 × 2) to mark a shared sleeping area. Put beds in it."),
+    ZONE_ROOM("Private room", Icon.ZONE, "Drag over floor (at least 2 × 2) to mark a private room. Tap it afterwards to give it to a person or a family."),
+    ZONE_CLEAR("Clear zone", Icon.ZONE_OFF, "Drag over medical, garbage, morgue, dorm and room zones to remove them.");
+
+    val zone: ZoneType? get() = when (this) {
+        ZONE_MEDICAL -> ZoneType.MEDICAL; ZONE_GARBAGE -> ZoneType.GARBAGE; ZONE_MORGUE -> ZoneType.MORGUE
+        ZONE_DORM -> ZoneType.DORM; ZONE_ROOM -> ZoneType.ROOM; else -> null
+    }
 }
 
 interface GameHost {
@@ -303,6 +318,8 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             Tool.ZONE_REMOVE -> t.stockpile
             Tool.BUILD -> w.canPlace(i, host.buildKind) == null
             Tool.ROOM -> true
+            Tool.ZONE_MEDICAL, Tool.ZONE_GARBAGE, Tool.ZONE_MORGUE, Tool.ZONE_DORM, Tool.ZONE_ROOM -> Zones.ok(w, i, host.tool.zone!!)
+            Tool.ZONE_CLEAR -> t.zone != 0
             Tool.SELECT -> false
         }
     }
@@ -362,6 +379,21 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                     if (w.placeBlueprint(i, s)) { n++; wood += s.wood; stone += s.stone } else skipped++
                 }
                 host.onToast("Room planned" + cost(wood, stone) + if (skipped > 0) " · $skipped tiles blocked" else "")
+                return
+            }
+            Tool.ZONE_MEDICAL, Tool.ZONE_GARBAGE, Tool.ZONE_MORGUE, Tool.ZONE_DORM, Tool.ZONE_ROOM -> {
+                val z = host.tool.zone!!
+                val err = Zones.paint(w, tiles, z)
+                if (err != null) host.onToast(err)
+                else {
+                    host.onToast("${z.label} marked")
+                    if (z == ZoneType.ROOM) tiles.firstOrNull { w.tiles[it].zone == z.ordinal }?.let { host.onTileTapped(it) }
+                }
+                return
+            }
+            Tool.ZONE_CLEAR -> {
+                val k = Zones.clear(w, tiles)
+                if (k > 0) host.onToast("Zone cleared")
                 return
             }
             Tool.SELECT -> {}
@@ -565,6 +597,13 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                 canvas.drawRect(l + ts * 0.04f, tp + ts * 0.04f, l + ts * 0.96f, tp + ts * 0.96f, paint)
                 pa.border(canvas, l, tp, ts, 1, 0x66FFE08A)
             }
+            if (t.zone != 0) {
+                val zt = Zones.typeOf(t)
+                val col = zt.colour and 0xFFFFFF
+                paint.color = 0x3A000000 or col
+                canvas.drawRect(l, tp, l + ts + 1, tp + ts + 1, paint)
+                pa.border(canvas, l, tp, ts, 1, 0x99000000.toInt() or col)
+            }
         }
         // Room overlay while building
         if (buildView) for (y in y0..y1) for (x in x0..x1) {
@@ -600,6 +639,13 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                 canvas.save()
                 if (t.feature == Feature.TREE) { canvas.translate(amp * ts * 0.05f, 0f); canvas.rotate(amp * 5f, cx, cy + ts * 0.35f) }
                 else canvas.translate(amp * ts * 0.05f, -kotlin.math.abs(amp) * ts * 0.02f)
+            }
+            if (t.corpse != 0) Care.anyPerson(w, t.corpse - 1)?.let { dead ->
+                paint.color = 0x44000000
+                rect.set(cx - ts * 0.34f, cy + ts * 0.02f, cx + ts * 0.34f, cy + ts * 0.2f); canvas.drawOval(rect, paint)
+                Figure.drawLying(canvas, dead, paint, cx, cy - ts * 0.04f, ts, Life.hairShade(dead))
+                text.textSize = ts * 0.26f; text.color = 0xFFBFC7D1.toInt()
+                canvas.drawText("✝", cx + ts * 0.28f, cy - ts * 0.18f, text)
             }
             when (t.feature) {
                 Feature.TREE -> drawTree(canvas, cx, cy, ts, season, i)
@@ -1348,7 +1394,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
     private fun workOf(w: World, p: Person, alpha: Float): Boolean {
         val a = p.action ?: return false
         val ty = a.type
-        if (ty != ActionType.CHOP && ty != ActionType.MINE && ty != ActionType.DIG && ty != ActionType.DECONSTRUCT && ty != ActionType.BUILD) return false
+        if (ty != ActionType.CHOP && ty != ActionType.MINE && ty != ActionType.DIG && ty != ActionType.DECONSTRUCT && ty != ActionType.BUILD && ty != ActionType.CLEAN) return false
         if (a.target < 0 || iz(a.target) != p.z) return false
         val working = if (ty == ActionType.BUILD) a.stage >= 3 else a.stage == 1
         if (!working) return false
@@ -1365,7 +1411,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         val dance = Festival.dancing(w, p)
         val cy = sy(py) - (if (dance) Math.abs(Math.sin(SystemClock.uptimeMillis() / 150.0 + p.id * 1.7)).toFloat() * ts * 0.1f else 0f)
         if (cx < -ts * 2 || cx > width + ts * 2 || cy < -ts * 2 || cy > height + ts * 2) return
-        val lying = p.asleep || p.body.downed
+        val lying = p.asleep || p.body.downed || (p.action?.type == ActionType.RECOVER && p.action?.stage == 1) || p.carriedBy != 0
         if (selected) {
             paint.color = 0x40FFC857
             c.drawCircle(cx, cy + ts * 0.1f, ts * 0.5f, paint)
@@ -1474,11 +1520,19 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                 } else if (workOf(w, p, alpha)) {
                     mode = Anim.MODE_WORK; tt = wkPhase
                     aimX = sx(ix(wkTile) + 0.5f); aimY = sy(iy(wkTile) + 0.5f)
-                    val skill = when (p.action?.type) { ActionType.CHOP -> Skill.WOODCUTTING; ActionType.BUILD, ActionType.DECONSTRUCT -> Skill.CONSTRUCTION; else -> Skill.MINING }
-                    held = Gear.tool(w, p, skill)?.kind
+                    if (p.action?.type == ActionType.CLEAN) {
+                        mode = Anim.MODE_MOP
+                        held = ToolNeed.held(w, p, ThingKind.MOP)?.kind
+                    } else {
+                        val skill = when (p.action?.type) { ActionType.CHOP -> Skill.WOODCUTTING; ActionType.BUILD, ActionType.DECONSTRUCT -> Skill.CONSTRUCTION; else -> Skill.MINING }
+                        held = Gear.tool(w, p, skill)?.kind
+                    }
                 }
                 val moving = hypot(p.x - p.prevX, p.y - p.prevY) > 0.002f
                 Anim.drawLimbs(c, paint, p, cx, yy(-0.12f) - breath * 0.6f, yy(0.28f), ts * k, animClock + p.id * 1.7f, moving, mode, kind, tt, aimX, aimY, held)
+            }
+            if (p.carryBody != 0) {
+                Care.anyPerson(w, p.carryBody - 1)?.let { dead -> Figure.drawLying(c, dead, paint, cx + ts * 0.05f * k, yy(-0.05f), ts * k * 0.9f, Life.hairShade(dead)) }
             }
             if (p.carry != CarryKind.NONE) {
                 val icon = Icon.forCarry(p.carry)

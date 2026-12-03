@@ -3,6 +3,7 @@ package com.averythin.world.ui
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import com.averythin.world.sim.Person
 import com.averythin.world.sim.ThingKind
 import kotlin.math.PI
@@ -21,6 +22,7 @@ object Anim {
     const val MODE_IDLE = 0
     const val MODE_SWING = 1      // a single blow or shot that just happened
     const val MODE_WORK = 2       // repeated swings while chopping, mining, digging or building
+    const val MODE_MOP = 3        // sweeping a mop side to side across the floor
 
     /** How many game ticks a blow or shot takes on screen. */
     fun duration(kind: Int): Float = when (kind) { 1 -> 3f; 2 -> 5f; 3 -> 4f; 4 -> 8f; else -> 0f }
@@ -31,6 +33,7 @@ object Anim {
     const val IMPACT = 0.62f
 
     private val path = Path()
+    private val rect = RectF()
     private const val TOOL = 0xFFE6E1D8.toInt()
     private const val STEEL = 0xFFDCE1E6.toInt()
     private const val WOOD = 0xFF8C5C35.toInt()
@@ -76,6 +79,31 @@ object Anim {
                 val bob = sin(clock * 1.6f + p.id) * 0.012f * u
                 ly += bob; ry += bob
             }
+        } else if (mode == MODE_MOP) {
+            // Both hands on the handle, the mop head sweeping in wide arcs in front of the feet.
+            val sweep = sin(t * 2f * PI.toFloat())
+            val headX = cx + sweep * 0.42f * u
+            val headY = bottom + 0.08f * u
+            val gripTopX = cx + sweep * 0.12f * u - 0.04f * u
+            val gripTopY = top + h * 0.5f
+            val gripLowX = lerp(gripTopX, headX, 0.45f)
+            val gripLowY = lerp(gripTopY, headY, 0.45f)
+            lx = gripLowX; ly = gripLowY; rx = gripTopX; ry = gripTopY
+            lFist = true; rFist = true
+            paint.style = Paint.Style.STROKE; paint.strokeCap = Paint.Cap.ROUND
+            paint.color = WOOD; paint.strokeWidth = u * 0.055f
+            c.drawLine(gripTopX, gripTopY - 0.1f * u, headX, headY, paint)
+            // the head: a bundle of rags that trails behind the sweep
+            paint.style = Paint.Style.FILL
+            paint.color = 0xFFD9D2BE.toInt()
+            val trail = -sweep * 0.05f * u
+            rect.set(headX - 0.2f * u + trail, headY - 0.04f * u, headX + 0.2f * u + trail, headY + 0.1f * u)
+            c.drawRoundRect(rect, 0.06f * u, 0.06f * u, paint)
+            paint.color = 0x55000000
+            c.drawRect(headX - 0.18f * u + trail, headY + 0.07f * u, headX + 0.18f * u + trail, headY + 0.1f * u, paint)
+            // soap suds / wet streak left on the floor
+            paint.color = 0x55BFE3F2
+            c.drawOval(rect.apply { set(cx - 0.45f * u, headY + 0.06f * u, cx + 0.45f * u, headY + 0.13f * u) }, paint)
         } else if (mode == MODE_WORK || (mode == MODE_SWING && kind == 2)) {
             val tt = t
             val windEnd = if (mode == MODE_WORK) 0.5f else 0.4f

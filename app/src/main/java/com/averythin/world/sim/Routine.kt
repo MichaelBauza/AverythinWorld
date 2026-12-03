@@ -30,7 +30,7 @@ enum class WorkType(val label: String, val blurb: String, val skill: Skill?) {
             ActionType.COOK -> COOKING
             ActionType.CRAFT, ActionType.RESEARCH -> CRAFTING
             ActionType.SOW, ActionType.REAP -> FARMING
-            ActionType.HAUL -> HAULING
+            ActionType.HAUL, ActionType.HAUL_CORPSE -> HAULING
             ActionType.HUNT, ActionType.BUTCHER -> HUNTING
             ActionType.TREAT -> MEDICINE
             ActionType.TEND_CHILD -> CHILDCARE

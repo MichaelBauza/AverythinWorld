@@ -224,7 +224,13 @@ enum class MemoryKind(
     PROUD_ROLE("Was made {what}", "They trust me as {what}.", 14f, Emotion.JOY, 120f, 1),
     LOST_ROLE("Lost the post of {what}", "I'm no longer {what}.", -8f, Emotion.SADNESS, 72f, 1),
     GOOD_LEADER("Content under {what}", "{what} looks after us.", 3f, Emotion.JOY, 24f, 1),
-    BAD_LEADER("Resents {what}", "{what} is no good for us.", -4f, Emotion.ANGER, 24f, 1);
+    BAD_LEADER("Resents {what}", "{what} is no good for us.", -4f, Emotion.ANGER, 24f, 1),
+    SAW_BODY("Saw a dead body", "A body lying there, and no one has seen to it.", -7f, Emotion.SADNESS, 10f, 1),
+    SLEPT_DORM("Slept in the dorm", "No privacy at all in here.", -3f, Emotion.STRESS, 12f, 1),
+    TREATED_BADLY("Left to suffer", "I'm hurt, and nobody has a bed for me.", -6f, Emotion.STRESS, 8f, 1),
+    NURSED("Nursed back to health", "They looked after me. I'm on the mend.", 5f, Emotion.JOY, 24f, 1),
+    SAW_BRAWL("Saw a bloody brawl", "That fight was brutal. Blood everywhere.", -6f, Emotion.FEAR, 12f, 1),
+    LOST_PART("Lost {what}", "I'm missing {what}, for good.", -16f, Emotion.SADNESS, 200f, 1);
 
     fun fill(s: String, who: String, what: String): String = s.replace("{who}", who).replace("{what}", what)
 }

@@ -293,6 +293,7 @@ object Grime {
         w.fireSet().add(i)
         mark(w, i)
         w.log(why, LogKind.WORLD)
+        Notices.post(w, NoticeKind.FIRE, "Fire! $why", i, key = "fire-${i / 64}", lifetime = 400)
         if (w.tiles[i].room >= 0 || w.people.any { Math.abs(it.tileX - ix(i)) < 8 && Math.abs(it.tileY - iy(i)) < 8 }) w.chronicle(why, 2, emptyList(), 8f)
     }
 

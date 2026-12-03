@@ -149,6 +149,12 @@ class Tile(var terrain: Terrain) : Serializable {
     var fire: Int = 0               // ticks of burning left
     var burn: Float = 0f            // how long a wooden structure here has been in the fire
     val liquid: Liquid get() = Liquid.values()[liq.coerceIn(0, Liquid.values().size - 1)]
+
+    // Zones the player paints (ZoneType ordinal), who a room zone is for, and a body lying here (person id + 1).
+    var zone: Int = 0
+    var zoneOwn: Int = 0            // room zone: assigned person id + 1
+    var zoneFam: String? = null     // room zone: assigned family (last name)
+    var corpse: Int = 0
     val grimy: Boolean get() = filth > 0.01f || gore > 0.01f || wet > 0.01f || fire > 0
 
     val passable: Boolean get() {
@@ -239,7 +245,8 @@ enum class CarryKind(val label: String, val stackMax: Int, val value: Int = 1) {
     ALE("ale", 30, 5), CIGAR("cigars", 30, 12), CIGARETTE("cigarettes", 40, 2),
     COAL("coal", 50, 2), GEM("gems", 20, 30), POPPY("poppy pods", 40, 4), LAUDANUM("laudanum", 20, 16),
     MEAT("raw meat", 40, 3), HIDE("hides", 30, 4), PELT("pelts", 30, 8), LEATHER("leather", 30, 8), FUR("cured fur", 30, 14),
-    COCA("coca leaves", 40, 4), COCAINE("cocaine", 20, 22), HEMP("hemp buds", 40, 3), HASHISH("hashish", 20, 14)
+    COCA("coca leaves", 40, 4), COCAINE("cocaine", 20, 22), HEMP("hemp buds", 40, 3), HASHISH("hashish", 20, 14),
+    GARBAGE("rubbish", 20, 0)
 }
 
 /** What a storage plot can be told to take or refuse. */

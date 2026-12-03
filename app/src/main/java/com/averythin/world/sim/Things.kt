@@ -77,7 +77,8 @@ enum class ThingKind(
     LUTE("lute", "wooden", ThingCat.TOY, 48, joy = 2.0f, music = true, minAge = 10),
 
     MAGNIFIER("magnifying glass", "glass and iron", ThingCat.TOOL, 28, listOf(Skill.SCIENCE)),
-    MICROSCOPE("microscope", "glass and iron", ThingCat.TOOL, 85, listOf(Skill.SCIENCE));
+    MICROSCOPE("microscope", "glass and iron", ThingCat.TOOL, 85, listOf(Skill.SCIENCE)),
+    MOP("mop", "wooden", ThingCat.TOOL, 10);
 
     val pair: Boolean get() = this == SHOES || this == TROUSERS || this == LEATHER_BOOTS || this == EARRINGS
     val title: String get() = if (material.isEmpty()) label else "$material $label"

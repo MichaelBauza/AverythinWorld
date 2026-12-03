@@ -69,7 +69,8 @@ object Ai {
 
     private fun needsTick(world: World, p: Person) {
         val per = p.personality
-        val resting = p.asleep || p.body.downed
+        val bedRest = p.action?.type == ActionType.RECOVER && p.action?.stage == 1
+        val resting = p.asleep || p.body.downed || bedRest
         val working = p.action?.type?.let { it.skill != null && it != ActionType.SOCIALIZE && it != ActionType.FIGHT } == true
 
         var hunger = if (p.has(Quirk.GLUTTON)) 1f / 1300f else 1f / 1700f
@@ -83,6 +84,7 @@ object Ai {
 
         if (p.asleep) p.addNeed(Need.ENERGY, (1f / 420f) * (if (world.nearFire(p)) 1.15f else 1f))
         else if (p.body.downed) p.addNeed(Need.ENERGY, 1f / 1200f)
+        else if (bedRest) p.addNeed(Need.ENERGY, 1f / 700f)
         else p.addNeed(Need.ENERGY, -(1f / 1000f) * (if (working) 1.2f else 1f) * (if (p.body.pain > 0.3f) 1.3f else 1f))
 
         var social = (1f / 900f) * (1f + 0.4f * per.extraversion)
@@ -108,7 +110,7 @@ object Ai {
     private fun isWakeHour(world: World, p: Person): Boolean = !isSleepHour(world, p)
 
     private val keepDoing = setOf(ActionType.EAT_STORE, ActionType.EAT_BUSH, ActionType.TREAT, ActionType.LABOUR, ActionType.TEND_CHILD,
-        ActionType.DRINK_WATER, ActionType.DELIVER, ActionType.WASH, ActionType.SLEEP, ActionType.BEING_TREATED, ActionType.FESTIVAL, ActionType.EAT_PACK, ActionType.TALK, ActionType.DETAINED, ActionType.THERAPY, ActionType.HYSTERIA, ActionType.ENFORCE, ActionType.PASSED_OUT)
+        ActionType.DRINK_WATER, ActionType.DELIVER, ActionType.WASH, ActionType.SLEEP, ActionType.BEING_TREATED, ActionType.FESTIVAL, ActionType.EAT_PACK, ActionType.TALK, ActionType.DETAINED, ActionType.THERAPY, ActionType.HYSTERIA, ActionType.ENFORCE, ActionType.PASSED_OUT, ActionType.RECOVER, ActionType.CARRY, ActionType.INTERVENE)
 
     private fun sleepTick(world: World, p: Person) {
         val e = p.need(Need.ENERGY)
@@ -162,6 +164,10 @@ object Ai {
         if (urgent && phase && a.type !in setOf(ActionType.EAT_BUSH, ActionType.EAT_STORE, ActionType.SLEEP, ActionType.TREAT, ActionType.LABOUR, ActionType.TEND_CHILD)) return true
         if ((world.tick + p.id) % 30 == 0L && a.type != ActionType.TREAT && a.type != ActionType.EAT_STORE && a.type != ActionType.LABOUR &&
             a.type != ActionType.EAT_BUSH && Medicine.canDo(p, Procedure.TEND) && p.routine.level(WorkType.MEDICINE) > 0 && emergency(world, p) != null) return true
+        if (a.type != ActionType.INTERVENE && a.type != ActionType.CARRY && a.type != ActionType.RECOVER && a.type != ActionType.TREAT && a.type != ActionType.LABOUR && (world.tick + p.id) % 20 == 0L) {
+            if (world.fights.isNotEmpty() && Combat.interveneTarget(world, p) != null) return true
+            if (Care.rescueTarget(world, p) != null && !p.sulking && p.age >= 14) return true
+        }
         if (p.sulking && a.type in setOf(ActionType.HARVEST, ActionType.CHOP, ActionType.MINE, ActionType.BUILD,
                 ActionType.DECONSTRUCT, ActionType.HAUL, ActionType.COOK, ActionType.CRAFT, ActionType.SOW, ActionType.REAP, ActionType.DIG, ActionType.DECORATE, ActionType.RESEARCH, ActionType.CLEAN)) return true
         return false
@@ -283,7 +289,7 @@ object Ai {
 
         if (p.age >= 13 && p.body.manipulation > 0.2f) {
             val job = bestJob(world, p)
-            if (job != null) opts.add(Option(job.first, "work") { reserve(world, p, job.second) })
+            if (job != null) opts.add(Option(job.first, "work") { withTool(world, p, job.second) })
         }
 
         val hl = p.routine.level(WorkType.HUNTING)
@@ -316,6 +322,13 @@ object Ai {
         if (p.age >= 10 && p.routine.level(WorkType.CLEANING) > 0 && !p.body.downed) Grime.fireNear(world, p)?.let { ft ->
             opts.add(Option(130f, "fire") { world.tiles[ft].reservedBy = p.id; Action(ActionType.CLEAN, ft) })
         }
+
+        if (!p.body.dead && Care.severe(p) && p.age >= 3 && (world.tick - p.recoverEnd > 300L || p.body.blood < 0.5f || p.body.consciousness < 0.4f)) {
+            opts.add(Option(118f, "recover") { Action(ActionType.RECOVER, Care.bedFor(world, p)) })
+        }
+        if (p.age >= 14 && !p.sulking && p.body.manipulation > 0.3f && p.body.moving > 0.5f && !p.body.downed)
+            Care.rescueTarget(world, p)?.let { pt -> opts.add(Option(104f, "carry") { Action(ActionType.CARRY, person = pt.id) }) }
+        Combat.interveneTarget(world, p)?.let { (sc, f) -> opts.add(Option(sc, "intervene") { Action(ActionType.INTERVENE, person = f.a) }) }
 
         if (p.sulking) {
             // Even the sulking will fetch wood when the fire is dead and the camp is freezing.
@@ -391,8 +404,9 @@ object Ai {
                     t.designation == Designation.DIG || t.designation == Designation.DIG_DOWN -> ActionType.DIG
                     t.grimy && Grime.needsCleaning(world, t) -> ActionType.CLEAN
                     t.cell.mineable -> ActionType.MINE
-                    t.itemCount > 0 && (!t.stockpile || !t.takes(t.item)) -> ActionType.HAUL
+                    t.itemCount > 0 && t.itemMisplaced() -> ActionType.HAUL
                     t.thing >= 0 && (!t.stockpile || !t.takesThings()) -> ActionType.HAUL
+                    t.corpse != 0 && t.zone != ZoneType.MORGUE.ordinal && Zones.tiles(world, ZoneType.MORGUE).isNotEmpty() -> ActionType.HAUL_CORPSE
                     else -> return null
                 }
                 if (type == ActionType.BUILD) {
@@ -581,12 +595,14 @@ object Ai {
         val thingStore = sps.any { world.canHoldThing(it) }
         val storable = BooleanArray(CarryKind.values().size)
         for (k in CarryKind.values()) storable[k.ordinal] = k != CarryKind.NONE && sps.any { world.canHold(it, k) }
+        storable[CarryKind.GARBAGE.ordinal] = Zones.garbageSpot(world, p.tile) >= 0
+        val morgue = Zones.tiles(world, ZoneType.MORGUE).isNotEmpty()
         // Work is chosen by priority first (1 before 2 before 3 before 4), then by how suitable the job is.
         val lvScore = FloatArray(5) { -Float.MAX_VALUE }; val lvAct = arrayOfNulls<Action>(5); val lvRecipe = arrayOfNulls<String>(5)
         for (i in world.tiles.indices) {
             val t = world.tiles[i]
             if (t.designation == Designation.NONE && t.blueprint == null && t.feature == Feature.NONE && t.structure == null && t.itemCount == 0 &&
-                t.crop == null && t.carcass == null && t.thing < 0 && t.terrain != Terrain.SAND && !t.grimy) continue
+                t.crop == null && t.carcass == null && t.thing < 0 && t.terrain != Terrain.SAND && !t.grimy && t.corpse == 0) continue
             if (t.reservedBy >= 0 && t.reservedBy != p.id) continue
             if (p.failedTargets.containsKey(i)) continue
             val dCamp = hypot((ix(i) - world.campX).toFloat(), (iy(i) - world.campY).toFloat())
@@ -613,7 +629,8 @@ object Ai {
                 t.feature == Feature.TREE && (t.designation == Designation.CHOP || ((autoWood || only == WorkType.WOOD) && dCamp < (if (world.fireLit) 20f else 32f))) -> ActionType.CHOP
                 t.feature == Feature.BUSH && t.berries > 0 && (t.designation == Designation.HARVEST || ((autoFood || only == WorkType.FORAGE) && dCamp < 22f)) -> ActionType.HARVEST
                 t.feature == Feature.BOULDER && (t.designation == Designation.MINE || (t.vein && ironWanted && dCamp < 34f) || (only == WorkType.MINING && dCamp < 34f)) -> ActionType.MINE
-                t.itemCount > 0 && (!t.stockpile || !t.takes(t.item)) && t.blueprint == null && storable[t.item.ordinal] -> ActionType.HAUL
+                t.itemCount > 0 && t.itemMisplaced() && t.blueprint == null && storable[t.item.ordinal] -> ActionType.HAUL
+                t.corpse != 0 && t.zone != ZoneType.MORGUE.ordinal && morgue -> ActionType.HAUL_CORPSE
                 t.grimy && Grime.needsCleaning(world, t) && (t.fire > 0 || dCamp < 40f) -> ActionType.CLEAN
                 t.thing >= 0 && (!t.stockpile || !t.takesThings()) && thingStore && world.thing(t.thing)?.let { it.placed || it.owner >= 0 } == false -> ActionType.HAUL
                 else -> continue
@@ -664,7 +681,8 @@ object Ai {
                     if (t.fire > 0) sc += 70f
                 }
                 ActionType.DIG -> if (t.designation == Designation.NONE) sc -= 6f
-                ActionType.HAUL -> sc -= 12f
+                ActionType.HAUL -> sc -= if (t.item == CarryKind.GARBAGE) 6f else 12f
+                ActionType.HAUL_CORPSE -> sc += 16f
                 else -> {}
             }
             val d = hypot(ix(i) + 0.5f - p.x, iy(i) + 0.5f - p.y) + 5f * abs(iz(i) - p.z)
@@ -860,6 +878,10 @@ object Ai {
                 }
             }
             ActionType.FIGHT, ActionType.BEING_TREATED, ActionType.DOWNED -> {}
+            ActionType.RECOVER -> recover(world, p, a)
+            ActionType.CARRY -> carryPatient(world, p, a)
+            ActionType.HAUL_CORPSE -> haulCorpse(world, p, a)
+            ActionType.INTERVENE -> stepIn(world, p, a)
         }
     }
 
@@ -1121,7 +1143,7 @@ object Ai {
     private fun haul(world: World, p: Person, a: Action) {
         val t = world.tiles[a.target]
         if (t.itemCount <= 0 && t.thing >= 0) { haulThing(world, p, a); return }
-        if (t.itemCount <= 0 || (t.stockpile && t.takes(t.item))) { world.cancelAction(p); return }
+        if (t.itemCount <= 0 || !t.itemMisplaced()) { world.cancelAction(p); return }
         if (p.carry != CarryKind.NONE) { dropCarry(world, p); return }
         if (!walkTo(world, p, a, a.target, false)) return
         val k = t.item; val q = t.itemQuality
@@ -1312,11 +1334,109 @@ object Ai {
         if (!Grime.needsCleaning(world, t)) { world.cancelAction(p); return }
         t.reservedBy = p.id
         if (a.stage == 0) {
-            if (walkTo(world, p, a, a.target, t.fire > 0)) { a.stage = 1; a.timer = 0; a.duration = Grime.cleanTicks(p, t) }
+            if (walkTo(world, p, a, a.target, t.fire > 0)) {
+                a.stage = 1; a.timer = 0
+                a.duration = (Grime.cleanTicks(p, t) / (if (t.fire > 0) 1f else ToolNeed.speed(world, p, ThingKind.MOP))).toInt().coerceAtLeast(6)
+            }
             return
         }
         if (t.fire > 0) { p.say(world, "Put it out!", 20) }
-        if (++a.timer >= a.duration) { Grime.cleaned(world, p, t, a.target); world.cancelAction(p) }
+        if (++a.timer >= a.duration) { Grime.cleaned(world, p, t, a.target); if (t.fire <= 0) ToolNeed.wear(world, p, ThingKind.MOP, 0.01f); world.cancelAction(p) }
+    }
+
+    // ================================================================ wounded, bodies, tools, fights
+
+    /** Before a job that needs a tool: fetch one if the worker has none and the colony has one. */
+    private fun withTool(world: World, p: Person, act: Action): Action? {
+        val kind = ToolNeed.kindFor(world, act.type, act.target) ?: return reserve(world, p, act)
+        if (ToolNeed.held(world, p, kind) != null) return reserve(world, p, act)
+        val src = ToolNeed.source(world, p, kind)
+        if (src != null && Inventory.canTake(world, p, src)) {
+            p.say(world, "Need a ${kind.label}.", 30)
+            return reserve(world, p, Action(ActionType.EQUIP, src.tile))
+        }
+        if (src == null) {
+            Notices.post(world, NoticeKind.TOOL, "No ${kind.label} in stock: ${p.name} has to ${ToolNeed.verb(kind)} bare-handed", p.tile, key = "tool-${kind.name}", lifetime = 1500)
+        }
+        return reserve(world, p, act)
+    }
+
+    /** Lying in a bed, usually in the medical bay, until well enough to get up. */
+    private fun recover(world: World, p: Person, a: Action) {
+        if (a.stage == 0) {
+            if (a.target >= 0 && !walkTo(world, p, a, a.target, false)) return
+            a.stage = 1; a.timer = 0
+            p.path = null
+            return
+        }
+        a.timer++
+        p.path = null
+        if (Care.recovered(p) || a.timer > 4 * TICKS_PER_DAY) {
+            if (a.timer > 240 && a.target >= 0 && world.tiles[a.target].zone == ZoneType.MEDICAL.ordinal) p.remember(world, MemoryKind.NURSED)
+            if (Care.recovered(p)) world.log("${p.name} is well enough to get up.", LogKind.BODY)
+            p.recoverEnd = world.tick
+            world.cancelAction(p)
+        }
+    }
+
+    /** Carry a collapsed person to a bed. */
+    private fun carryPatient(world: World, p: Person, a: Action) {
+        val pt = world.person(a.person)
+        if (pt == null || pt.body.dead || (a.stage == 0 && !pt.body.downed)) { world.cancelAction(p); return }
+        if (a.stage == 0) {
+            if (!walkTo(world, p, a, pt.tile, true)) return
+            val bed = Care.bedFor(world, pt)
+            if (bed < 0) { world.cancelAction(p); return }
+            a.aux = bed; pt.carriedBy = p.id + 1; a.stage = 1; p.path = null
+            p.say(world, "I've got you.", 30)
+            return
+        }
+        if (pt.carriedBy != p.id + 1) { world.cancelAction(p); return }
+        pt.x = p.x + 0.12f; pt.y = p.y; pt.z = p.z; pt.prevX = pt.x; pt.prevY = pt.y
+        if (!walkTo(world, p, a, a.aux, false)) return
+        pt.x = ix(a.aux) + 0.5f; pt.y = iy(a.aux) + 0.5f; pt.z = iz(a.aux); pt.prevX = pt.x; pt.prevY = pt.y
+        pt.carriedBy = 0
+        world.log("${p.name} laid ${pt.name} on ${if (world.tiles[a.aux].zone == ZoneType.MEDICAL.ordinal) "a bed in the medical bay" else "a bed"}.", LogKind.BODY)
+        world.cancelAction(p)
+    }
+
+    /** Move a dead body to the morgue. */
+    private fun haulCorpse(world: World, p: Person, a: Action) {
+        if (a.stage == 0) {
+            val t = world.tiles[a.target]
+            if (t.corpse == 0) { world.cancelAction(p); return }
+            t.reservedBy = p.id
+            if (p.carry != CarryKind.NONE || p.carryThing >= 0) { dropCarry(world, p); return }
+            if (!walkTo(world, p, a, a.target, false)) return
+            val spot = Zones.morgueSpot(world, p.tile)
+            if (spot < 0) { world.cancelAction(p); return }
+            p.carryBody = t.corpse; t.corpse = 0
+            a.aux = spot; a.stage = 1; p.path = null
+            p.remember(world, MemoryKind.SAW_BODY, scale = 0.5f)
+            return
+        }
+        if (p.carryBody == 0) { world.cancelAction(p); return }
+        if (!walkTo(world, p, a, a.aux, false)) return
+        val t = world.tiles[a.aux]
+        if (t.corpse != 0 || t.zone != ZoneType.MORGUE.ordinal) {
+            val spot = Zones.morgueSpot(world, p.tile)
+            if (spot < 0) { world.cancelAction(p); return }
+            a.aux = spot; p.path = null; return
+        }
+        t.corpse = p.carryBody; p.carryBody = 0
+        world.cancelAction(p)
+    }
+
+    /** Run to a fight and try to break it up. */
+    private fun stepIn(world: World, p: Person, a: Action) {
+        val f = world.fights.firstOrNull { it.a == a.person || it.b == a.person }
+        val tgt = world.person(a.person)
+        if (f == null || tgt == null || ++a.timer > 260) { world.cancelAction(p); return }
+        if (Social.dist(p, tgt) > 1.9f) { walkTo(world, p, a, tgt.tile, true); return }
+        a.stage++
+        if (a.stage % 12 == 1) {
+            if (Combat.intervene(world, p, f) || a.stage > 40) world.cancelAction(p)
+        }
     }
 
     private fun research(world: World, p: Person, a: Action) {

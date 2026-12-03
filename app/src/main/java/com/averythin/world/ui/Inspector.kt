@@ -6,6 +6,9 @@ import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.averythin.world.sim.Bonds
+import com.averythin.world.sim.Body
+import com.averythin.world.sim.Care
+import com.averythin.world.sim.Zones
 import com.averythin.world.sim.Composure
 import com.averythin.world.sim.Substances
 import com.averythin.world.sim.Roles
@@ -252,6 +255,31 @@ class Inspector(
         if (kids.isNotEmpty()) line(into, "Children here: " + kids.joinToString { "${it.name} (${it.age})" }, Palette.TEXT_DIM, 12f, 1f)
     }
 
+    /** One line per body part: its condition, anything wrong with it, and what has been lost for good. */
+    private fun limb(into: LinearLayout, b: Body, part: BodyPart, name: String, fingers: Int = 0, toes: Int = 0) {
+        if (b.isMissing(part)) {
+            val what = when (part) { BodyPart.LEFT_EYE, BodyPart.RIGHT_EYE -> "lost"; BodyPart.NOSE, BodyPart.LEFT_EAR, BodyPart.RIGHT_EAR, BodyPart.PRIVATES -> "lost"; BodyPart.HEAD -> "gone"; else -> "gone" }
+            line(into, "$name — $what", Palette.BAD, 13f, 2f)
+            return
+        }
+        val inj = b.injuries.filter { it.part == part && it.type != InjuryType.STUMP }
+        val e = b.efficiency(part)
+        val lostDigits = if (fingers > 0) "$fingers of 5 fingers lost" else if (toes > 0) "$toes of 5 toes lost" else null
+        if (inj.isEmpty() && lostDigits == null) { line(into, "$name — sound", Palette.TEXT_DIM, 12f, 1f); return }
+        val col = when { e > 0.9f -> Palette.OK; e > 0.6f -> Palette.OK; else -> Palette.BAD }
+        line(into, "$name — ${when { e > 0.9f -> "hurt"; e > 0.6f -> "damaged"; e > 0.3f -> "badly damaged"; else -> "crippled" }}${if (lostDigits != null) " · $lostDigits" else ""}", col, 13f, 2f)
+        for (i in inj.sortedByDescending { it.severity }) {
+            val tags = ArrayList<String>()
+            if (i.bleedsNow) tags.add("bleeding")
+            if (i.stitched) tags.add("stitched") else if (i.tended) tags.add("bandaged")
+            if (i.type == InjuryType.CUT && i.deep && !i.stitched) tags.add("needs stitches")
+            if (i.type == InjuryType.FRACTURE) tags.add(if (i.boneSet) "set" else "not set")
+            val sev = when { i.severity > 12 -> "severe"; i.severity > 5 -> "moderate"; else -> "minor" }
+            val kind = when (i.type) { InjuryType.CUT -> if (i.deep) "Deep cut" else "Minor cut"; InjuryType.BRUISE -> "Bruise"; InjuryType.STAB -> "Stab wound"; InjuryType.FRACTURE -> "Broken bone"; else -> i.type.label }
+            line(into, "    $kind — $sev${if (tags.isEmpty()) "" else " (" + tags.joinToString() + ")"}", if (i.bleedsNow || i.severity > 12) Palette.BAD else Palette.TEXT, 12f, 0f)
+        }
+    }
+
     private fun health(into: LinearLayout, world: World, p: Person) {
         val b = p.body
         val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
@@ -273,25 +301,32 @@ class Inspector(
         row.addView(caps, lp(0, WRAP, 1f))
         into.add(row)
 
-        header(into, "INJURIES")
-        if (b.injuries.isEmpty()) line(into, "None. Healthy.", Palette.TEXT_DIM)
-        for (inj in b.injuries.sortedByDescending { it.severity }) {
-            val tags = ArrayList<String>()
-            if (inj.bleedsNow) tags.add("bleeding")
-            if (inj.stitched) tags.add("stitched") else if (inj.tended) tags.add("bandaged")
-            if (inj.type == InjuryType.FRACTURE) tags.add(if (inj.boneSet) "set" else "not set")
-            val sev = when { inj.severity > 12 -> "severe"; inj.severity > 5 -> "moderate"; else -> "minor" }
-            line(into, "• ${inj.describe()} — $sev${if (tags.isEmpty()) "" else " (" + tags.joinToString() + ")"}",
-                if (inj.bleedsNow || inj.severity > 12) Palette.BAD else Palette.TEXT, 13f)
-            line(into, "   from ${inj.cause}", Palette.TEXT_DIM, 11f, 0f)
+        // Blood, in litres, for managing blood loss.
+        header(into, "BLOOD")
+        val per = b.bleedingPerHour() * 5f
+        line(into, "${"%.1f".format(b.litres)} L of about 5 L — ${b.bloodState()}", if (b.blood < 0.65f) Palette.BAD else if (b.blood < 0.92f) Palette.OK else Palette.GOOD, 13f)
+        barRow(into, "Blood", b.blood.coerceIn(0f, 1f), Palette.level(b.blood), "${(b.blood * 100).toInt()}%")
+        if (per > 0.001f) line(into, "Losing ${"%.2f".format(per)} L an hour" + (if (b.blood > 0.05f) " — about ${"%.1f".format(((b.blood - 0.3f).coerceAtLeast(0f) * 5f) / per)} hours until critical" else ""), Palette.BAD, 12f)
+        else line(into, "Not bleeding.", Palette.TEXT_DIM, 12f)
+        if (Care.severe(p)) line(into, if (Zones.freeMedicalBed(world, p) >= 0) "Badly hurt: needs a medical bed." else "Badly hurt: needs a bed to rest in (no free medical bed).", Palette.BAD, 12f)
+
+        header(into, "LIMBS AND ORGANS")
+        limb(into, b, BodyPart.HEAD, "Head"); limb(into, b, BodyPart.LEFT_EYE, "Left eye"); limb(into, b, BodyPart.RIGHT_EYE, "Right eye")
+        limb(into, b, BodyPart.NOSE, "Nose"); limb(into, b, BodyPart.LEFT_EAR, "Left ear"); limb(into, b, BodyPart.RIGHT_EAR, "Right ear")
+        limb(into, b, BodyPart.NECK, "Neck"); limb(into, b, BodyPart.TORSO, "Torso"); limb(into, b, BodyPart.PRIVATES, "Privates")
+        limb(into, b, BodyPart.LEFT_ARM, "Left arm"); limb(into, b, BodyPart.LEFT_HAND, "Left hand", fingers = b.fingersL)
+        limb(into, b, BodyPart.RIGHT_ARM, "Right arm"); limb(into, b, BodyPart.RIGHT_HAND, "Right hand", fingers = b.fingersR)
+        limb(into, b, BodyPart.LEFT_LEG, "Left leg"); limb(into, b, BodyPart.LEFT_FOOT, "Left foot", toes = b.toesL)
+        limb(into, b, BodyPart.RIGHT_LEG, "Right leg"); limb(into, b, BodyPart.RIGHT_FOOT, "Right foot", toes = b.toesR)
+        val organs = listOf(BodyPart.BRAIN, BodyPart.HEART, BodyPart.LEFT_LUNG, BodyPart.RIGHT_LUNG, BodyPart.LIVER, BodyPart.STOMACH)
+        if (organs.any { b.isMissing(it) || b.damageOn(it) > 0.1f }) {
+            header(into, "ORGANS")
+            for (o in organs) if (b.isMissing(o) || b.damageOn(o) > 0.1f) limb(into, b, o, o.label.replaceFirstChar { it.uppercase() })
         }
-        if (b.missing.isNotEmpty()) {
-            header(into, "MISSING")
-            line(into, b.missing.joinToString { it.label }, Palette.BAD)
-        }
-        if (b.scars.isNotEmpty()) {
-            header(into, "SCARS")
-            line(into, b.scars.joinToString(" · "), Palette.TEXT_DIM, 12f)
+        if (b.marks.isNotEmpty() || b.scars.isNotEmpty()) {
+            header(into, "SCARS AND MARKS")
+            for (m in b.marks) line(into, "• ${m.text.replaceFirstChar { it.uppercase() }} (${m.part.label})", Palette.TEXT_DIM, 12.5f, 1f)
+            if (b.marks.isEmpty()) line(into, b.scars.joinToString(" · "), Palette.TEXT_DIM, 12f)
         }
 
         p.illness?.let { ill ->
