@@ -35,6 +35,9 @@ class Party(
     var lastMusic = 0L
     var invited = 0
     var moodAtStart = 0f
+    var wedding: IntArray? = null     // the two being married, if this is a wedding
+    var ceremony = false
+    var ceremonyTries = 0
     val fed: Int get() = ate.size
 
     companion object { private const val serialVersionUID = 1L }
@@ -61,7 +64,7 @@ object Festival {
 
     // ------------------------------------------------------------ who can come
 
-    private fun fit(w: World, p: Person): Boolean =
+    fun fit(w: World, p: Person): Boolean =
         p.age >= 3 && !p.asleep && !p.body.downed && !p.sulking && p.body.moving >= 0.4f &&
             p.need(Need.HUNGER) > 0.15f && p.need(Need.ENERGY) > 0.2f && p.need(Need.WARMTH) > 0.3f &&
             (p.illness?.severity ?: 0f) < 0.5f && p.action?.type != ActionType.LABOUR &&
@@ -172,6 +175,7 @@ object Festival {
             if (t == ActionType.IDLE || t == ActionType.WANDER || t == ActionType.EXPLORE || t == ActionType.RELAX_FIRE) w.cancelAction(p)
         }
         val here = w.people.filter { it.id in f.attendees && it.action?.type == ActionType.FESTIVAL && it.action?.stage != 0 }
+        if (f.wedding != null && !f.ceremony) Family.ceremony(w, f, here)
         // Make sure those who are free get the party going.
         val musicOk = f.musician >= 0 && w.person(f.musician)?.action?.let { it.type == ActionType.PLAY && w.thing(it.aux)?.kind?.music == true } == true
         if (!musicOk) {

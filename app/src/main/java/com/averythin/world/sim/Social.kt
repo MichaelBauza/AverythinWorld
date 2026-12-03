@@ -195,6 +195,7 @@ object Social {
                     rab.flirts++; rba.flirts++
                     if (!rab.partner && rab.flirts >= 3 && rab.opinion > 55 && rba.opinion > 55 && rab.familiarity > 0.45f) {
                         rab.partner = true; rba.partner = true
+                        rab.partnerSince = world.tick; rba.partnerSince = world.tick
                         a.remember(world, MemoryKind.FELL_IN_LOVE, b.id); b.remember(world, MemoryKind.FELL_IN_LOVE, a.id)
                         world.log("${a.name} and ${b.name} have fallen in love!", LogKind.SOCIAL)
                         world.chronicle("${a.name} and ${b.name} fell in love.", 2, listOf(a, b), 4f)

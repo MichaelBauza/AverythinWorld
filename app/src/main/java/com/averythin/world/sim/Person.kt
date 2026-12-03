@@ -224,6 +224,8 @@ class Person(
     var lastBirthTick = -1000000L
     var childrenBorn = 0
     var genes: Genes? = null            // fertility, height, eyes and inherited conditions; made on first need so old saves load
+    var godparents: ArrayList<Int>? = null   // adults the parents chose to watch over this child
+    var guardian = 0                    // who took in an orphan (their id + 1); 0 for none
     var cribId = 0                      // a baby's crib (thing id + 1); 0 for none
     var lastNight = -1000000L           // the last night spent with a partner
     var birthWeight = 3.3f

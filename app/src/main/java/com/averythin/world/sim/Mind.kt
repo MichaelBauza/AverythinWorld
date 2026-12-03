@@ -238,7 +238,14 @@ enum class MemoryKind(
     NO_THRONE("Has no throne", "A ruler with no throne. It is a little shameful.", -3f, Emotion.STRESS, 30f, 1),
     INTIMATE("Spent the night with {who}", "Being close to {who} is the best part of the day.", 5f, Emotion.JOY, 20f, 1, 2f, true),
     BORN_DEFECT("Child born with {what}", "My child was born with {what}. I only want them to be all right.", -12f, Emotion.SADNESS, 160f, 1),
-    CRIB_BABY("Laid the baby in a crib", "The little one sleeps safe in a proper crib.", 3f, Emotion.JOY, 24f, 1);
+    CRIB_BABY("Laid the baby in a crib", "The little one sleeps safe in a proper crib.", 3f, Emotion.JOY, 24f, 1),
+    ENGAGED("Got engaged to {who}", "I'm going to marry {who}!", 14f, Emotion.JOY, 120f, 1, 8f, true),
+    WEDDING("Married {who}", "I'm married to {who}. What a day that was.", 28f, Emotion.JOY, 480f, 1, 12f, true),
+    WEDDING_GUEST("Went to a wedding", "It was a lovely wedding.", 6f, Emotion.JOY, 24f, 1),
+    PROPOSAL_REFUSED("{who} said no", "I asked {who} to marry me, and {who} said no.", -14f, Emotion.SADNESS, 120f, 1, -6f, true),
+    BECAME_GODPARENT("Chosen as godparent to {what}", "I'm {what}'s godparent. I will look out for them.", 8f, Emotion.JOY, 160f, 1),
+    ADOPTED_CHILD("Took in {what}", "{what} is mine to look after now.", 12f, Emotion.JOY, 240f, 2),
+    WAS_ADOPTED("Taken in by {who}", "{who} took me in. I am not alone.", 10f, Emotion.JOY, 200f, 1, 15f, true);
 
     fun fill(s: String, who: String, what: String): String = s.replace("{who}", who).replace("{what}", what)
 }
@@ -277,6 +284,10 @@ class Relation(
     var friendFlag = false
     var rivalFlag = false
     var flirts = 0
+    var engaged = false     // promised to marry; the wedding is planned
+    var married = false
+    var partnerSince = 0L   // when they became a couple (0 for couples from before)
+    var lastProposal = -1000000L
 
     fun label(): String = if (kin.isNotEmpty()) kin.replaceFirstChar { it.uppercase() } + baseLabel().let { if (it == "Acquaintance" || it == "Stranger" || it == "Partner") "" else " · $it" } else baseLabel()
 

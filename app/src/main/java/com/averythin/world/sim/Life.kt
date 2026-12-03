@@ -472,6 +472,7 @@ object Life {
             o.relations[baby.id] = r
             if (kin) baby.relations[o.id]?.let { it.opinion = 70f; it.familiarity = 0.9f }
         }
+        Family.chooseGodparents(world, baby, mother, father)
         for (o in world.people) if (o !== baby && o !== mother && o !== father && !o.asleep && Social.dist(o, mother) < 14f && o.age >= 13)
             o.remember(world, MemoryKind.BABY_WELL, scale = 0.6f)
         return baby
@@ -491,10 +492,10 @@ object Life {
             if (low > 0.68f) continue
             if (world.tick - c.tendedTick < 90) continue
             if (Social.dist(p, c) > 45f) continue
-            val parent = c.motherId == p.id || c.fatherId == p.id
+            val parent = c.motherId == p.id || c.fatherId == p.id || c.guardian == p.id + 1
             val someoneElse = world.people.any { it !== p && it.action?.type == ActionType.TEND_CHILD && it.action?.person == c.id }
             if (someoneElse && !parent) continue
-            var u = (1f - low) * (1f - low) * 110f + 40f + (if (parent) 28f else 0f) + (if (c.motherId == p.id) 8f else 0f)
+            var u = (1f - low) * (1f - low) * 110f + 40f + (if (parent) 28f else 0f) + (if (c.godparents?.contains(p.id) == true) 10f else 0f) + (if (c.motherId == p.id) 8f else 0f)
             u -= Social.dist(p, c) * 0.4f
             if (u > bestU) { bestU = u; best = c }
         }
@@ -537,7 +538,7 @@ object Life {
     /** Is a little one of theirs crying for them? (wakes a sleeping parent) */
     fun babyCalls(world: World, p: Person): Boolean {
         if (p.age < 13) return false
-        return world.people.any { c -> c.age < 3 && (c.motherId == p.id || c.fatherId == p.id) && c.need(Need.HUNGER) < 0.25f &&
+        return world.people.any { c -> c.age < 3 && (c.motherId == p.id || c.fatherId == p.id || c.guardian == p.id + 1) && c.need(Need.HUNGER) < 0.25f &&
             world.tick - c.tendedTick > 90 }
     }
 
@@ -593,5 +594,6 @@ object Life {
         }
         // Couples spend the night together; a woman who is ovulating may conceive.
         Genetics.nightly(world)
+        Family.daily(world)
     }
 }

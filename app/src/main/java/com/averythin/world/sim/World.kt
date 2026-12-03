@@ -152,6 +152,7 @@ class World(val seed: Long) : Serializable {
     var rainedToday = false
     var spoiledToday = 0
     var festival: Party? = null
+    var weddingList: ArrayList<WeddingPlan>? = null
     var festivalHistory: ArrayList<FestivalRecord>? = null
     var festivalsOff = false
     var bondState: BondState? = null
@@ -269,6 +270,7 @@ class World(val seed: Long) : Serializable {
     private fun hourly() {
         Beasts.hourly(this)
         Festival.hourly(this)
+        Family.hourly(this)
         Inventory.hourly(this)
         Bonds.hourly(this)
         Grime.hourly(this)

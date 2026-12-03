@@ -134,6 +134,7 @@ class Inspector(
             header(into, "BODY")
             line(into, "Pain ${(b.pain * 100).toInt()}% · Blood ${(b.blood * 100).toInt()}% · see Health tab", if (b.pain > 0.3f || b.blood < 0.7f) Palette.BAD else Palette.TEXT_DIM, 12f)
         }
+        if (p.age < 13) into.add(ctx.chip("Choose a godparent", false) { askGodparent(world, p) }, 18f)
         into.add(ctx.chip("Exile from the colony", false) { onExile(p) }.apply { background = ctx.pixelButton(true, Palette.BAD) }, 18f)
     }
 
@@ -253,10 +254,31 @@ class Inspector(
         val mum = world.person(p.motherId); val dad = world.person(p.fatherId)
         if (p.age < 18 && (mum != null || dad != null))
             line(into, "Child of " + listOfNotNull(mum?.name, dad?.name).joinToString(" and "), Palette.TEXT_DIM, 12f, 1f)
-        val kids = world.people.filter { it.motherId == p.id || it.fatherId == p.id }
+        val kids = world.people.filter { it.motherId == p.id || it.fatherId == p.id || it.guardian == p.id + 1 }
         if (kids.isNotEmpty()) line(into, "Children here: " + kids.joinToString { "${it.name} (${it.age})" }, Palette.TEXT_DIM, 12f, 1f)
+        familyLines(into, world, p)
         for ((txt, bad) in com.averythin.world.sim.Genetics.summary(world, p)) line(into, txt, if (bad) Palette.BAD else Palette.TEXT_DIM, 12f, 1f)
         if (p.age < 3) line(into, if (com.averythin.world.sim.Cribs.of(world, p) != null) "Sleeps in a crib" else "No crib yet — sleeps on the ground", Palette.TEXT_DIM, 12f, 1f)
+    }
+
+    private fun familyLines(into: LinearLayout, world: World, p: Person) {
+        val fam = com.averythin.world.sim.Family
+        fam.spouse(world, p)?.let { line(into, "Married to ${it.name}", 0xFFE88AB4.toInt(), 12f, 1f) }
+            ?: fam.fiance(world, p)?.let { line(into, "Engaged to ${it.name}", 0xFFE88AB4.toInt(), 12f, 1f) }
+        fam.guardianOf(world, p)?.let { line(into, "Taken in by ${it.name}", Palette.TEXT_DIM, 12f, 1f) }
+        val gods = p.godparents?.mapNotNull { world.person(it)?.name }.orEmpty()
+        if (gods.isNotEmpty()) line(into, "Godparent${if (gods.size > 1) "s" else ""}: ${gods.joinToString(" and ")}", Palette.TEXT_DIM, 12f, 1f)
+        val godKids = world.people.filter { it.godparents?.contains(p.id) == true }
+        if (godKids.isNotEmpty()) line(into, "Godparent to ${godKids.joinToString { it.name }}", Palette.TEXT_DIM, 12f, 1f)
+    }
+
+    private fun askGodparent(world: World, child: Person) {
+        val cands = com.averythin.world.sim.Family.candidates(world, child).sortedBy { it.name }
+        if (cands.isEmpty()) return
+        PixelDialog(ctx).title("Godparent for ${child.name}")
+            .message("Who should watch over ${child.name}?")
+            .items(cands.map { it.name }) { which -> com.averythin.world.sim.Family.appoint(world, child, cands[which]); onRefresh() }
+            .negative("Cancel").show()
     }
 
     /** One line per body part: its condition, anything wrong with it, and what has been lost for good. */
