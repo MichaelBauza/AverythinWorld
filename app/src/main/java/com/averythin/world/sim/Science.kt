@@ -124,3 +124,45 @@ object Progress {
         }
     }
 }
+
+
+/** Progress left on a job when someone is pulled away: chopping, mining, digging, crafting and the like pick up where they left off. */
+class SavedWork(val f: Float, val tick: Long, val tile: Int, val type: ActionType) : Serializable {
+    companion object { private const val serialVersionUID = 1L }
+}
+
+object Resume {
+    private val kinds = setOf(
+        ActionType.CHOP, ActionType.MINE, ActionType.DECONSTRUCT, ActionType.DIG, ActionType.BUTCHER, ActionType.HARVEST,
+        ActionType.SOW, ActionType.REAP, ActionType.CLEAN, ActionType.COOK, ActionType.CRAFT
+    )
+    private const val KEEP = 2L * TICKS_PER_DAY
+
+    private fun key(a: Action): Long =
+        (a.type.ordinal.toLong() shl 40) or ((a.recipe.hashCode().toLong() and 0xFFFFL) shl 20) or a.target.toLong()
+
+    private fun working(a: Action): Boolean =
+        a.duration > 0 && a.target >= 0 && (if (a.type == ActionType.COOK || a.type == ActionType.CRAFT) a.stage == 3 else a.stage == 1)
+
+    /** Call after a person's action has run this tick. */
+    fun after(w: World, p: Person, a: Action) {
+        if (a.type !in kinds || a.target < 0) return
+        var m = w.workSaved
+        val k = key(a)
+        if (p.action === a && working(a)) {
+            if (m == null) { m = HashMap(); w.workSaved = m }
+            if (!a.resumed) {
+                a.resumed = true
+                val s = m[k]
+                if (s != null && w.tick - s.tick < KEEP) {
+                    val t = (s.f * a.duration).toInt()
+                    if (t > a.timer && t < a.duration) a.timer = t
+                }
+            }
+            m[k] = SavedWork((a.timer.toFloat() / a.duration).coerceIn(0f, 1f), w.tick, a.target, a.type)
+        } else if (m != null && a.resumed && a.duration > 0 && a.timer >= a.duration) {
+            m.remove(k)
+        }
+        if (m != null && w.tick % 600L == 0L && m.size > 50) m.values.removeAll { w.tick - it.tick >= KEEP }
+    }
+}

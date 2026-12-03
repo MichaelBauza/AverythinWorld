@@ -24,6 +24,7 @@ import com.averythin.world.sim.Tile
 import com.averythin.world.sim.MIN_Z
 import com.averythin.world.sim.GROUND
 import com.averythin.world.sim.LEVEL_TILES
+import com.averythin.world.sim.TICKS_PER_DAY
 import com.averythin.world.sim.canDigDown
 import com.averythin.world.sim.iz
 import com.averythin.world.sim.onLevel
@@ -894,6 +895,20 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                 text.textSize = max(context.dp(9f), ts * 0.26f)
                 text.color = 0xFFFFFFFF.toInt()
                 c.drawText("$name ${(f * 100).toInt()}%", cx, top - bh * 0.5f, text)
+            }
+        }
+        // Jobs someone walked away from keep their progress: a dim bar shows how far along they are.
+        w.workSaved?.values?.let { saved ->
+            for (s in saved) {
+                if (iz(s.tile) != lv || s.f < 0.03f || w.tick - s.tick > 2L * TICKS_PER_DAY || s.tile in seen) continue
+                if (w.people.any { it.action?.target == s.tile && it.action?.type == s.type }) continue
+                val cx = sx(ix(s.tile) + 0.5f)
+                val top = sy(iy(s.tile).toFloat()) - bh * 1.6f
+                if (cx < -ts || cx > width + ts || top < -ts || top > height + ts) continue
+                rect.set(cx - bw / 2f - 1f, top - 1f, cx + bw / 2f + 1f, top + bh + 1f)
+                paint.color = 0x66000000; c.drawRoundRect(rect, bh, bh, paint)
+                rect.set(cx - bw / 2f, top, cx - bw / 2f + bw * s.f.coerceIn(0.03f, 1f), top + bh)
+                paint.color = 0x88F2994A.toInt(); c.drawRoundRect(rect, bh / 2f, bh / 2f, paint)
             }
         }
     }

@@ -153,6 +153,7 @@ class World(val seed: Long) : Serializable {
     @Transient var coalFaces: IntArray? = null
     @Transient var coalAt = 0L
     @Transient var hotList: IntArray? = null
+    var workSaved: HashMap<Long, SavedWork>? = null
     @Transient var hotAt = 0L
     var rainedToday = false
     var spoiledToday = 0

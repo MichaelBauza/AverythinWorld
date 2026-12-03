@@ -81,6 +81,7 @@ class Action(
     var auxF = 0f
     var recipe = ""        // what is being crafted
     var fetched: IntArray? = null   // materials already taken for a craft job
+    var resumed = false    // already picked up any progress left on this job
 
     companion object { private const val serialVersionUID = 3L }
 }

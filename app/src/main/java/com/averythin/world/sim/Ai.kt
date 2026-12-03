@@ -64,7 +64,7 @@ object Ai {
             decide(world, p)
             a = p.action
         }
-        if (a != null) execute(world, p, a)
+        if (a != null) { execute(world, p, a); Resume.after(world, p, a) }
     }
 
     private fun needsTick(world: World, p: Person) {
