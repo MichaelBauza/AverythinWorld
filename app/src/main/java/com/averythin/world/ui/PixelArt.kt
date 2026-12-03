@@ -211,10 +211,11 @@ class PixelArt(private val p: Paint) {
             val g = hs(i * 5 + row)
             px(c, l, t, 0, gy, if (g % 2 == 0) 0x12FFFFFF else 0x10000000, np, 4)
             px(c, l, t, 0, gy + 4, 0x30000000, np, 1)
-            val jx = 2 + g % (np - 4)
+            val jx = 3 + g % (np - 7)
             px(c, l, t, jx, gy, 0x28000000, 1, 4)
             px(c, l, t, jx + 1, gy + 1, 0x22FFFFFF)
-            px(c, l, t, 1, gy + 2, 0x38000000); px(c, l, t, np - 2, gy + 2, 0x38000000)
+            // Nails sit near the ends of each plank, where it meets the next one.
+            px(c, l, t, jx - 2, gy + 2, 0x44000000); px(c, l, t, jx + 3, gy + 2, 0x44000000)
             gy += 5; row++
         }
     }

@@ -186,7 +186,7 @@ fun describeTile(w: World, i: Int): TileInfo {
         }
         t.terrain == Terrain.WATER -> { title = "Water"; lines.add("People come here to wash.") }
         else -> {
-            title = t.terrain.label; if (t.floored) lines.add("Wood floor.")
+            if (t.floored) { title = "Wood floor"; lines.add("Boards laid over the ${t.terrain.label.lowercase()}.") } else title = t.terrain.label
             if (t.terrain == Terrain.SAND) {
                 lines.add("Sand can be dug and fired into glass.")
                 if (t.designation == Designation.DIG) actions.add(TileAction("Unmark", Icon.CANCEL) { t.designation = Designation.NONE })

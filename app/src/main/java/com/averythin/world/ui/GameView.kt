@@ -1660,38 +1660,68 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
     private val flagPath = android.graphics.Path()
     private var festShown = -1L
 
+    /** The room whose roof covers this tile: a room tile itself, or a wall or door tile that closes one in. */
+    private fun roofRoom(w: World, x: Int, y: Int): Int {
+        if (!inMap(x, y)) return -1
+        val t = w.tiles[idx(x, y, lv)]
+        if (t.room >= 0) return t.room
+        if (!t.isWallLike) return -1
+        for (dy in -1..1) for (dx in -1..1) {
+            if (dx == 0 && dy == 0) continue
+            val nx = x + dx; val ny = y + dy
+            if (!inMap(nx, ny)) continue
+            val r = w.tiles[idx(nx, ny, lv)].room
+            if (r >= 0) return r
+        }
+        return -1
+    }
+
     private fun drawRoofs(c: Canvas, w: World, x0: Int, y0: Int, x1: Int, y1: Int, ts: Float) {
+        val np = pa.grid(ts)
         for (y in y0..y1) for (x in x0..x1) {
-            val i = idx(x, y, lv); val t = w.tiles[i]
-            if (t.room < 0) continue
-            val a = roofAlpha[t.room] ?: 1f
+            val rid = roofRoom(w, x, y)
+            if (rid < 0) continue
+            val a = roofAlpha[rid] ?: 1f
             if (a <= 0.01f) continue
-            val room = w.rooms[t.room] ?: continue
+            val room = w.rooms[rid] ?: continue
             val stone = room.stoneShare > 0.5f
             val al = (a * 0xF4).toInt()
             val l = sx(x.toFloat()); val tp = sy(y.toFloat())
             paint.color = ((al shl 24) or (if (stone) 0x6C7078 else 0x7B5334))
             c.drawRect(l, tp, l + ts + 1f, tp + ts + 1f, paint)
-            // Shingle courses run across the whole roof, staggered row by row.
-            val np = pa.grid(ts)
-            val lineA = ((a * 0x38).toInt() shl 24)
-            val hiA = ((a * 0x1C).toInt() shl 24) or 0xFFFFFF
-            var gy = 0; var row = 0
+            // Overlapping shingles: courses of short tiles, each row shifted half a tile, with a shadow under every course.
+            val shadow = ((a * 0x46).toInt() shl 24)
+            val edge = ((a * 0x30).toInt() shl 24)
+            val light = ((a * 0x1C).toInt() shl 24) or 0xFFFFFF
+            val dark = ((a * 0x1C).toInt() shl 24)
+            var gy = 0
             while (gy < np) {
-                pa.px(c, l, tp, 0, gy + 4, lineA, np, 1)
-                pa.px(c, l, tp, 0, gy, hiA, np, 1)
-                val jx = if ((y * 4 + row) % 2 == 0) 3 else 3 + np / 2
-                pa.px(c, l, tp, jx, gy, lineA, 1, 4)
-                gy += 5; row++
+                val rowG = y * np + gy
+                val course = rowG / 4
+                val inCourse = 4 - rowG % 4
+                val h = min(inCourse, np - gy)
+                val shift = if (course % 2 == 0) 0 else 3
+                var gx = 0
+                while (gx < np) {
+                    val col = x * np + gx + shift
+                    val seg = min(6 - col % 6, np - gx)
+                    val shingle = col / 6
+                    val hv = pa.hs(course * 7919 + shingle * 104729) % 4
+                    if (hv == 0) pa.px(c, l, tp, gx, gy, light, seg, h) else if (hv == 1) pa.px(c, l, tp, gx, gy, dark, seg, h)
+                    if (col % 6 == 0) pa.px(c, l, tp, gx, gy, edge, 1, h)
+                    gx += seg
+                }
+                if (rowG % 4 + h == 4) pa.px(c, l, tp, 0, gy + h - 1, shadow, np, 1)
+                gy += h
             }
-            // A darker eave where the roof meets a wall, and a pale ridge down the middle of long spans.
+            // A darker eave on every edge where the roof ends.
             val eave = ((a * 0x55).toInt() shl 24)
             paint.color = eave
             val e = ts * 0.1f
-            if (inMap(x, y - 1) && w.tiles[idx(x, y - 1, lv)].room != t.room) c.drawRect(l, tp, l + ts, tp + e, paint)
-            if (inMap(x, y + 1) && w.tiles[idx(x, y + 1, lv)].room != t.room) c.drawRect(l, tp + ts - e, l + ts, tp + ts, paint)
-            if (inMap(x - 1, y) && w.tiles[idx(x - 1, y, lv)].room != t.room) c.drawRect(l, tp, l + e, tp + ts, paint)
-            if (inMap(x + 1, y) && w.tiles[idx(x + 1, y, lv)].room != t.room) c.drawRect(l + ts - e, tp, l + ts, tp + ts, paint)
+            if (roofRoom(w, x, y - 1) != rid) c.drawRect(l, tp, l + ts, tp + e, paint)
+            if (roofRoom(w, x, y + 1) != rid) c.drawRect(l, tp + ts - e, l + ts, tp + ts, paint)
+            if (roofRoom(w, x - 1, y) != rid) c.drawRect(l, tp, l + e, tp + ts, paint)
+            if (roofRoom(w, x + 1, y) != rid) c.drawRect(l + ts - e, tp, l + ts, tp + ts, paint)
         }
     }
 
