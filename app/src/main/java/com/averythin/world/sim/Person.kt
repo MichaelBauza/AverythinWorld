@@ -163,6 +163,7 @@ class Person(
     var carriedBy = 0                    // someone is carrying this person to a bed (their id + 1)
     var deathTick = 0L
     var recoverEnd = 0L
+    var stuckHours = 0                  // consecutive hours with no way to reach the camp
     var alcoholHabit = 0f                // 0..1: how much they've come to lean on a drink
     var tobaccoHabit = 0f
     var lastDrink = 0L

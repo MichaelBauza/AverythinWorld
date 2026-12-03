@@ -273,6 +273,7 @@ class World(val seed: Long) : Serializable {
         Grime.hourly(this)
         Roles.hourly(this)
         Care.hourly(this)
+        Levels.unstick(this)
         Care.woundWatch(this)
         Notices.stockWatch(this)
         if (tick % (6L * TICKS_PER_HOUR) == 0L) Zones.validate(this)

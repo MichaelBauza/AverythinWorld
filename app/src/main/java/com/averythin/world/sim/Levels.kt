@@ -384,6 +384,44 @@ object Levels {
         }
     }
 
+    /**
+     * Someone sealed into a pocket nobody can reach (a flood that threw them onto an island of floor, a tunnel that
+     * was filled in, a floor torn up under them) works free: after two hours with no route to the camp they dig or
+     * climb their way out and end up at the camp.
+     */
+    fun unstick(w: World) {
+        var ref = -1
+        for (r in 0..4) {
+            for (dy in -r..r) for (dx in -r..r) {
+                if (ref >= 0) break
+                if (maxOf(kotlin.math.abs(dx), kotlin.math.abs(dy)) != r) continue
+                val x = w.campX + dx; val y = w.campY + dy
+                if (!inMap(x, y)) continue
+                val i = idx(x, y, 0)
+                if (w.tiles[i].passable && !w.tiles[i].water) ref = i
+            }
+            if (ref >= 0) break
+        }
+        if (ref < 0) return
+        for (p in ArrayList(w.people)) {
+            if (p.body.dead || p.carriedBy != 0) { p.stuckHours = 0; continue }
+            val route = Pathfinder.find(w, p.tile, ref, false, 30000)
+            if (route != null) { p.stuckHours = 0; continue }
+            if (++p.stuckHours < 2) continue
+            p.stuckHours = 0
+            w.cancelAction(p)
+            p.path = null
+            val spot = neighbourSpot(w, ref)
+            p.x = ix(spot) + 0.5f; p.y = iy(spot) + 0.5f; p.z = iz(spot); p.prevX = p.x; p.prevY = p.y
+            w.log("${p.name} was cut off with no way out, and worked free back to camp.", LogKind.WORLD)
+        }
+    }
+
+    private fun neighbourSpot(w: World, ref: Int): Int {
+        val free = w.neighbours(ref).filter { w.tiles[it].passable && !w.tiles[it].water && w.people.none { o -> o.tile == it } }
+        return free.firstOrNull() ?: ref
+    }
+
     private fun nearestDry(w: World, from: Int): Int {
         val seen = HashSet<Int>()
         val q = ArrayDeque<Int>()
