@@ -503,6 +503,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             }
         }
         if (t.fire > 0) {
+            drawPuffs(c, l + ts * 0.5f, tp + ts * 0.4f, ts, now, i, 1f)
             val cx = l + ts * 0.5f; val cy = tp + ts * 0.6f
             for (k in 0 until 3) {
                 val f = 1f + 0.25f * kotlin.math.sin(now / 80.0 + i * 3 + k * 2).toFloat()
@@ -679,11 +680,12 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                         pa.dot(canvas, cx + ts * 0.2f, cy - ts * 0.12f, 0xFFF6D28B.toInt(), 1, 1)
                     }
                 }
-                Feature.CAMPFIRE -> drawFire(canvas, cx, cy, ts, w.fireLit, now)
+                Feature.CAMPFIRE -> { drawFire(canvas, cx, cy, ts, w.fireLit, now); if (w.fireLit) drawPuffs(canvas, cx, cy - ts * 0.2f, ts, now, i, 0.7f) }
                 Feature.NONE -> {}
             }
             if (shaking) canvas.restore()
             t.structure?.let { drawStructure(canvas, w, i, it, cx, cy, ts, now) }
+            if (t.structure == Structure.HEARTH) drawPuffs(canvas, cx, cy - ts * 0.2f, ts, now, i, 0.55f)
             if (t.itemCount > 0) drawStack(canvas, t.item, t.itemCount, cx, cy, ts)
             if (t.thing >= 0 && t.structure != Structure.CRATE) w.things[t.thing]?.let { drawThing(canvas, it, cx, cy, ts) }
             t.blueprint?.let { bp ->
@@ -1376,6 +1378,19 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             d.drawRoundRect(rect, ts * 0.1f, ts * 0.1f, paint)
             text.color = Color.WHITE
             d.drawText("$n", cx + ts * 0.43f - tw / 2f, cy + ts * 0.38f, text)
+        }
+    }
+
+    /** Grey puffs that drift up and thin out above a flame. */
+    private fun drawPuffs(c: Canvas, cx: Float, cy: Float, ts: Float, now: Long, seed: Int, amount: Float) {
+        for (k in 0 until 3) {
+            val ph = (((now / 14L + seed * 37L + k * 330L) % 1000L).toFloat()) / 1000f
+            val rise = ph * ts * 1.1f
+            val sway = kotlin.math.sin(now / 400.0 + seed + k * 2).toFloat() * ts * 0.12f * ph
+            val r = ts * (0.07f + 0.16f * ph) * (0.6f + 0.4f * amount)
+            val al = ((1f - ph) * 0.55f * amount * 255f).toInt().coerceIn(0, 255)
+            paint.color = (al shl 24) or 0x6A6A6E
+            c.drawCircle(cx + sway + (k - 1) * ts * 0.06f, cy - rise, r, paint)
         }
     }
 

@@ -145,6 +145,13 @@ object Atmosphere {
                 if (s in benches) { add(w, a.smoke, act.target, 0.012f); add(w, a.low, act.target, 0.004f, 1f) }
             }
         }
+        // Open flames smoulder: the campfire, hearths and (a little) torches.
+        if (w.fireLit) { val ct = w.campTile(); add(w, a.smoke, ct, 0.02f); add(w, a.low, ct, 0.004f, 1f) }
+        for (s in Fire.hotList(w)) {
+            val st = w.tiles[s]
+            if (st.structure == Structure.HEARTH) { add(w, a.smoke, s, 0.009f); add(w, a.low, s, 0.002f, 1f) }
+            else if (st.structure == Structure.TORCH && (w.isNight || iz(s) < 0)) add(w, a.smoke, s, 0.002f)
+        }
         // Coal seams breathe out firedamp into any open space beside them.
         if (w.tick % 60L == 0L) seep(w, a)
     }
@@ -504,7 +511,7 @@ object Fire {
 
     // ------------------------------------------------------------ what starts them
 
-    private fun hotList(w: World): IntArray {
+    fun hotList(w: World): IntArray {
         var h = w.hotList
         if (h == null || w.tick - w.hotAt > 100L) {
             val list = ArrayList<Int>()
