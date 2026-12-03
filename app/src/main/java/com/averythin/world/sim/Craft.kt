@@ -272,18 +272,54 @@ object Craft {
 object Gear {
     fun things(world: World, p: Person): List<Thing> = p.gear.mapNotNull { world.thing(it) }
 
+    /** Things the person has put away on purpose (taken off, lowered): they ride in the pack and are not worn or wielded. */
+    fun isStowed(p: Person, id: Int): Boolean = p.stowed?.contains(id) == true
+
+    private fun active(world: World, p: Person): List<Thing> {
+        val st = p.stowed
+        if (st == null || st.isEmpty()) return things(world, p)
+        st.removeAll { it !in p.gear }
+        return p.gear.filter { it !in st }.mapNotNull { world.thing(it) }
+    }
+
+    /** Is [t] one of the things that is worn or wielded right now? */
+    fun inUse(world: World, p: Person, t: Thing): Boolean = t.id in Inventory.equippedIds(world, p)
+
+    /** Can [t] be worn or wielded at all? */
+    fun wearable(t: Thing): Boolean = t.kind.slot != null || (t.kind.cat == ThingCat.WEAPON)
+
+    /** Put [t] away into the pack. False if there is no room for it there. */
+    fun unequip(world: World, p: Person, t: Thing): Boolean {
+        if (!inUse(world, p, t)) return true
+        if (Inventory.free(world, p) <= 0) return false
+        val st = p.stowed ?: ArrayList<Int>().also { p.stowed = it }
+        if (t.id !in st) st.add(t.id)
+        return true
+    }
+
+    /** Wear or wield [t]; whatever it replaces goes into the pack. */
+    fun equip(world: World, p: Person, t: Thing) {
+        val st = p.stowed ?: ArrayList<Int>().also { p.stowed = it }
+        st.remove(t.id)
+        val rivals = things(world, p).filter { o ->
+            o.id != t.id && ((t.kind.slot != null && o.kind.slot == t.kind.slot) ||
+                (t.kind.cat == ThingCat.WEAPON && o.kind.cat == ThingCat.WEAPON && o.kind.ranged == t.kind.ranged))
+        }
+        for (o in rivals) if (o.id !in st) st.add(o.id)
+    }
+
     fun worn(world: World, p: Person, slot: Slot): Thing? =
-        things(world, p).filter { it.kind.slot == slot }.maxByOrNull { it.kind.warmth * (0.6f + 0.8f * it.effective) + it.effective * 0.01f }
+        active(world, p).filter { it.kind.slot == slot }.maxByOrNull { it.kind.warmth * (0.6f + 0.8f * it.effective) + it.effective * 0.01f }
 
     fun tool(world: World, p: Person, skill: Skill): Thing? =
         things(world, p).filter { it.kind.cat == ThingCat.TOOL && skill in it.kind.skills }.maxByOrNull { it.effective }
 
     /** The best hand weapon. Bows are for hunting and are not drawn in a brawl. */
     fun weapon(world: World, p: Person): Thing? =
-        things(world, p).filter { it.kind.cat == ThingCat.WEAPON && !it.kind.ranged }.maxByOrNull { it.kind.power * (0.7f + 0.6f * it.effective) }
+        active(world, p).filter { it.kind.cat == ThingCat.WEAPON && !it.kind.ranged }.maxByOrNull { it.kind.power * (0.7f + 0.6f * it.effective) }
 
     fun bow(world: World, p: Person): Thing? =
-        things(world, p).filter { it.kind.ranged && it.wear < 0.95f }.maxByOrNull { it.effective }
+        active(world, p).filter { it.kind.ranged && it.wear < 0.95f }.maxByOrNull { it.effective }
 
     /** Which worn slots shield a part of the body. */
     fun slotsFor(part: BodyPart): List<Slot> = when (part) {

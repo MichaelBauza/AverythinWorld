@@ -428,42 +428,32 @@ class Inspector(
     }
 
     private fun items(into: LinearLayout, world: World, p: Person) {
-        val things = Gear.things(world, p)
-        header(into, "Wearing")
+        header(into, "Wearing and wielding")
+        val cells = ArrayList<android.view.View>()
+        val core = setOf(Slot.HEAD, Slot.BODY, Slot.LEGS, Slot.FEET)
         for (slot in Slot.values()) {
             val t = Gear.worn(world, p, slot)
-            if (t != null) {
-                line(into, "${slot.label}: ${t.describe()}", Palette.TEXT, 13.5f, 6f)
-                line(into, "by ${t.makerName}, year ${t.year} · worth ${t.value} · ${t.condition}", Palette.TEXT_DIM, 11.5f, 1f)
-            } else if (slot == Slot.BODY || slot == Slot.LEGS || slot == Slot.FEET) line(into, "${slot.label}: nothing", Palette.BAD, 13.5f, 6f)
+            if (t != null) cells.add(ItemCell.forThing(ctx, t, true, "ON").also { c -> c.setOnClickListener { thingMenu(world, p, t) } })
+            else if (slot in core) cells.add(ItemCell.empty(ctx, slot.label))
         }
+        val weapon = Gear.weapon(world, p)
+        if (weapon != null) cells.add(ItemCell.forThing(ctx, weapon, true, "HELD").also { c -> c.setOnClickListener { thingMenu(world, p, weapon) } })
+        else cells.add(ItemCell.empty(ctx, "Hands free"))
+        Gear.bow(world, p)?.let { bow -> cells.add(ItemCell.forThing(ctx, bow, true, "HELD").also { c -> c.setOnClickListener { thingMenu(world, p, bow) } }) }
+        ctx.itemGrid(into, cells)
+        for (slot in listOf(Slot.BODY, Slot.LEGS, Slot.FEET)) if (Gear.worn(world, p, slot) == null) line(into, "Nothing on the ${slot.label.lowercase()}.", Palette.BAD, 12f, 4f)
         line(into, "Warmth from clothes: ${(Gear.insulation(world, p) * 100).toInt()}%", Palette.TEXT_DIM, 12f, 8f)
         line(into, "Protection from blows: body ${(Gear.protection(world, p, BodyPart.TORSO) * 100).toInt()}% · head ${(Gear.protection(world, p, BodyPart.HEAD) * 100).toInt()}% · legs ${(Gear.protection(world, p, BodyPart.LEFT_LEG) * 100).toInt()}%", Palette.TEXT_DIM, 12f, 2f)
-        val held = Gear.things(world, p).let { Inventory.equipped(world, p).filter { e -> e.kind.cat == ThingCat.WEAPON } }
-        for (t in held) {
-            line(into, "Wielding: ${t.describe()}", Palette.TEXT, 13.5f, 6f)
-            for (l in thingLines(world, t)) line(into, l, Palette.TEXT_DIM, 11.5f, 1f)
-        }
         // The pack: six slots, not counting anything worn or wielded.
         val packThings = Inventory.things(world, p)
         val stacks = Inventory.pack(p)
         header(into, "Pack  ${Inventory.used(world, p)} of ${Inventory.SLOTS} slots")
-        line(into, "Worn and wielded things do not take a slot. A tool, a toy, food or a gift does.", Palette.TEXT_DIM, 11.5f, 2f)
-        var n = 0
-        for (t in packThings) {
-            n++
-            val row = line(into, "$n. ${t.describe().replaceFirstChar { it.uppercase() }}", Palette.TEXT, 13.5f, 6f)
-            for (l in thingLines(world, t)) line(into, l, Palette.TEXT_DIM, 11.5f, 1f)
-            row.setOnClickListener { askDrop(world, p, t, null) }
-        }
-        for (s in stacks.toList()) {
-            n++
-            val row = line(into, "$n. ${s.count} ${s.kind.label}", Palette.TEXT, 13.5f, 6f)
-            line(into, "Quality ${(s.quality * 100).toInt()}%. Eaten when the stores are far, shared with the hungry, or offered to animals.", Palette.TEXT_DIM, 11.5f, 1f)
-            row.setOnClickListener { askDrop(world, p, null, s) }
-        }
-        while (n < Inventory.SLOTS) { n++; line(into, "$n. empty", Palette.TEXT_DIM, 13f, 6f) }
-        line(into, "Tap an item to put it down.", Palette.TEXT_DIM, 11f, 4f)
+        val pack = ArrayList<android.view.View>()
+        for (t in packThings) pack.add(ItemCell.forThing(ctx, t, false).also { c -> c.setOnClickListener { thingMenu(world, p, t) } })
+        for (s in stacks.toList()) pack.add(ItemCell.forStack(ctx, s.kind, s.count).also { c -> c.setOnClickListener { stackMenu(world, p, s) } })
+        while (pack.size < Inventory.SLOTS) pack.add(ItemCell.empty(ctx, "Empty"))
+        ctx.itemGrid(into, pack, 3)
+        line(into, "Worn and wielded things do not take a slot. A tool, a toy, food or a gift does. Tap anything for its menu.", Palette.TEXT_DIM, 11f, 6f)
         header(into, "Habits")
         fun level(v: Float) = when { v < 0.05f -> "none"; v < 0.25f -> "occasional"; v < 0.55f -> "regular"; v < 0.8f -> "heavy"; else -> "dependent" }
         line(into, "Drink: ${level(p.alcoholHabit)}" + if (p.tipsy(world)) " · tipsy now" else "", Palette.TEXT, 13.5f, 4f)
@@ -474,14 +464,44 @@ class Inspector(
         for (t in made.sortedByDescending { it.value }.take(12)) line(into, "${t.describe().replaceFirstChar { it.uppercase() }} · worth ${t.value} · ${t.condition}", Palette.TEXT, 13f, 4f)
     }
 
-    private fun askDrop(world: World, p: Person, t: com.averythin.world.sim.Thing?, s: com.averythin.world.sim.PackStack?) {
-        val name = t?.describe() ?: "${s!!.count} ${s.kind.label}"
-        PixelDialog(ctx).title(name.replaceFirstChar { it.uppercase() })
-            .items(listOf("Put it down")) { _ ->
-                if (t != null) { p.gear.remove(t.id); world.dropThingNear(t, p.tile) }
-                else if (s != null) { Inventory.pack(p).remove(s); world.dropNear(p.tile, s.kind, s.count, s.quality) }
+    private fun thingMenu(world: World, p: Person, t: com.averythin.world.sim.Thing) {
+        val inUse = Gear.inUse(world, p, t)
+        val acts = ArrayList<Pair<String, () -> Unit>>()
+        acts.add("See details" to { showThing(world, p, t) })
+        if (Gear.wearable(t)) {
+            val verb = if (t.kind.slot != null) "Wear it" else "Wield it"
+            if (inUse) acts.add((if (t.kind.slot != null) "Take it off" else "Lower it") to {
+                if (!Gear.unequip(world, p, t)) notice("The pack is full", "There is no room to stow ${t.describe()}. Put something down first.")
                 onRefresh()
-            }.negative("Cancel").show()
+            })
+            else acts.add(verb to { Gear.equip(world, p, t); onRefresh() })
+        }
+        acts.add("Put it down" to { p.gear.remove(t.id); p.stowed?.remove(t.id); world.dropThingNear(t, p.tile); onRefresh() })
+        PixelDialog(ctx).title(t.describe().replaceFirstChar { it.uppercase() })
+            .message((if (inUse) "In use · " else "") + "${t.condition} · worth ${t.value}")
+            .items(acts.map { it.first }) { which -> acts[which].second() }
+            .negative("Cancel").show()
+    }
+
+    private fun stackMenu(world: World, p: Person, s: com.averythin.world.sim.PackStack) {
+        val acts = listOf<Pair<String, () -> Unit>>(
+            "See details" to { notice("${s.count} ${s.kind.label}", "Quality ${(s.quality * 100).toInt()}%. Eaten when the stores are far, shared with the hungry, or offered to animals.") },
+            "Put it down" to { Inventory.pack(p).remove(s); world.dropNear(p.tile, s.kind, s.count, s.quality); onRefresh() }
+        )
+        PixelDialog(ctx).title("${s.count} ${s.kind.label}".replaceFirstChar { it.uppercase() })
+            .items(acts.map { it.first }) { which -> acts[which].second() }
+            .negative("Cancel").show()
+    }
+
+    private fun showThing(world: World, p: Person, t: com.averythin.world.sim.Thing) {
+        val lines = ArrayList(thingLines(world, t))
+        if (Gear.inUse(world, p, t)) lines.add("${p.name} has it on or in hand now.")
+        else if (Gear.isStowed(p, t.id)) lines.add("Put away by hand; it rides in the pack.")
+        notice(t.describe().replaceFirstChar { it.uppercase() }, lines.joinToString("\n"))
+    }
+
+    private fun notice(title: String, msg: String) {
+        PixelDialog(ctx).title(title).message(msg).positive("Close").show()
     }
 
     private fun people(into: LinearLayout, world: World, p: Person) {

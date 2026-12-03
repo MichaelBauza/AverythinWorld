@@ -157,6 +157,7 @@ class Person(
     var lastBeastTick = -100000L
 
     // Belongings and habits
+    var stowed: ArrayList<Int>? = null   // ids of owned things put away by hand, not worn or wielded
     val gear = ArrayList<Int>()          // ids of things owned: worn clothes, tools, weapons
     var carryThing = -1                  // a made object being carried
     var carryBody = 0                    // a dead body being carried (person id + 1)
