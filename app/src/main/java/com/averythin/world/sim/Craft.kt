@@ -16,7 +16,8 @@ class Recipe(
     val outKind: CarryKind? = null,
     val outN: Int = 0,
     val thing: ThingKind? = null,
-    val blurb: String = ""
+    val blurb: String = "",
+    val tech: Tech? = null
 ) {
     val isThing: Boolean get() = thing != null
     fun inputText(): String = inputs.joinToString(" + ") { "${it.second} ${it.first.label}" }
@@ -33,8 +34,16 @@ object Recipes {
             blurb = "Spin and weave flax into linen."),
         Recipe("ale", "Brew ale", Structure.BREWERY, listOf(CarryKind.GRAIN to 4), Skill.BREWING, 0, 150, CarryKind.ALE, 4,
             blurb = "Mash and ferment grain."),
-        Recipe("laudanum", "Steep laudanum", Structure.BREWERY, listOf(CarryKind.POPPY to 3, CarryKind.ALE to 1), Skill.BREWING, 2, 140, CarryKind.LAUDANUM, 2,
-            blurb = "Opium steeped in strong drink. Kills pain and cheers the heart, but it hooks people and too much stops the breath."),
+        Recipe("laudanum", "Steep laudanum", Structure.DRUG_STATION, listOf(CarryKind.POPPY to 3, CarryKind.ALE to 1), Skill.MEDICINE, 2, 140, CarryKind.LAUDANUM, 2,
+            blurb = "Opium steeped in strong drink: about two and a half times a raw pod's dose. Kills pain and cheers the heart, but it hooks people and too much stops the breath."),
+        Recipe("cocaine", "Refine cocaine", Structure.DRUG_STATION, listOf(CarryKind.COCA to 4), Skill.MEDICINE, 3, 150, CarryKind.COCAINE, 2,
+            blurb = "Coca leaf extracted to a powder: far stronger than chewing the leaf. A fierce lift that hooks hard and strains the heart."),
+        Recipe("hashish", "Press hashish", Structure.DRUG_STATION, listOf(CarryKind.HEMP to 4), Skill.MEDICINE, 1, 110, CarryKind.HASHISH, 2,
+            blurb = "Hemp resin pressed into cakes: much stronger than the raw buds. Calms the nerves; heavy use dulls the drive."),
+        Recipe("magnifier", "Grind a magnifying glass", Structure.RESEARCH_TABLE, listOf(CarryKind.GLASS to 1, CarryKind.IRON to 1), Skill.SCIENCE, 0, 120, thing = ThingKind.MAGNIFIER,
+            blurb = "A lens in an iron frame. A scientist who holds one researches about 18% faster."),
+        Recipe("microscope", "Build a microscope", Structure.RESEARCH_TABLE, listOf(CarryKind.GLASS to 3, CarryKind.IRON to 2), Skill.SCIENCE, 3, 260, thing = ThingKind.MICROSCOPE, tech = Tech.OPTICS,
+            blurb = "Lenses in a brass tube. Researches about 40% faster than bare eyes."),
         Recipe("cigar", "Roll cigars", Structure.CURING_RACK, listOf(CarryKind.LEAF to 2), Skill.BREWING, 3, 120, CarryKind.CIGAR, 2,
             blurb = "Cure and roll whole leaf. Needs a practised hand."),
         Recipe("cigarette", "Roll cigarettes", Structure.CURING_RACK, listOf(CarryKind.LEAF to 2), Skill.BREWING, 0, 70, CarryKind.CIGARETTE, 6,
@@ -144,6 +153,7 @@ object Craft {
             if (b.paused) continue
             val r = Recipes.get(b.recipe) ?: continue
             if (r.bench != bench) continue
+            if (!Research.unlocked(world, r)) continue
             if (b.worker >= 0 && b.worker != p?.id && world.person(b.worker)?.action?.type == ActionType.CRAFT) continue
             if (b.keep) { if (stockOf(world, r) >= b.count) continue } else if (b.made >= b.count) continue
             if (!materialsAvailable(world, r, world.reservedMaterials(p))) continue
@@ -158,7 +168,7 @@ object Craft {
         val ppl = world.people.size
         fun want(id: String, n: Int) {
             val r = Recipes.get(id) ?: return
-            if (benchCount(world, r.bench) == 0) return
+            if (benchCount(world, r.bench) == 0 || !Research.unlocked(world, r)) return
             val existing = world.bills.firstOrNull { it.recipe == id && it.keep }
             if (existing != null) { if (existing.auto) existing.count = n; return }
             if (world.bills.any { it.recipe == id && it.auto }) return

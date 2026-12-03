@@ -163,7 +163,7 @@ object Ai {
         if ((world.tick + p.id) % 30 == 0L && a.type != ActionType.TREAT && a.type != ActionType.EAT_STORE && a.type != ActionType.LABOUR &&
             a.type != ActionType.EAT_BUSH && Medicine.canDo(p, Procedure.TEND) && p.routine.level(WorkType.MEDICINE) > 0 && emergency(world, p) != null) return true
         if (p.sulking && a.type in setOf(ActionType.HARVEST, ActionType.CHOP, ActionType.MINE, ActionType.BUILD,
-                ActionType.DECONSTRUCT, ActionType.HAUL, ActionType.COOK, ActionType.CRAFT, ActionType.SOW, ActionType.REAP, ActionType.DIG, ActionType.DECORATE)) return true
+                ActionType.DECONSTRUCT, ActionType.HAUL, ActionType.COOK, ActionType.CRAFT, ActionType.SOW, ActionType.REAP, ActionType.DIG, ActionType.DECORATE, ActionType.RESEARCH)) return true
         return false
     }
 
@@ -312,7 +312,7 @@ object Ai {
         if (Festival.wants(world, p)) opts.add(Option(Festival.score(world, p), "festival") { Action(ActionType.FESTIVAL, Festival.place(world, p)) })
         indulgeOption(world, p, false)?.let { opts.add(it) }
         indulgeOption(world, p, true)?.let { opts.add(it) }
-        doseOption(world, p)?.let { opts.add(it) }
+        for (cls in DrugClass.values()) doseOption(world, p, cls)?.let { opts.add(it) }
 
         if (p.sulking) {
             // Even the sulking will fetch wood when the fire is dead and the camp is freezing.
@@ -381,6 +381,7 @@ object Ai {
                     t.feature == Feature.BUSH -> ActionType.HARVEST
                     t.feature == Feature.BOULDER -> ActionType.MINE
                     t.structure == Structure.STOVE -> ActionType.COOK
+                    t.structure == Structure.RESEARCH_TABLE && Research.wanted(world) -> ActionType.RESEARCH
                     t.structure?.isBench == true -> ActionType.CRAFT
                     t.crop != null && t.cropGrowth >= 1f -> ActionType.REAP
                     t.crop != null && t.cropGrowth < 0f && Farming.worthSowing(world, t.crop!!) -> ActionType.SOW
@@ -593,6 +594,7 @@ object Ai {
                 t.carcass != null -> ActionType.BUTCHER
                 t.designation == Designation.DECONSTRUCT && (t.structure != null || t.floored) -> ActionType.DECONSTRUCT
                 t.structure == Structure.STOVE && (needMeals || (only == WorkType.COOKING && world.berries + world.total(CarryKind.MEAT) >= 1)) -> ActionType.COOK
+                t.structure == Structure.RESEARCH_TABLE && Research.wanted(world) && p.age >= 14 -> ActionType.RESEARCH
                 t.structure?.isBench == true && benchBill.getOrPut(t.structure!!) { Craft.nextBill(world, t.structure!!, p) } != null -> ActionType.CRAFT
                 t.crop != null && t.cropGrowth >= 1f -> ActionType.REAP
                 t.crop != null && t.cropGrowth < 0f && Farming.worthSowing(world, t.crop!!) -> ActionType.SOW
@@ -648,6 +650,7 @@ object Ai {
                 ActionType.COOK -> sc += if (world.meals == 0) 15f else 5f
                 ActionType.BUTCHER -> sc += 14f + (if (world.food < ppl * 3) 10f else 0f)
                 ActionType.CRAFT -> { sc += 4f; if (benchBill[t.structure]?.auto == false) sc += 10f }
+                ActionType.RESEARCH -> sc += 8f + (if (p.skill(Skill.SCIENCE).level >= 2) 4f else 0f)
                 ActionType.REAP -> sc += 6f
                 ActionType.SOW -> sc += 2f
                 ActionType.DIG -> if (t.designation == Designation.NONE) sc -= 6f
@@ -787,6 +790,7 @@ object Ai {
             ActionType.BUTCHER -> Beasts.butcher(world, p, a)
             ActionType.FIGHT_BEAST -> Beasts.personTurn(world, p, a)
             ActionType.CRAFT -> craft(world, p, a)
+            ActionType.RESEARCH -> research(world, p, a)
             ActionType.SOW, ActionType.REAP -> farm(world, p, a)
             ActionType.DIG -> dig(world, p, a)
             ActionType.EQUIP -> equip(world, p, a)
@@ -864,6 +868,7 @@ object Ai {
         if (p.has(Quirk.IDLER)) d *= 1.2f
         if (p.tipsy(world)) d *= 1.25f
         d /= max(0.25f, p.body.manipulation)
+        d /= Substances.workBoost(p)
         if (skill == Skill.WOODCUTTING || skill == Skill.MINING || skill == Skill.CONSTRUCTION) d /= Physique.strength(p)
         return d.toInt().coerceAtLeast(10)
     }
@@ -1288,6 +1293,19 @@ object Ai {
         }
     }
 
+    private fun research(world: World, p: Person, a: Action) {
+        val table = world.tiles[a.target]
+        if (table.structure != Structure.RESEARCH_TABLE || !Research.wanted(world)) { world.cancelAction(p); return }
+        table.reservedBy = p.id
+        if (a.stage == 0) {
+            if (walkTo(world, p, a, a.target, true)) { a.stage = 1; a.timer = 0; a.duration = 3 * TICKS_PER_HOUR }
+            return
+        }
+        if (p.skill(Skill.SCIENCE).passion == Passion.PASSIONATE) p.addNeed(Need.FUN, 1f / 500f)
+        if (Research.work(world, p)) { world.cancelAction(p); return }
+        if (++a.timer >= a.duration) world.cancelAction(p)
+    }
+
     private fun finishCraft(world: World, p: Person, a: Action, r: Recipe, bench: Tile) {
         val q = Craft.quality(world, p, r)
         val lvl = p.skill(r.skill).level
@@ -1313,7 +1331,8 @@ object Ai {
             else if (q < 0.15f) p.remember(world, MemoryKind.MADE_POORLY, what = th.indefinite())
         } else {
             val kind = r.outKind!!
-            val n = r.outN + (if (kind == CarryKind.ALE || kind == CarryKind.CIGARETTE) lvl / 10 else lvl / 8)
+            val n = r.outN + (if (kind == CarryKind.ALE || kind == CarryKind.CIGARETTE) lvl / 10 else lvl / 8) +
+                (if (r.id == "smelt" && Research.has(world, Tech.METALLURGY)) 1 else 0)
             p.carry = kind; p.carryAmount = n; p.carryQuality = q
             world.log("${p.name} finished ${if (kind == CarryKind.ALE) "a batch of ale" else "$n ${kind.label}"}.", LogKind.WORK)
             if (fine && (kind == CarryKind.ALE || kind == CarryKind.CIGAR)) p.remember(world, MemoryKind.MADE_FINE, what = "a ${qualityRank(q).lowercase()} batch of ${kind.label}")
@@ -1564,13 +1583,13 @@ object Ai {
         }
     }
 
-    private fun doseOption(world: World, p: Person): Option? {
-        if (world.total(CarryKind.LAUDANUM) <= 0) return null
-        val sc = Substances.doseWant(world, p)
+    private fun doseOption(world: World, p: Person, cls: DrugClass): Option? {
+        val drug = Drugs.best(world, cls) ?: return null
+        val sc = Substances.want(world, p, cls)
         if (sc < 20f) return null
-        return Option(sc, "take laudanum") {
-            val src = world.nearestStack(p.tile, CarryKind.LAUDANUM)
-            if (src < 0 || p.failedTargets.containsKey(src)) null else Action(ActionType.DRINK, src).also { it.recipe = CarryKind.LAUDANUM.name }
+        return Option(sc, "take ${drug.kind.label}") {
+            val src = world.nearestStack(p.tile, drug.kind)
+            if (src < 0 || p.failedTargets.containsKey(src)) null else Action(ActionType.DRINK, src).also { it.recipe = drug.kind.name }
         }
     }
 
@@ -1587,14 +1606,15 @@ object Ai {
                 p.path = null
                 a.stage = 1
             }
-            1 -> if (a.aux < 0 || walkTo(world, p, a, a.aux, false)) { a.stage = 2; a.timer = 0; a.duration = when (kind) { CarryKind.CIGAR -> 45; CarryKind.CIGARETTE -> 22; CarryKind.LAUDANUM -> 8; else -> 28 } }
+            1 -> if (a.aux < 0 || walkTo(world, p, a, a.aux, false)) { a.stage = 2; a.timer = 0; a.duration = when (kind) { CarryKind.CIGAR -> 45; CarryKind.CIGARETTE -> 22; else -> Drugs.of(kind)?.let { if (it.processed) 8 else 16 } ?: 28 } }
             else -> {
                 if (++a.timer < a.duration) return
                 val q = a.auxF
                 val company = world.people.count { it !== p && !it.asleep && Social.dist(it, p) < 4f }
-                if (kind == CarryKind.LAUDANUM) {
-                    Substances.dosed(world, p)
-                    p.addNeed(Need.FUN, 0.1f)
+                val drug = Drugs.of(kind)
+                if (drug != null) {
+                    Substances.take(world, p, drug)
+                    p.addNeed(Need.FUN, 0.1f * (0.4f + 0.6f * drug.potency))
                 } else if (kind == CarryKind.ALE) {
                     p.addNeed(Need.FUN, 0.16f + 0.12f * q)
                     p.addNeed(Need.SOCIAL, if (company > 0) 0.12f else 0.02f)

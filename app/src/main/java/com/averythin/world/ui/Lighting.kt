@@ -107,7 +107,7 @@ class Lighting {
         busy.clear()
         for (p in w.people) {
             val a = p.action ?: continue
-            if (a.type == ActionType.COOK || a.type == ActionType.CRAFT) busy.add(a.target)
+            if (a.type == ActionType.COOK || a.type == ActionType.CRAFT || a.type == ActionType.RESEARCH) busy.add(a.target)
         }
         val night = w.daylight < 0.65f || level < 0
         if (level < 0) for (p in w.people) {
@@ -125,6 +125,8 @@ class Lighting {
             when (s) {
                 Structure.HEARTH -> lights.add(LightSource(x, y, 5.5f, 0xFFFF9A48.toInt(), 0.95f, i, t.room, i))
                 Structure.TORCH -> if (night) lights.add(LightSource(x, y, 5f, 0xFFFFC066.toInt(), 0.85f, i, t.room, i))
+                Structure.LAMP -> if (night) lights.add(LightSource(x, y, 6.5f, 0xFFFFF1C4.toInt(), 0.95f, i, t.room, i))
+                Structure.RESEARCH_TABLE -> if (i in busy && night) lights.add(LightSource(x, y, 3.5f, 0xFFCFE8FF.toInt(), 0.6f, i, t.room, i))
                 Structure.FORGE -> if (i in busy) lights.add(LightSource(x, y, 4.5f, 0xFFFF7A30.toInt(), 0.9f, i, t.room, i))
                 Structure.KILN -> if (i in busy) lights.add(LightSource(x, y, 4f, 0xFFFFB04A.toInt(), 0.8f, i, t.room, i))
                 Structure.STOVE -> if (i in busy) lights.add(LightSource(x, y, 3f, 0xFFFFA040.toInt(), 0.7f, i, t.room, i))

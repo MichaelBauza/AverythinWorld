@@ -251,11 +251,11 @@ object Bonds {
         a.say(w, "I can't take this!", 60)
         // What the breakdown drives them to: a rampage at a hated rival, a binge, or just frantic flailing.
         val enemy = if (a.age >= 14) enemyOf(w, a) else null
-        val hasDrink = w.total(CarryKind.ALE) > 0 || w.total(CarryKind.LAUDANUM) > 0
+        val hasDrink = w.total(CarryKind.ALE) > 0 || Drugs.anyInStore(w)
         val pe = a.personality
         val murder = if (enemy != null) 0.18f + 0.25f * max(0f, -pe.agreeableness) + (if (Substances.intox(a) > 2f) 0.1f else 0f) +
             (if (a.emotions[Emotion.ANGER.ordinal] > 20f) 0.15f else 0f) - 0.2f * max(0f, pe.agreeableness) else 0f
-        val binge = if (hasDrink && a.age >= 16) 0.25f + 0.5f * a.alcoholHabit + 0.5f * a.opioidHabit + 0.15f * max(0f, pe.neuroticism) else 0f
+        val binge = if (hasDrink && a.age >= 16) 0.25f + 0.5f * a.alcoholHabit + 0.5f * max(a.opioidHabit, a.stimHabit) + 0.15f * max(0f, pe.neuroticism) else 0f
         val roll = w.rng.nextFloat()
         a.hystMode = when {
             roll < murder -> 2
@@ -299,9 +299,11 @@ object Bonds {
     private fun binge(w: World, p: Person, a: Action): Boolean {
         if (p.action?.type == ActionType.PASSED_OUT) return true
         if (Substances.intox(p) >= 6f) { p.hystMode = 0; return false }
-        if (w.tick - p.lastDrink < 12 && w.tick - p.lastDose < 12) return false
-        val laud = p.opioidHabit > p.alcoholHabit && w.total(CarryKind.LAUDANUM) > 0 || w.total(CarryKind.ALE) <= 0
-        val kind = if (laud) CarryKind.LAUDANUM else CarryKind.ALE
+        if (w.tick - p.lastDrink < 12 && w.tick - p.lastDose < 12 && w.tick - p.lastStim < 12) return false
+        val pick = listOf(DrugClass.OPIOID to p.opioidHabit, DrugClass.STIMULANT to p.stimHabit, DrugClass.CALMING to p.calmHabit * 0.5f)
+            .filter { Drugs.best(w, it.first) != null }.maxByOrNull { it.second }
+        val drug = if (pick != null && (pick.second > p.alcoholHabit || w.total(CarryKind.ALE) <= 0)) Drugs.best(w, pick.first) else null
+        val kind = drug?.kind ?: CarryKind.ALE
         val src = w.nearestStack(p.tile, kind)
         if (src < 0) { p.hystMode = 0; return false }
         if (!Ai.walkTo(w, p, a, src, false)) return true
@@ -309,7 +311,7 @@ object Bonds {
         p.path = null
         p.say(w, listOf("More.", "Make it stop.", "Just one more.", "I don't care.")[w.rng.nextInt(4)], 40)
         if (kind == CarryKind.ALE) { Substances.drank(w, p, 0.3f); p.alcoholHabit = min(1f, p.alcoholHabit + 0.03f); p.drinksSinceSleep++ }
-        else Substances.dosed(w, p)
+        else if (drug != null) Substances.take(w, p, drug)
         return true
     }
 

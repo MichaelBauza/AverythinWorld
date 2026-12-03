@@ -70,6 +70,41 @@ object Composure {
     }
 }
 
+enum class DrugClass { OPIOID, STIMULANT, CALMING }
+
+/**
+ * A plant drug. Raw plant material is a weak dose ([potency] about 0.4); processed at the drug station it is a full dose (1.0).
+ * [processed] doses can be laced with an additive: see [Additives].
+ */
+class Drug(val kind: CarryKind, val cls: DrugClass, val potency: Float, val processed: Boolean, val verb: String)
+
+object Drugs {
+    val all = listOf(
+        Drug(CarryKind.POPPY, DrugClass.OPIOID, 0.4f, false, "chews raw poppy pods"),
+        Drug(CarryKind.LAUDANUM, DrugClass.OPIOID, 1f, true, "takes laudanum"),
+        Drug(CarryKind.COCA, DrugClass.STIMULANT, 0.4f, false, "chews coca leaves"),
+        Drug(CarryKind.COCAINE, DrugClass.STIMULANT, 1f, true, "snorts cocaine"),
+        Drug(CarryKind.HEMP, DrugClass.CALMING, 0.4f, false, "smokes raw hemp"),
+        Drug(CarryKind.HASHISH, DrugClass.CALMING, 1f, true, "smokes hashish")
+    )
+    private val byKind = all.associateBy { it.kind }
+    fun of(k: CarryKind): Drug? = byKind[k]
+    fun isDrug(k: CarryKind) = byKind.containsKey(k)
+    /** The strongest dose of this class the colony has in store. */
+    fun best(w: World, cls: DrugClass): Drug? = all.filter { it.cls == cls && w.total(it.kind) > 0 }.maxByOrNull { it.potency }
+    fun anyInStore(w: World): Boolean = all.any { w.total(it.kind) > 0 }
+}
+
+/**
+ * Things a processed dose can be laced with. None exist yet: later stages add them (each one an item with its own effect).
+ * A drug station order can name one; [effect] is called when a laced dose is taken.
+ */
+object Additives {
+    class Additive(val id: String, val label: String, val effect: (World, Person, Drug) -> Unit)
+    val all: MutableList<Additive> = ArrayList()
+    fun get(id: String?): Additive? = if (id == null) null else all.firstOrNull { it.id == id }
+}
+
 object Substances {
     private const val PASS_OUT = 6.5f
     private const val DANGER = 10f
@@ -100,13 +135,49 @@ object Substances {
         p.lastDrink = w.tick
     }
 
-    fun dosed(w: World, p: Person) {
-        p.opioid += 1f
-        p.opioidHabit = min(1f, p.opioidHabit + 0.07f * (1f - 0.5f * p.opioidHabit))
+    fun dosed(w: World, p: Person, pot: Float = 1f) {
+        p.opioid += pot
+        p.opioidHabit = min(1f, p.opioidHabit + 0.07f * pot * (1f - 0.5f * p.opioidHabit))
         p.lastDose = w.tick
         p.memories.removeAll { it.kind == MemoryKind.WITHDRAWING && it.what == "laudanum" }
-        p.remember(w, MemoryKind.DOSED, scale = 0.8f + 0.2f * min(1f, p.body.pain * 3f))
+        p.remember(w, MemoryKind.DOSED, scale = (0.8f + 0.2f * min(1f, p.body.pain * 3f)) * (0.5f + 0.5f * pot))
     }
+
+    /** Take a dose of any plant drug. [laced] names an additive, when the dose carries one. */
+    fun take(w: World, p: Person, d: Drug, laced: String? = null) {
+        when (d.cls) {
+            DrugClass.OPIOID -> dosed(w, p, d.potency)
+            DrugClass.STIMULANT -> {
+                p.stim += 1.5f * d.potency
+                p.stimHabit = min(1f, p.stimHabit + 0.09f * d.potency * (1f - 0.5f * p.stimHabit))
+                p.lastStim = w.tick
+                Composure.add(p, 2.5f * d.potency)
+                p.addNeed(Need.ENERGY, 0.12f * d.potency)
+                p.addNeed(Need.HUNGER, -0.03f * d.potency)
+                p.heartStress += 0.03f * d.potency * (1f + p.stimHabit)
+                p.memories.removeAll { it.kind == MemoryKind.WITHDRAWING && it.what == "cocaine" }
+                p.remember(w, MemoryKind.STIMMED, scale = 0.5f + 0.5f * d.potency)
+            }
+            DrugClass.CALMING -> {
+                p.calm += 1.4f * d.potency
+                p.calmHabit = min(1f, p.calmHabit + 0.03f * d.potency * (1f - 0.5f * p.calmHabit))
+                p.lastCalm = w.tick
+                Composure.add(p, 2f * d.potency)
+                Bonds.soothe(p, Emotion.ANGER, 0.85f)
+                Bonds.soothe(p, Emotion.STRESS, 0.85f)
+                p.addNeed(Need.HUNGER, -0.04f * d.potency)
+                p.addNeed(Need.FUN, 0.1f * d.potency)
+                p.memories.removeAll { it.kind == MemoryKind.WITHDRAWING && it.what == "hemp" }
+                p.remember(w, MemoryKind.CALMED, scale = 0.5f + 0.5f * d.potency)
+            }
+        }
+        if (laced != null) Additives.get(laced)?.effect?.invoke(w, p, d)
+    }
+
+    /** Is this person jittery or dulled by drugs right now? Used by work and talk. */
+    fun stimulated(p: Person) = p.stim > 0.5f
+    fun workBoost(p: Person): Float = 1f + (if (p.stim > 0.5f) 0.18f * min(1.5f, p.stim) / (1f + 0.5f * p.stimHabit) else 0f) -
+        (if (p.calmHabit > 0.6f) 0.1f * (p.calmHabit - 0.6f) / 0.4f else 0f)
 
     fun smoked(w: World, p: Person, cigar: Boolean) {
         Composure.add(p, if (cigar) 1.6f else 1.0f)        // the nerves settle
@@ -123,6 +194,15 @@ object Substances {
         val liver = max(0.25f, p.body.efficiency(BodyPart.LIVER))
         if (p.bac > 0f) p.bac = max(0f, p.bac - 0.125f * liver)           // about three-quarters of a drink an hour
         if (p.opioid > 0f) p.opioid = max(0f, p.opioid - 0.065f)
+        if (p.stim > 0f) {
+            p.stim = max(0f, p.stim - 0.09f)
+            if (p.stim > 5f && !p.body.dead && w.rng.nextFloat() < 0.004f * (p.stim - 4f) * (1f + p.heartStress)) {
+                val cause = "heart failure from cocaine"
+                p.body.die(cause)
+                w.chronicle("${p.fullName} died of $cause.", 2, listOf(p), 8f)
+            }
+        }
+        if (p.calm > 0f) p.calm = max(0f, p.calm - 0.07f)
         val s = intox(p)
         if (s > 0.8f) p.tipsyUntil = max(p.tipsyUntil, w.tick + 40)
         if (s >= PASS_OUT && p.action?.type != ActionType.PASSED_OUT && !p.asleep) {
@@ -219,6 +299,33 @@ object Substances {
             p.addNeed(Need.ENERGY, -0.02f)
         }
 
+        // --- cocaine: the lift fades into a crash; the heart pays for it over the years
+        if (p.stimHabit > 0f) p.stimHabit = max(0f, p.stimHabit - 0.004f)
+        if (p.heartStress > 0f) p.heartStress = max(0f, p.heartStress - 0.002f)
+        val hoursStim = (w.tick - p.lastStim) / TICKS_PER_HOUR
+        if (p.stim > 0.5f) {
+            Bonds.soothe(p, Emotion.SADNESS, 0.95f)
+            if (p.stim > 3f) p.addNeed(Need.HUNGER, -0.02f)
+        } else if (p.stimHabit > 0.2f && hoursStim in 2..30) {
+            val bad = p.stimHabit
+            Composure.add(p, -0.8f - 1.8f * bad)
+            p.addNeed(Need.ENERGY, -0.015f * bad)
+            p.remember(w, MemoryKind.WITHDRAWING, what = "cocaine", scale = 0.5f + bad * 1.6f)
+        }
+        if (p.heartStress > 1f && w.hour == 5) {
+            p.heartStress = 0.4f
+            damage(w, p, BodyPart.HEART, 0.8f, "years of cocaine")
+            if (p.body.hp(BodyPart.HEART) <= 0f && !p.body.dead) p.body.die("heart failure from cocaine")
+        }
+        // --- hemp: it eases tension; only heavy daily use makes people sluggish and restless without it
+        if (p.calmHabit > 0f) p.calmHabit = max(0f, p.calmHabit - 0.003f)
+        val hoursCalm = (w.tick - p.lastCalm) / TICKS_PER_HOUR
+        if (p.calm > 0.5f) { Bonds.soothe(p, Emotion.STRESS, 0.96f); Bonds.soothe(p, Emotion.ANGER, 0.95f) }
+        else if (p.calmHabit > 0.5f && hoursCalm in 12..40) {
+            Composure.add(p, -0.35f)
+            p.remember(w, MemoryKind.WITHDRAWING, what = "hemp", scale = 0.3f + p.calmHabit)
+        }
+
         // --- tobacco: the craving is its own stress; the smoke does its slow harm
         if (smoker(p) && hoursSmoke > 10) Composure.add(p, -0.35f)
         p.smokeLoad *= 0.99985f
@@ -252,6 +359,36 @@ object Substances {
     }
 
     // ------------------------------------------------------------ wanting it
+
+    /** How badly someone wants a dose of this class of drug right now. */
+    fun want(w: World, p: Person, cls: DrugClass): Float {
+        if (p.age < 16) return 0f
+        return when (cls) {
+            DrugClass.OPIOID -> doseWant(w, p)
+            DrugClass.STIMULANT -> {
+                if (p.stim > 1f || intox(p) > 3f) return 0f
+                val hours = (w.tick - p.lastStim) / TICKS_PER_HOUR
+                var sc = 0f
+                if (p.stimHabit >= 0.2f) sc += 95f * p.stimHabit * (if (hours > 3) 1f else 0.2f)
+                sc += max(0f, 35f - p.need(Need.ENERGY) * 100f) * 0.6f * (0.3f + max(0f, p.personality.openness))
+                sc += max(0f, (40f - p.composure)) * 0.5f * (0.3f + max(0f, p.personality.neuroticism))
+                if (hours < 3) sc -= 60f
+                sc -= 28f * max(0f, p.personality.conscientiousness)
+                sc
+            }
+            DrugClass.CALMING -> {
+                if (p.calm > 1f || intox(p) > 3f) return 0f
+                val hours = (w.tick - p.lastCalm) / TICKS_PER_HOUR
+                var sc = 0f
+                if (p.calmHabit >= 0.5f) sc += 40f * p.calmHabit * (if (hours > 14) 1f else 0.3f)
+                sc += (p.emotions[Emotion.STRESS.ordinal] + p.emotions[Emotion.ANGER.ordinal]) * 0.9f
+                sc += max(0f, (55f - p.composure)) * 0.6f * (0.3f + max(0f, p.personality.neuroticism))
+                if (hours < 4) sc -= 50f
+                sc -= 22f * max(0f, p.personality.conscientiousness)
+                sc
+            }
+        }
+    }
 
     /** How badly someone wants a laudanum dose right now (pain, craving, grief), or 0. */
     fun doseWant(w: World, p: Person): Float {

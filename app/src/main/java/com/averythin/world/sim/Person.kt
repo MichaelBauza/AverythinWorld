@@ -56,7 +56,8 @@ enum class ActionType(val label: String, val skill: Skill?) {
     DETAINED("Held by the sheriff", null),
     THERAPY("Counselling", Skill.SOCIAL),
     HYSTERIA("Hysterical", null),
-    PASSED_OUT("Passed out", null)
+    PASSED_OUT("Passed out", null),
+    RESEARCH("Researching", Skill.SCIENCE)
 }
 
 class Action(
@@ -98,7 +99,7 @@ class Person(
     var prevX = x
     var prevY = y
     val needs = FloatArray(Need.values().size) { 0.8f }
-    val skills: Array<SkillState> = Array(Skill.values().size) { SkillState(0, 0f, 1f, Passion.NONE) }
+    var skills: Array<SkillState> = Array(Skill.values().size) { SkillState(0, 0f, 1f, Passion.NONE) }
     val memories = ArrayList<Memory>()
     val relations = HashMap<Int, Relation>()
     val ambitions = ArrayList<Ambition>()
@@ -162,6 +163,14 @@ class Person(
     // State of mind and what they put in their bodies (all default to zero, so old saves load)
     var composure = 70f               // the slow meter of a person's state of mind, 0..100; hysteria comes only when it is nearly gone
     var composureInit = false
+    // Stage 13: stimulants and calming herbs
+    var stim = 0f
+    var stimHabit = 0f
+    var lastStim = 0L
+    var calm = 0f
+    var calmHabit = 0f
+    var lastCalm = 0L
+    var heartStress = 0f
     var hystMode = 0                  // what a breakdown drives them to: 0 flailing about, 1 a binge, 2 murderous rage
     var gut = 0f                      // drink swallowed but not yet in the blood
     var bac = 0f                      // alcohol in the blood, in drinks
@@ -578,7 +587,15 @@ class Person(
             Skill.MEDICINE -> "healing people"
             Skill.CONSTRUCTION -> "building things"
             Skill.COOKING -> "cooking"
+            Skill.SCIENCE -> "studying and experimenting"
         }
+    }
+
+    /** Old saves hold fewer skills: grow the list to fit. */
+    private fun readObject(inp: java.io.ObjectInputStream) {
+        inp.defaultReadObject()
+        val n = Skill.values().size
+        if (skills.size < n) skills = Array(n) { if (it < skills.size) skills[it] else SkillState(0, 0f, 1f, Passion.NONE) }
     }
 }
 

@@ -12,6 +12,7 @@ import android.view.Gravity
 import android.view.View
 import android.content.res.ColorStateList
 import android.widget.SeekBar
+import com.averythin.world.sim.Research
 import com.averythin.world.sim.Festival
 import com.averythin.world.sim.animalAt
 import com.averythin.world.sim.Inventory
@@ -583,7 +584,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
             Tray.BUILD -> {
                 trayTitle.text = "Build"
                 toolBtn(Tool.ROOM, "Room")
-                for (s in Structure.values()) toolBtn(Tool.BUILD, s.label.removePrefix("Wood ").replaceFirstChar { it.uppercase() }, s, Icon.forStructure(s))
+                for (s in Structure.values()) if (Research.allows(world, s)) toolBtn(Tool.BUILD, s.label.removePrefix("Wood ").replaceFirstChar { it.uppercase() }, s, Icon.forStructure(s))
                 trayHint.text = if (tool == Tool.ROOM) "${Tool.ROOM.hint} Uses ${if (buildKind == Structure.WALL_STONE) "stone" else "wood"} walls (pick a wall type to switch)."
                 else {
                     val s = buildKind

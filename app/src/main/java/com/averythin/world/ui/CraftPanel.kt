@@ -10,6 +10,9 @@ import com.averythin.world.sim.Bill
 import com.averythin.world.sim.CarryKind
 import com.averythin.world.sim.Craft
 import com.averythin.world.sim.Recipe
+import com.averythin.world.sim.Research
+import com.averythin.world.sim.Skill
+import com.averythin.world.sim.Tech
 import com.averythin.world.sim.Recipes
 import com.averythin.world.sim.Structure
 import com.averythin.world.sim.Thing
@@ -19,7 +22,7 @@ import com.averythin.world.sim.total
 /** Workshop: standing orders, what can be made, and every made thing in the colony with its maker and worth. */
 class CraftPanel(private val ctx: Context, private val world: () -> World, private val onClose: () -> Unit,
                  private val onLook: (Int) -> Unit) {
-    enum class Page(val label: String) { ORDERS("Orders"), NEW("Make"), GOODS("Goods") }
+    enum class Page(val label: String) { ORDERS("Orders"), NEW("Make"), GOODS("Goods"), RESEARCH("Research") }
 
     val root = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
@@ -55,7 +58,7 @@ class CraftPanel(private val ctx: Context, private val world: () -> World, priva
 
     /** Open the menu of a single crafting table, forge, kiln and so on. */
     fun showBench(s: Structure) {
-        bench = s; title.text = s.label; page = Page.NEW; rebuildPages()
+        bench = s; title.text = s.label; page = if (s == Structure.RESEARCH_TABLE) Page.RESEARCH else Page.NEW; rebuildPages()
         root.visibility = View.VISIBLE; lastSig = ""; refresh(true)
     }
 
@@ -69,7 +72,8 @@ class CraftPanel(private val ctx: Context, private val world: () -> World, priva
         pageRow.removeAllViews()
         for (p in Page.values()) {
             if (bench != null && p == Page.GOODS) continue
-            val text = if (bench != null) (if (p == Page.NEW) "Make" else "Queued") else p.label
+            if (p == Page.RESEARCH && bench != Structure.RESEARCH_TABLE) continue
+            val text = if (bench != null) (if (p == Page.NEW) "Make" else if (p == Page.RESEARCH) "Research" else "Queued") else p.label
             pageRow.addView(tab(text, p == page) { page = p; lastSig = ""; rebuildPages(); refresh(true) })
         }
     }
@@ -88,13 +92,15 @@ class CraftPanel(private val ctx: Context, private val world: () -> World, priva
         if (root.visibility != View.VISIBLE) return
         val w = world()
         val stocks = listOf(CarryKind.ORE, CarryKind.IRON, CarryKind.SAND, CarryKind.GLASS, CarryKind.FIBRE, CarryKind.CLOTH,
-            CarryKind.GRAIN, CarryKind.ALE, CarryKind.LEAF, CarryKind.CIGAR, CarryKind.CIGARETTE)
+            CarryKind.GRAIN, CarryKind.ALE, CarryKind.LEAF, CarryKind.CIGAR, CarryKind.CIGARETTE,
+            CarryKind.POPPY, CarryKind.LAUDANUM, CarryKind.COCA, CarryKind.COCAINE, CarryKind.HEMP, CarryKind.HASHISH)
         val stockText = "In storage: " + stocks.mapNotNull { k -> w.total(k).takeIf { it > 0 }?.let { "$it ${k.label}" } }.joinToString(" · ").ifEmpty { "no crafting materials yet" }
         stockRow.text = stockText
         val sig = bench?.name.orEmpty() + when (page) {
             Page.ORDERS -> "o/" + w.bills.joinToString(",") { "${it.recipe}${it.count}${it.made}${it.paused}${it.keep}${Craft.stockOf(w, Recipes.get(it.recipe)!!)}" } + w.tick / 600
             Page.NEW -> "n/" + Structure.values().filter { it.isBench }.joinToString("") { Craft.benchCount(w, it).toString() } + stockText
             Page.GOODS -> "g/${w.things.size}/${w.tick / 600}"
+            Page.RESEARCH -> "r/" + Research.state(w).let { s -> "${s.current}${s.done.size}${(s.progress.values.sum() / 20f).toInt()}" } + w.tick / 300
         }
         if (!force && sig == lastSig) return
         lastSig = sig
@@ -103,6 +109,7 @@ class CraftPanel(private val ctx: Context, private val world: () -> World, priva
             Page.ORDERS -> orders(w)
             Page.NEW -> recipes(w)
             Page.GOODS -> goods(w)
+            Page.RESEARCH -> research(w)
         }
     }
 
@@ -154,6 +161,8 @@ class CraftPanel(private val ctx: Context, private val world: () -> World, priva
         Structure.BREWERY -> Icon.ALE
         Structure.CURING_RACK -> if (r.outKind == CarryKind.CIGAR) Icon.CIGAR else Icon.CIGARETTE
         Structure.TANNING_RACK -> if (r.isThing) Icon.HIDE else Icon.LEATHER
+        Structure.RESEARCH_TABLE -> Icon.FLASK
+        Structure.DRUG_STATION -> Icon.LEAF
         else -> {
             val t = r.thing
             if (t != null && t.cat == com.averythin.world.sim.ThingCat.TOY) { if (t.music) Icon.MUSIC else if (t.players >= 2 && t.minAge >= 8) Icon.GAME else Icon.TOY } else Icon.WORKBENCH
@@ -171,7 +180,9 @@ class CraftPanel(private val ctx: Context, private val world: () -> World, priva
             val built = Craft.benchCount(w, s) > 0
             val head = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             head.addView(IconButton(ctx, Icon.forStructure(s), "", false, 30f))
-            head.addView(ctx.label(s.label + if (built) "" else "  · not built yet", 14f, if (built) Palette.ACCENT else Palette.TEXT_DIM, true).apply { setPadding(ctx.dpi(6f), 0, 0, 0) })
+            val req = Research.requirement(s)
+            val locked = req != null && !Research.has(w, req)
+            head.addView(ctx.label(s.label + (if (locked) "  · needs ${req!!.label} research" else if (built) "" else "  · not built yet"), 14f, if (built && !locked) Palette.ACCENT else Palette.TEXT_DIM, true).apply { setPadding(ctx.dpi(6f), 0, 0, 0) })
             body.addView(head, lp(MATCH, WRAP).apply { topMargin = ctx.dpi(12f) })
             for (r in list) {
                 val ok = Craft.materialsAvailable(w, r)
@@ -192,6 +203,9 @@ class CraftPanel(private val ctx: Context, private val world: () -> World, priva
                     if (maker != null) bits.add("best maker: ${maker.name} (${r.skill.label.lowercase()} ${maker.skill(r.skill).level})")
                     row.addView(small(bits.joinToString(" · "), Palette.TEXT_DIM, 11.5f))
                 }
+                if (s == Structure.DRUG_STATION) row.addView(small("Processed doses are about two and a half times as strong as the raw plant. Lacing: none available yet.", Palette.TEXT_DIM, 11.5f))
+                val techLock = r.tech?.takeIf { !Research.has(w, it) }
+                if (techLock != null) row.addView(small("Needs ${techLock.label} research first.", Palette.OK, 11.5f))
                 val sk = "${r.skill.label}" + if (r.minLevel > 0) " ${r.minLevel}+" else ""
                 row.addView(small("$sk · " + (if (ok) "materials in storage" else "missing materials"), if (ok) Palette.GOOD else Palette.OK, 11.5f))
                 val btns = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
@@ -201,6 +215,42 @@ class CraftPanel(private val ctx: Context, private val world: () -> World, priva
                 row.addView(btns, lp(MATCH, WRAP).apply { topMargin = ctx.dpi(5f) })
                 body.addView(row, lp(MATCH, WRAP).apply { topMargin = ctx.dpi(5f) })
             }
+        }
+    }
+
+    private fun research(w: World) {
+        val s = Research.state(w)
+        val built = Craft.benchCount(w, Structure.RESEARCH_TABLE) > 0
+        val sci = w.people.filter { it.age >= 14 && !it.body.dead }.sortedByDescending { it.skill(Skill.SCIENCE).level }.take(3)
+        body.addView(small("Choose what the colony studies next. Scientists work at the table when they are free, quicker with skill, a clear head and a magnifying glass or microscope (made here)."))
+        body.addView(small("Best scientists: " + sci.joinToString(", ") { "${it.name} (${it.skill(Skill.SCIENCE).level})" }, Palette.TEXT_DIM, 11.5f), lp(MATCH, WRAP).apply { topMargin = ctx.dpi(3f) })
+        if (!built) body.addView(small("Build a research table first.", Palette.BAD, 12f), lp(MATCH, WRAP).apply { topMargin = ctx.dpi(3f) })
+        for (t in Tech.values()) {
+            val done = Research.has(w, t)
+            val cur = Research.current(w) == t
+            val avail = Research.available(w, t)
+            val card = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                background = ctx.rounded(if (cur) 0x26FFC857 else Palette.PANEL_LIGHT, 12f)
+                setPadding(ctx.dpi(12f), ctx.dpi(8f), ctx.dpi(12f), ctx.dpi(8f))
+            }
+            val pct = (Research.progressOf(w, t) * 100).toInt()
+            val status = when { done -> "Researched"; cur -> "Researching · $pct%"; avail -> if (pct > 0) "Paused · $pct%" else "Ready to research"; else -> "Needs " + t.prereqs.filter { !Research.has(w, it) }.joinToString(" and ") { it.label } }
+            card.addView(ctx.label(t.label, 14.5f, if (done) Palette.GOOD else if (avail || cur) Palette.TEXT else Palette.TEXT_DIM, true))
+            card.addView(small(t.blurb, Palette.TEXT_DIM, 11.5f))
+            card.addView(small(status, if (done) Palette.GOOD else if (cur) Palette.ACCENT else Palette.TEXT_DIM, 12f))
+            if (!done && pct > 0) card.addView(object : View(ctx) {
+                private val pp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+                override fun onDraw(c: android.graphics.Canvas) {
+                    pp.color = 0x33FFFFFF; c.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), height / 2f, height / 2f, pp)
+                    pp.color = Palette.ACCENT; c.drawRoundRect(0f, 0f, width * pct / 100f, height.toFloat(), height / 2f, height / 2f, pp)
+                }
+            }, lp(MATCH, ctx.dpi(6f)).apply { topMargin = ctx.dpi(4f) })
+            if (!done && avail) {
+                val b = if (cur) btn("Stop") { Research.choose(w, null) } else btn("Research next", true) { Research.choose(w, t) }
+                card.addView(b, lp(WRAP, WRAP).apply { topMargin = ctx.dpi(6f) })
+            }
+            body.addView(card, lp(MATCH, WRAP).apply { topMargin = ctx.dpi(6f) })
         }
     }
 

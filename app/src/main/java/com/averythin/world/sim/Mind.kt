@@ -208,6 +208,8 @@ enum class MemoryKind(
     SAW_ORDER("Saw the law keep the peace", "Someone is keeping order.", 3f, Emotion.JOY, 24f, 1),
     WITHDRAWING("Withdrawing from {what}", "I need {what} so badly. I can't stop shaking.", -14f, Emotion.STRESS, 5f, 1),
     DOSED("Took laudanum", "The pain slipped away. Everything is soft.", 9f, Emotion.JOY, 5f, 1),
+    STIMMED("Felt a rush", "I feel sharp and tireless. I could do anything.", 8f, Emotion.JOY, 4f, 1),
+    CALMED("Felt at ease", "The tension is gone. Everything is slow and kind.", 7f, Emotion.JOY, 4f, 1),
     NEAR_DEATH("Nearly died of it", "I nearly died. I woke up not knowing where I was.", -14f, Emotion.FEAR, 72f, 1),
     COMMITTED_MURDER("Killed {who}", "I killed {who}. I can't undo it.", -26f, Emotion.SADNESS, 360f, 1),
     SAW_MURDER("Saw {who} kill someone", "{who} killed someone in front of me.", -14f, Emotion.FEAR, 120f, 1, -30f, true),

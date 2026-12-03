@@ -137,6 +137,8 @@ class Inspector(
         val bits = ArrayList<String>()
         if (p.alcoholHabit >= 0.55f) bits.add("dependent on drink") else if (p.alcoholHabit >= 0.25f) bits.add("drinks regularly")
         if (p.opioidHabit >= 0.3f) bits.add("addicted to laudanum") else if (p.opioidHabit >= 0.08f) bits.add("has taken to laudanum")
+        if (p.stimHabit >= 0.3f) bits.add("addicted to cocaine") else if (p.stimHabit >= 0.08f) bits.add("has taken to coca")
+        if (p.calmHabit >= 0.5f) bits.add("smokes hemp daily") else if (p.calmHabit >= 0.15f) bits.add("smokes hemp")
         if (p.tobaccoHabit >= 0.5f) bits.add("a heavy smoker") else if (p.tobaccoHabit >= 0.2f) bits.add("smokes")
         if (bits.isNotEmpty()) line(into, bits.joinToString(" · ").replaceFirstChar { it.uppercase() }, Palette.TEXT_DIM, 12f, 1f)
         if (p.hystMode == 2 && Bonds.hysteric(world, p)) line(into, "In a murderous rage", Palette.BAD, 12f, 1f)
@@ -146,6 +148,9 @@ class Inspector(
         if (liver > 1f) line(into, if (liver > 8f) "Liver failing from drink" else if (liver > 3f) "Liver badly damaged by drink" else "Liver strained by drink", Palette.OK, 12f, 1f)
         if (lungs > 1f) line(into, if (lungs > 10f) "Lungs badly scarred by smoke" else "Smoker's cough", Palette.OK, 12f, 1f)
         if (p.cancerKnown) line(into, "Has lung cancer", Palette.BAD, 12f, 1f)
+        if (p.stim > 0.5f) line(into, if (p.stim > 4f) "Wired and shaking, heart racing" else "Buzzing with energy", Palette.OK, 12f, 1f)
+        if (p.calm > 0.5f) line(into, "Calm and easy", Palette.TEXT_DIM, 12f, 1f)
+        if (p.body.damageOn(BodyPart.HEART) > 1f) line(into, "Heart weakened by drugs", Palette.OK, 12f, 1f)
     }
 
     private fun chipRows(into: LinearLayout, chips: List<android.view.View>, perRow: Int) {

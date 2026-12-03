@@ -17,7 +17,7 @@ object Farming {
 
     /** Growth per hour relative to a normal day for this plot. */
     fun growth(world: World, i: Int, c: Crop): Float {
-        var g = c.rate(world.season) * (if (world.weather.wet) 1.1f else 1f)
+        var g = c.rate(world.season) * (if (world.weather.wet) 1.1f else 1f) * (if (Research.has(world, Tech.AGRONOMY)) 1.15f else 1f)
         if (world.dryDays >= 5 && !irrigated(world, i)) g *= if (world.dryDays >= 9) 0.15f else 0.5f
         return g
     }

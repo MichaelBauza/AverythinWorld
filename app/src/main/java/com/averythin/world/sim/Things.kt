@@ -41,6 +41,8 @@ enum class ThingKind(
     KNIFE("kitchen knife", "iron", ThingCat.TOOL, 14, listOf(Skill.COOKING, Skill.TAILORING, Skill.HUNTING)),
     SCALPEL("scalpel", "iron", ThingCat.TOOL, 30, listOf(Skill.MEDICINE)),
     SCISSORS("scissors", "iron", ThingCat.TOOL, 16),
+    MAGNIFIER("magnifying glass", "glass and iron", ThingCat.TOOL, 28, listOf(Skill.SCIENCE)),
+    MICROSCOPE("microscope", "glass and iron", ThingCat.TOOL, 85, listOf(Skill.SCIENCE)),
 
     CLUB("club", "oak", ThingCat.WEAPON, 8, power = 1.5f, injury = InjuryType.CRUSH, swing = "swings a club at", strike = "clubs"),
     DAGGER("dagger", "iron", ThingCat.WEAPON, 20, power = 1.5f, injury = InjuryType.STAB, swing = "lunges with a dagger at", strike = "stabs"),

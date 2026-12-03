@@ -100,6 +100,7 @@ class World(val seed: Long) : Serializable {
     val things = HashMap<Int, Thing>()
     var nextThing = 0
     val bills = ArrayList<Bill>()
+    var research: ResearchState? = null
     var tick: Long = 8L * TICKS_PER_HOUR
     var weather = Weather.CLEAR
     val rooms = HashMap<Int, Room>()
@@ -370,6 +371,7 @@ class World(val seed: Long) : Serializable {
         Craft.autoBills(this)
         Roles.daily(this)
         Farming.daily(this)
+        Research.daily(this)
         Beasts.daily(this)
         Life.daily(this)
         for (p in people) Physique.daily(this, p)

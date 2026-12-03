@@ -27,7 +27,7 @@ enum class WorkType(val label: String, val blurb: String, val skill: Skill?) {
             ActionType.MINE, ActionType.DIG -> MINING
             ActionType.BUILD, ActionType.DECONSTRUCT -> BUILDING
             ActionType.COOK -> COOKING
-            ActionType.CRAFT -> CRAFTING
+            ActionType.CRAFT, ActionType.RESEARCH -> CRAFTING
             ActionType.SOW, ActionType.REAP -> FARMING
             ActionType.HAUL -> HAULING
             ActionType.HUNT, ActionType.BUTCHER -> HUNTING

@@ -772,7 +772,42 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             w.person(host.selectedId)?.let { if (it.z == lv) drawThought(canvas, w, it, alpha, true, ts, now) }
             if (bubbles.size > w.people.size + 8) bubbles.keys.retainAll(w.people.map { it.id }.toSet())
         }
+        drawWorkBars(canvas, w, lv, ts)
         drawFloaters(canvas, w, ts)
+    }
+
+    /** A thin bar above whatever someone is working on: the table they research, craft or cook at, the tree, the rock, the build. */
+    private fun drawWorkBars(c: Canvas, w: World, lv: Int, ts: Float) {
+        if (zoom < 0.5f) return
+        val bh = max(context.dp(4f), ts * 0.1f)
+        val bw = ts * 0.86f
+        val seen = HashSet<Int>()
+        for (p in w.people) {
+            if (p.z != lv || p.body.dead) continue
+            val a = p.action ?: continue
+            val f = com.averythin.world.sim.Progress.of(w, p) ?: continue
+            val onTile = a.type != com.averythin.world.sim.ActionType.TREAT && a.target >= 0 && iz(a.target) == lv
+            val key = if (onTile) a.target else -1 - p.id
+            if (!seen.add(key)) continue
+            val cx = if (onTile) sx(ix(a.target) + 0.5f) else sx(p.x)
+            val top = (if (onTile) sy(iy(a.target).toFloat()) - bh * 1.6f else sy(p.y) - ts * 0.75f)
+            val col = when (a.type) {
+                com.averythin.world.sim.ActionType.RESEARCH -> 0xFF7FD4FF.toInt()
+                com.averythin.world.sim.ActionType.CRAFT, com.averythin.world.sim.ActionType.COOK -> 0xFFFFC857.toInt()
+                com.averythin.world.sim.ActionType.BUILD -> 0xFF9AD66B.toInt()
+                else -> 0xFFF2994A.toInt()
+            }
+            rect.set(cx - bw / 2f - 1f, top - 1f, cx + bw / 2f + 1f, top + bh + 1f)
+            paint.color = 0xAA000000.toInt(); c.drawRoundRect(rect, bh, bh, paint)
+            rect.set(cx - bw / 2f, top, cx - bw / 2f + bw * f.coerceIn(0.03f, 1f), top + bh)
+            paint.color = col; c.drawRoundRect(rect, bh / 2f, bh / 2f, paint)
+            if (a.type == com.averythin.world.sim.ActionType.RESEARCH && zoom >= 0.8f) {
+                val name = com.averythin.world.sim.Research.current(w)?.label ?: ""
+                text.textSize = max(context.dp(9f), ts * 0.26f)
+                text.color = 0xFFFFFFFF.toInt()
+                c.drawText("$name ${(f * 100).toInt()}%", cx, top - bh * 0.5f, text)
+            }
+        }
     }
 
     /** What a person is thinking, popping up over their head as the thought changes (and now and then again). */
@@ -1185,11 +1220,13 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             Crop.FLAX -> if (ripe) 0xFF7DA6F0.toInt() else 0xFF6CA05A.toInt()
             Crop.ROOTS -> if (ripe) 0xFFB5733C.toInt() else 0xFF5FA050.toInt()
             Crop.POPPY -> if (ripe) 0xFFD9506A.toInt() else 0xFF7FB06A.toInt()
+            Crop.COCA -> if (ripe) 0xFF3E8F3E.toInt() else 0xFF5FA85A.toInt()
+            Crop.HEMP -> if (ripe) 0xFF6E9C3A.toInt() else 0xFF7DB84A.toInt()
         }
         for (a in 0..2) for (b in 0..1) {
             val gx = np / 6 + a * (np / 3) ; val gy = np * 2 / 5 + b * (np * 2 / 5)
             when (crop) {
-                Crop.TOBACCO -> { // broad leaves
+                Crop.TOBACCO, Crop.COCA -> { // broad leaves
                     pa.px(c, l, tp, gx, gy - hp, col, 1, hp + 1)
                     pa.px(c, l, tp, gx - 1, gy - hp + 1, pa.shade(col, 0.8f), 3, 1)
                     if (hp > 3) pa.px(c, l, tp, gx - 1, gy - hp + 3, pa.shade(col, 1.15f), 3, 1)

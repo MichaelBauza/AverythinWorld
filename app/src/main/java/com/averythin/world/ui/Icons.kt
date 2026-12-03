@@ -17,7 +17,7 @@ enum class Icon {
     PAUSE, PLAY, FF, FFF, WALL, STONE_WALL, DOOR, FLOOR, BED, TABLE, STOOL, TORCH, STOVE, HEARTH, ROOM, CHECK, HEART, CROSS, PERSON,
     ORE, IRON, SAND, GLASS, GRAIN, TOBACCO, FLAX, CLOTH, ALE, CIGAR, CIGARETTE,
     WORKBENCH, FORGE, KILN, LOOM, BREWERY, RACK, FIELD, SHOVEL, ITEM, ORDERS,
-    MEAT, HIDE, LEATHER, FUR, TANRACK, BOW, TOY, GAME, MUSIC, HUNT, STAIRS, LADDER, DIG_DOWN, LEVEL_UP, LEVEL_DOWN, COLONY;
+    MEAT, HIDE, LEATHER, FUR, TANRACK, BOW, TOY, GAME, MUSIC, HUNT, STAIRS, LADDER, DIG_DOWN, LEVEL_UP, LEVEL_DOWN, COLONY, FLASK, LEAF, BULB;
 
     companion object {
         fun forStructure(s: Structure): Icon = when (s) {
@@ -40,6 +40,9 @@ enum class Icon {
             Structure.BREWERY -> BREWERY
             Structure.CURING_RACK -> RACK
             Structure.TANNING_RACK -> TANRACK
+            Structure.RESEARCH_TABLE -> FLASK
+            Structure.DRUG_STATION -> LEAF
+            Structure.LAMP -> BULB
         }
         fun forCarry(k: CarryKind): Icon = when (k) {
             CarryKind.FOOD -> BERRY; CarryKind.WOOD -> WOOD; CarryKind.STONE -> STONE; CarryKind.MEAL -> MEAL
@@ -49,9 +52,10 @@ enum class Icon {
             CarryKind.MEAT -> MEAT; CarryKind.HIDE -> HIDE; CarryKind.PELT -> HIDE; CarryKind.LEATHER -> LEATHER; CarryKind.FUR -> FUR
             CarryKind.COAL -> ORE; CarryKind.GEM -> GLASS
             CarryKind.POPPY -> FLAX; CarryKind.LAUDANUM -> ALE
+            CarryKind.COCA -> LEAF; CarryKind.HEMP -> LEAF; CarryKind.COCAINE -> SAND; CarryKind.HASHISH -> LEATHER
             CarryKind.NONE -> MEAL
         }
-        fun forCrop(c: Crop): Icon = when (c) { Crop.GRAIN -> GRAIN; Crop.TOBACCO -> TOBACCO; Crop.FLAX -> FLAX; Crop.ROOTS -> BERRY; Crop.POPPY -> FLAX }
+        fun forCrop(c: Crop): Icon = when (c) { Crop.GRAIN -> GRAIN; Crop.TOBACCO -> TOBACCO; Crop.FLAX -> FLAX; Crop.ROOTS -> BERRY; Crop.POPPY -> FLAX; Crop.COCA -> LEAF; Crop.HEMP -> LEAF }
         fun forWeather(w: Weather, night: Boolean): Icon = when (w) {
             Weather.CLEAR -> if (night) MOON else SUN
             Weather.CLOUDY -> CLOUD
@@ -422,6 +426,20 @@ object Icons {
                 c.drawCircle(X(8f), Y(8f), 3f * u, p); r.set(X(3f), Y(12.5f), X(13f), Y(21f)); c.drawRoundRect(r, 4 * u, 4 * u, p)
                 c.drawCircle(X(16.5f), Y(10f), 2.4f * u, p); r.set(X(12.5f), Y(13.5f), X(21f), Y(21f)); c.drawRoundRect(r, 3.5f * u, 3.5f * u, p)
                 r.set(X(5.5f), Y(2.2f), X(10.5f), Y(3.6f)); c.drawRect(r, p)
+            }
+            Icon.FLASK -> {
+                stroke(color, sw); r.set(X(10f), Y(3f), X(14f), Y(4f)); c.drawRect(r, p)
+                path.reset(); path.moveTo(X(10.5f), Y(4f)); path.lineTo(X(10.5f), Y(10f)); path.lineTo(X(4.5f), Y(19f)); path.lineTo(X(4.5f), Y(21f)); path.lineTo(X(19.5f), Y(21f)); path.lineTo(X(19.5f), Y(19f)); path.lineTo(X(13.5f), Y(10f)); path.lineTo(X(13.5f), Y(4f)); c.drawPath(path, p)
+                fill(0xFF6CCB8F.toInt()); path.reset(); path.moveTo(X(7.5f), Y(15f)); path.lineTo(X(16.5f), Y(15f)); path.lineTo(X(19f), Y(19.5f)); path.lineTo(X(5f), Y(19.5f)); path.close(); c.drawPath(path, p)
+            }
+            Icon.LEAF -> {
+                fill(0xFF6FAE4E.toInt()); path.reset(); path.moveTo(X(4f), Y(20f)); path.cubicTo(X(2f), Y(8f), X(12f), Y(3f), X(21f), Y(3f)); path.cubicTo(X(21f), Y(13f), X(16f), Y(21f), X(4f), Y(20f)); path.close(); c.drawPath(path, p)
+                stroke(0xFF2F5B2A.toInt(), sw * 0.7f); c.drawLine(X(4f), Y(20f), X(15f), Y(9f), p)
+            }
+            Icon.BULB -> {
+                fill(0xFFFFE08A.toInt()); c.drawCircle(X(12f), Y(9.5f), 6f * u, p)
+                fill(0xFF9AA4AE.toInt()); r.set(X(8.5f), Y(16f), X(15.5f), Y(21f)); c.drawRoundRect(r, u, u, p)
+                stroke(0xFFB8860B.toInt(), sw * 0.6f); c.drawLine(X(10f), Y(10f), X(12f), Y(13f), p); c.drawLine(X(12f), Y(13f), X(14f), Y(10f), p)
             }
             Icon.PERSON -> { fill(color); c.drawCircle(cx, Y(7.5f), 4f * u, p); r.set(X(5f), Y(13f), X(19f), Y(25f)); c.drawRoundRect(r, 6 * u, 6 * u, p) }
         }
