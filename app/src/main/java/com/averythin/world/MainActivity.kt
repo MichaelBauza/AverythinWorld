@@ -273,12 +273,12 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         pScroll.addView(portraits)
         top.addView(pScroll, lp(MATCH, WRAP).apply { topMargin = dpi(4f) })
 
-        // Time controls sit on their own row under the portraits, with the alerts beside them.
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        // Alerts get a row to themselves; the quiet time controls sit on the row below.
         val aScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         alertRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         aScroll.addView(alertRow)
-        row.addView(aScroll, lp(0, WRAP, 1f))
+        top.addView(aScroll, lp(MATCH, WRAP).apply { topMargin = dpi(2f) })
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL or Gravity.END }
         speedCtl = SpeedControl(this) { s -> speed = s }
         row.addView(speedCtl, lp(WRAP, WRAP).apply { leftMargin = dpi(6f) })
         val thoughtsBtn = label("💭", 16f).apply {
@@ -296,7 +296,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
             setOnClickListener { openMenu() }
         }
         row.addView(menuBtn, lp(WRAP, WRAP).apply { leftMargin = dpi(6f) })
-        top.addView(row, lp(MATCH, WRAP).apply { topMargin = dpi(2f) })
+        top.addView(row, lp(MATCH, WRAP).apply { topMargin = dpi(10f) })
         toastCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         top.addView(toastCol, lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
         root.addView(top, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))

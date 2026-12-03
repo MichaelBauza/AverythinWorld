@@ -83,7 +83,7 @@ class PortraitStrip(context: Context, private val onPick: (Person) -> Unit) : Vi
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val n = world?.people?.size ?: 0
-        setMeasuredDimension((n * cell + context.dp(8f)).toInt(), context.dpi(72f))
+        setMeasuredDimension((n * cell + context.dp(8f)).toInt(), context.dpi(70f))
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -100,22 +100,25 @@ class PortraitStrip(context: Context, private val onPick: (Person) -> Unit) : Vi
         val d = context.dp(1f)
         for ((i, person) in w.people.withIndex()) {
             val cx = 4 * d + i * cell + cell / 2f
-            val cy = 25 * d
-            val rad = 18 * d
+            val cy = 27 * d
+            val rad = 20 * d
             val sel = person.id == selectedId
-            val ringCol = if (sel) Palette.ACCENT else Palette.mood(person.mood)
-            r.set(cx - rad - 3 * d, cy - rad - 3 * d, cx + rad + 3 * d, cy + rad + 3 * d)
-            Pixel.box(c, r, ringCol, Palette.BORDER, 3 * d, bevel = false)
-            // Avatar, clipped to the square inside the frame
+            p.style = Paint.Style.FILL; p.color = 0xFF0F1020.toInt()
+            c.drawCircle(cx, cy, rad + 4 * d, p)
+            // Avatar, round
             c.save()
-            c.clipRect(cx - rad + 1 * d, cy - rad + 1 * d, cx + rad - 1 * d, cy + rad - 1 * d)
-            p.style = Paint.Style.FILL; p.color = 0xFF1A1C2C.toInt(); c.drawRect(cx - rad, cy - rad, cx + rad, cy + rad, p)
+            val clip = android.graphics.Path(); clip.addCircle(cx, cy, rad, android.graphics.Path.Direction.CW); c.clipPath(clip)
+            p.color = 0xFF1A1C2C.toInt(); c.drawCircle(cx, cy, rad, p)
             Figure.drawBust(c, person, p, cx, cy, rad)
             c.restore()
-            // Mood: a short bar under the frame
-            val mw = (rad + 3 * d) * 2f
-            p.color = 0xFF0F1020.toInt(); c.drawRect(cx - mw / 2f, cy + rad + 5 * d, cx + mw / 2f, cy + rad + 8 * d, p)
-            p.color = Palette.mood(person.mood); c.drawRect(cx - mw / 2f, cy + rad + 5 * d, cx - mw / 2f + mw * ((person.mood + 100f) / 200f).coerceIn(0.05f, 1f), cy + rad + 8 * d, p)
+            // Mood ring: colour by mood, length by how good it is.
+            p.style = Paint.Style.STROKE; p.strokeWidth = 3 * d; p.strokeCap = Paint.Cap.BUTT
+            r.set(cx - rad - 2 * d, cy - rad - 2 * d, cx + rad + 2 * d, cy + rad + 2 * d)
+            p.color = 0x33FFFFFF; c.drawArc(r, 0f, 360f, false, p)
+            p.color = Palette.mood(person.mood)
+            c.drawArc(r, -90f, 360f * ((person.mood + 100f) / 200f).coerceIn(0.05f, 1f), false, p)
+            if (sel) { p.color = Palette.ACCENT; p.strokeWidth = 2.5f * d; c.drawCircle(cx, cy, rad + 6 * d, p) }
+            p.style = Paint.Style.FILL
             // Status badge
             val badge = when {
                 person.body.downed -> Icon.CROSS
@@ -128,13 +131,13 @@ class PortraitStrip(context: Context, private val onPick: (Person) -> Unit) : Vi
             if (badge != null) {
                 val hurt = person.body.downed || person.body.bleedingPerHour() > 0.003f
                 p.color = if (badge == Icon.CROSS) (if (hurt) Palette.BAD else 0xFF9BD05C.toInt()) else if (badge == Icon.HEART) 0xFFE88AB4.toInt() else 0xFF6F7C8A.toInt()
-                c.drawRect(cx + rad * 0.78f - 7 * d, cy - rad * 0.78f - 7 * d, cx + rad * 0.78f + 7 * d, cy - rad * 0.78f + 7 * d, p)
+                c.drawCircle(cx + rad * 0.78f, cy - rad * 0.78f, 7.5f * d, p)
                 Icons.draw(c, badge, cx + rad * 0.78f, cy - rad * 0.78f, 10 * d, 0xFFFFFFFF.toInt())
             }
             if (person.asleep) { txt.textSize = 11 * d; txt.color = 0xFFB8C7FF.toInt(); txt.typeface = Fonts.bold; c.drawText("z", cx - rad * 0.8f, cy - rad * 0.6f, txt) }
             txt.typeface = if (sel) Fonts.bold else Fonts.regular
             txt.textSize = 10.5f * d; txt.color = if (sel) Palette.ACCENT else Palette.TEXT
-            c.drawText(person.name, cx, 66 * d, txt)
+            c.drawText(person.name, cx, 64 * d, txt)
         }
     }
 }
@@ -148,7 +151,7 @@ class SpeedControl(context: Context, private val onPick: (Int) -> Unit) : View(c
     private val r = RectF()
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(context.dpi(152f), context.dpi(36f))
+        setMeasuredDimension(context.dpi(116f), context.dpi(28f))
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -162,15 +165,15 @@ class SpeedControl(context: Context, private val onPick: (Int) -> Unit) : View(c
 
     override fun onDraw(c: Canvas) {
         val d = context.dp(1f)
-        r.set(0f, 0f, width.toFloat(), height.toFloat()); Pixel.box(c, r, Palette.PANEL, Palette.BORDER, 3 * d)
+        r.set(0f, 0f, width.toFloat(), height.toFloat()); Pixel.box(c, r, 0x99262B44.toInt(), 0x660F1020, 2 * d, bevel = false)
         val seg = width / 4f
         for (i in 0 until 4) {
             val active = speeds[i] == speed
             if (active) {
-                r.set(i * seg + 5 * d, 5 * d, (i + 1) * seg - 5 * d, height - 5 * d)
-                Pixel.box(c, r, if (i == 0) Palette.BAD else Palette.ACCENT, if (i == 0) Palette.BAD else Palette.ACCENT, 2 * d, bevel = false)
+                r.set(i * seg + 4 * d, 4 * d, (i + 1) * seg - 4 * d, height - 4 * d)
+                Pixel.box(c, r, 0xCC3A4466.toInt(), 0xCC3A4466.toInt(), 1.5f * d, bevel = false)
             }
-            Icons.draw(c, icons[i], i * seg + seg / 2f, height / 2f, 18 * d, if (active) 0xFF1A1C2C.toInt() else Palette.TEXT)
+            Icons.draw(c, icons[i], i * seg + seg / 2f, height / 2f, 14 * d, if (active) (if (i == 0) Palette.BAD else Palette.ACCENT) else 0xAA94B0C2.toInt())
         }
     }
 }
