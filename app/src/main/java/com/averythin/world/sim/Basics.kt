@@ -96,9 +96,10 @@ enum class Structure(
     TANNING_RACK("Tanning rack", 5, 0, 110, true, 0f, false, "Tans hides and pelts, and sews leather armour and furs."),
     RESEARCH_TABLE("Research table", 6, 2, 150, true, 0f, false, "Scientists study here, one technology at a time (you choose which), and craft instruments."),
     DRUG_STATION("Drug station", 5, 3, 160, true, 0f, false, "Presses and steeps raw plants into potent, valuable doses. Needs Pharmacology research."),
-    LAMP("Lamp", 2, 4, 70, false, 0.5f, false, "A steady electric light that burns all night without fuel. Needs Electricity research.");
+    LAMP("Lamp", 2, 4, 70, false, 0.5f, false, "A steady electric light that burns all night without fuel. Needs Electricity research."),
+    CHIMNEY("Chimney", 0, 6, 120, true, 0.2f, false, "A stone flue through the ceiling. Smoke and foul air rise up it to the space above, and fresh air drifts down. Needs open space overhead: dig the rock out first.");
 
-    val isBench: Boolean get() = ordinal >= WORKBENCH.ordinal
+    val isBench: Boolean get() = ordinal >= WORKBENCH.ordinal && this != CHIMNEY
 }
 
 class Tile(var terrain: Terrain) : Serializable {
@@ -165,7 +166,7 @@ class Tile(var terrain: Terrain) : Serializable {
     }
     /** A tile that is blocked only by a tree: its trunk is at the centre, so the corners beside it are free to walk past. */
     val trunkOnly: Boolean get() = feature == Feature.TREE && !water && !cell.solid && structure?.blocks != true && !passable
-    val isStairLike: Boolean get() = structure == Structure.STAIRS || structure == Structure.LADDER
+    val isStairLike: Boolean get() = structure == Structure.STAIRS || structure == Structure.LADDER || structure == Structure.CHIMNEY
     val isWallLike: Boolean get() = structure == Structure.WALL_WOOD || structure == Structure.WALL_STONE || structure == Structure.DOOR
 
     companion object { private const val serialVersionUID = 6L }

@@ -100,13 +100,34 @@ fun World.canLink(i: Int, s: Structure): String? {
     if (up.feature.blocks) return "Something is in the way above"
     if (up.structure != null || up.blueprint != null) return "Something is built above"
     val t = tiles[i]
+    if (s == Structure.CHIMNEY) {
+        if (t.terrain == Terrain.AIR && !t.floored) return "Needs a floor to start from"
+        if (up.thing >= 0 || up.itemCount > 0) return "Items are in the way above"
+        return null
+    }
     if (!(t.passable || t.terrain == Terrain.AIR && t.floored)) return "Needs a floor to start from"
     return null
 }
 
 fun World.completeLink(i: Int, s: Structure, by: Person?) {
     val j = onLevel(i, iz(i) + 1)
+    if (s == Structure.CHIMNEY) { joinChimney(i, j, by); return }
     joinStairs(i, j, s, by)
+}
+
+/** A chimney is a flue through the ceiling: it joins two tiles for air only, and nobody can walk through it. */
+private fun World.joinChimney(a: Int, b: Int, by: Person?) {
+    val ta = tiles[a]; val tb = tiles[b]
+    ta.structure = Structure.CHIMNEY; tb.structure = Structure.CHIMNEY
+    ta.link = b; tb.link = a
+    for (t in arrayOf(ta, tb)) {
+        t.builtBy = by?.fullName ?: ""; t.builtById = by?.id ?: -1
+        t.builtQuality = buildQuality(by, rng); t.builtYear = year
+        t.stockpile = false
+    }
+    if (tb.itemCount > 0) { val k = tb.item; val n = tb.itemCount; tb.itemCount = 0; tb.item = CarryKind.NONE; stockDirty = true; dropNear(b, k, n) }
+    roomsDirty = true
+    hotList = null
 }
 
 /** Can a floor at tile [i] (above ground) be held up? Needs solid ground or a wall below, or within two tiles of one. */

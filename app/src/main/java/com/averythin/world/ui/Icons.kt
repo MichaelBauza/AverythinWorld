@@ -17,7 +17,7 @@ enum class Icon {
     PAUSE, PLAY, FF, FFF, WALL, STONE_WALL, DOOR, FLOOR, BED, TABLE, STOOL, TORCH, STOVE, HEARTH, ROOM, CHECK, HEART, CROSS, PERSON,
     ORE, IRON, SAND, GLASS, GRAIN, TOBACCO, FLAX, CLOTH, ALE, CIGAR, CIGARETTE,
     WORKBENCH, FORGE, KILN, LOOM, BREWERY, RACK, FIELD, SHOVEL, ITEM, ORDERS,
-    MEAT, HIDE, LEATHER, FUR, TANRACK, BOW, TOY, GAME, MUSIC, HUNT, STAIRS, LADDER, DIG_DOWN, LEVEL_UP, LEVEL_DOWN, COLONY, FLASK, LEAF, BULB, CRATE, ROOF;
+    MEAT, HIDE, LEATHER, FUR, TANRACK, BOW, TOY, GAME, MUSIC, HUNT, STAIRS, LADDER, DIG_DOWN, LEVEL_UP, LEVEL_DOWN, COLONY, FLASK, LEAF, BULB, CRATE, ROOF, CHIMNEY;
 
     companion object {
         fun forStructure(s: Structure): Icon = when (s) {
@@ -44,6 +44,7 @@ enum class Icon {
             Structure.RESEARCH_TABLE -> FLASK
             Structure.DRUG_STATION -> LEAF
             Structure.LAMP -> BULB
+            Structure.CHIMNEY -> CHIMNEY
         }
         fun forCarry(k: CarryKind): Icon = when (k) {
             CarryKind.FOOD -> BERRY; CarryKind.WOOD -> WOOD; CarryKind.STONE -> STONE; CarryKind.MEAL -> MEAL
@@ -413,6 +414,12 @@ object Icons {
                 stroke(color, sw); c.drawCircle(cx, cy, 7f * u, p); c.drawCircle(cx, cy, 2f * u, p)
                 c.drawLine(X(12f), Y(2f), X(12f), Y(7f), p); c.drawLine(X(12f), Y(17f), X(12f), Y(22f), p)
                 c.drawLine(X(2f), Y(12f), X(7f), Y(12f), p); c.drawLine(X(17f), Y(12f), X(22f), Y(12f), p)
+            }
+            Icon.CHIMNEY -> {
+                fill(color)
+                r.set(X(8f), Y(7f), X(16f), Y(21f)); c.drawRect(r, p)
+                r.set(X(6f), Y(4f), X(18f), Y(7f)); c.drawRect(r, p)
+                stroke(color, sw * 0.8f); c.drawLine(X(10f), Y(2f), X(11f), Y(0.5f), p); c.drawLine(X(14f), Y(2f), X(15f), Y(0.5f), p)
             }
             Icon.STAIRS -> {
                 fill(color)

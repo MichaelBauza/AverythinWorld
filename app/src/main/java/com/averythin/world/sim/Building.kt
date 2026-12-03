@@ -164,7 +164,7 @@ fun World.canPlace(i: Int, s: Structure): String? {
             if (below == null || !below.isWallLike) return "Walls need a floor or a wall beneath"
         } else return "Build a floor here first"
     }
-    if ((s == Structure.STAIRS || s == Structure.LADDER)) canLink(i, s)?.let { return it }
+    if ((s == Structure.STAIRS || s == Structure.LADDER || s == Structure.CHIMNEY)) canLink(i, s)?.let { return it }
     if (t.feature == Feature.CAMPFIRE) return "That's the campfire"
     if (t.feature != Feature.NONE) return "Clear the ${t.feature.label.lowercase()} first"
     if (t.crop != null) return "That is a farm plot"
@@ -210,11 +210,11 @@ fun World.materialsMissing(i: Int): Pair<Int, Int> {
 fun World.completeBlueprint(i: Int, builder: Person? = null) {
     val t = tiles[i]
     val s = t.blueprint ?: return
-    if (s == Structure.STAIRS || s == Structure.LADDER) {
+    if (s == Structure.STAIRS || s == Structure.LADDER || s == Structure.CHIMNEY) {
         completeLink(i, s, builder)
     } else if (s.isFloor) t.floored = true else t.structure = s
     if (s == Structure.CRATE) t.stockpile = true
-    if (!s.isFloor && s != Structure.STAIRS && s != Structure.LADDER) {
+    if (!s.isFloor && s != Structure.STAIRS && s != Structure.LADDER && s != Structure.CHIMNEY) {
         t.builtBy = builder?.fullName ?: ""
         t.builtById = builder?.id ?: -1
         t.builtQuality = buildQuality(builder, rng)

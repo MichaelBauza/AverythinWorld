@@ -1284,6 +1284,14 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                 for (k in 0 until 5) { val yy = cy - h * 0.8f + k * h * 0.4f; c.drawRect(cx - h * 0.5f, yy, cx + h * 0.5f, yy + h * 0.1f, paint) }
                 Icons.draw(c, if (up) Icon.LEVEL_UP else Icon.LEVEL_DOWN, cx + h * 0.0f, cy, ts * 0.38f, 0xCCFFFFFF.toInt())
             }
+            Structure.CHIMNEY -> {
+                val top = w.tiles[i].link >= 0 && iz(w.tiles[i].link) < iz(i)
+                paint.color = 0xFF6C6A66.toInt(); c.drawRect(cx - h * 0.8f, cy - h * 0.8f, cx + h * 0.8f, cy + h * 0.8f, paint)
+                paint.color = 0xFF8D8A84.toInt(); c.drawRect(cx - h * 0.62f, cy - h * 0.62f, cx + h * 0.62f, cy + h * 0.62f, paint)
+                paint.color = if (top) 0xFF1E1C1A.toInt() else 0xFF2B2927.toInt(); c.drawRect(cx - h * 0.38f, cy - h * 0.38f, cx + h * 0.38f, cy + h * 0.38f, paint)
+                paint.color = 0xFF55524D.toInt(); c.drawRect(cx - h * 0.8f, cy - h * 0.8f, cx + h * 0.8f, cy - h * 0.62f, paint)
+                if (top && (w.airField?.smoke?.get(i) ?: 0f) > 0.03f) drawPuffs(c, cx, cy, ts, now, i, 0.8f)
+            }
             Structure.CRATE -> { if (!ThingArt.draw(c, pa, paint, "CRATE", cx, cy, ts * 0.85f)) Icons.draw(c, Icon.forStructure(s), cx, cy, ts * 0.95f, Color.WHITE) }
             Structure.BED -> {
                 val owner = w.person(w.tiles[i].owner)

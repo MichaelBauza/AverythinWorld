@@ -56,7 +56,7 @@ object Atmosphere {
 
     /** Open to the sky: outdoors, above ground, not under a roof. */
     fun sky(w: World, i: Int, t: Tile): Boolean =
-        t.room < 0 && !t.cell.solid && !t.water && iz(i) >= w.mh[i % LEVEL_TILES].toInt() && t.structure?.blocks != true
+        t.room < 0 && !t.cell.solid && !t.water && iz(i) >= w.mh[i % LEVEL_TILES].toInt() && (t.structure?.blocks != true || t.structure == Structure.CHIMNEY)
 
     private fun vertOpen(lower: Tile, upper: Tile): Boolean =
         lower.room < 0 && !lower.cell.solid && !upper.cell.solid && !lower.water && !upper.water && !upper.floored && upper.structure?.isFloor != true
@@ -107,8 +107,22 @@ object Atmosphere {
                 val ok = if (rise > 0f) vertOpen(w.tiles[i], w.tiles[j]) else vertOpen(w.tiles[j], w.tiles[i])
                 if (ok) moves.add(Triple(i, j, kotlin.math.abs(rise) * v))
             }
+            // A chimney draws smoke hard up its flue.
+            if (rise > 0f) for (c in Fire.hotList(w)) {
+                val ct = w.tiles[c]
+                if (ct.structure != Structure.CHIMNEY || ct.link <= c) continue
+                val cx = ix(c); val cy = iy(c)
+                for (dy in -2..2) for (dx in -2..2) {
+                    if (!inMap(cx + dx, cy + dy)) continue
+                    val j = c + dx + dy * MAP_W
+                    if (j != c && (ct.room < 0 || w.tiles[j].room != ct.room)) continue
+                    val v = out[j] ?: continue
+                    val pull = if (dx == 0 && dy == 0) 0.7f else if (kotlin.math.abs(dx) <= 1 && kotlin.math.abs(dy) <= 1) 0.3f else 0.12f
+                    moves.add(Triple(j, ct.link, pull * v))
+                }
+            }
             for ((i, j, amt) in moves) {
-                out[i] = (out[i] ?: 0f) - amt
+                out[i] = ((out[i] ?: 0f) - amt).coerceAtLeast(0f)
                 out[j] = min(cap, (out[j] ?: 0f) + amt)
             }
         }
@@ -517,7 +531,7 @@ object Fire {
             val list = ArrayList<Int>()
             for (i in 0 until TOTAL_TILES) {
                 val s = w.tiles[i].structure
-                if (s == Structure.TORCH || s == Structure.HEARTH || s == Structure.STOVE || s == Structure.FORGE || s == Structure.KILN) list.add(i)
+                if (s == Structure.TORCH || s == Structure.HEARTH || s == Structure.STOVE || s == Structure.FORGE || s == Structure.KILN || s == Structure.CHIMNEY) list.add(i)
             }
             h = list.toIntArray(); w.hotList = h; w.hotAt = w.tick
         }

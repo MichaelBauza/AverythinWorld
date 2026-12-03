@@ -198,6 +198,7 @@ fun describeTile(w: World, i: Int): TileInfo {
     }
     val z = iz(i)
     if (z != 0) lines.add(0, if (z > 0) "Level +$z, above the ground." else "Level $z, below the ground.")
+    if (s == Structure.CHIMNEY) lines.add(if (t.link >= 0 && iz(t.link) > z) "The flue runs up to level ${iz(t.link)}." else "The open top of the flue: smoke leaves here.")
     if (s == Structure.STAIRS || s == Structure.LADDER) {
         val to = if (t.link >= 0) iz(t.link) else null
         if (to != null) lines.add("Leads ${if (to > z) "up" else "down"} to level ${if (to > 0) "+$to" else "$to"}.")
