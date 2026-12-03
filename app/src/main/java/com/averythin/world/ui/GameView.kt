@@ -1487,8 +1487,10 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             }
             if (p.beard > 0.3f && !p.female && p.age >= 15) {
                 paint.color = hairCol
-                val bl = min(1f, p.beard / 8f) * hr * 0.9f + hr * 0.15f
-                rect.set(hx - hr * 0.8f, hy + hr * 0.05f, hx + hr * 0.8f, hy + hr * 0.1f + bl); c.drawArc(rect, 0f, 180f, true, paint)
+                val bl = min(1f, p.beard / 8f) * hr * 0.55f
+                val y0 = hy + hr * 0.5f
+                val bh = (hy + hr * 1.05f + bl) - y0
+                rect.set(hx - hr * 0.9f * hsx, y0 - bh, hx + hr * 0.9f * hsx, y0 + bh); c.drawArc(rect, 0f, 180f, true, paint)
             }
             if (zoom > 0.55f && p.age >= 3) {
                 Gear.worn(w, p, Slot.NECK)?.let { n ->

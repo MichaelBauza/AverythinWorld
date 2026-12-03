@@ -204,8 +204,11 @@ object Figure {
         }
         if (p.beard > 0.3f && !p.female && p.age >= 15) {
             paint.color = hairCol
-            val bl = min(1f, p.beard / 8f) * hr * 0.9f + hr * 0.15f
-            rect.set(cx - hw * 0.82f, hy + hr * 0.05f, cx + hw * 0.82f, hy + hr * 0.12f + bl)
+            // A beard hugs the jaw: its top edge sits at the mouth, below the eyes, and it grows down past the chin.
+            val bl = min(1f, p.beard / 8f) * hr * 0.55f
+            val y0 = hy + hr * 0.5f
+            val h = (hy + hr * 1.05f + bl) - y0
+            rect.set(cx - hw * 0.9f, y0 - h, cx + hw * 0.9f, y0 + h)
             c.drawArc(rect, 0f, 180f, true, paint)
         }
     }
