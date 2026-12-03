@@ -278,11 +278,12 @@ object Interact {
     fun act(world: World, p: Person, a: Action) {
         val t = world.person(a.person)
         if (t == null || t.asleep || t.body.downed || t.action?.type == ActionType.FIGHT || ++a.timer > 500) { world.cancelAction(p); return }
-        if (Social.dist(p, t) < 1.7f) {
+        if (Social.dist(p, t) < Social.TALK_RANGE) {
             val act = PersonAct.values().getOrNull(a.aux)
-            if (act != null) perform(world, p, t, act)
+            val done = act != null && perform(world, p, t, act)
             p.socialCooldown = max(p.socialCooldown, 60)
             world.cancelAction(p)
+            if (done && act != PersonAct.STEAL && act != PersonAct.FIGHT) Social.hold(world, p, t)
             return
         }
         if (a.dest != t.tile && a.timer % 15 == 1) p.path = null

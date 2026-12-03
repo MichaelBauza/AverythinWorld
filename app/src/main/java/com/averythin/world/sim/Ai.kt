@@ -108,7 +108,7 @@ object Ai {
     private fun isWakeHour(world: World, p: Person): Boolean = !isSleepHour(world, p)
 
     private val keepDoing = setOf(ActionType.EAT_STORE, ActionType.EAT_BUSH, ActionType.TREAT, ActionType.LABOUR, ActionType.TEND_CHILD,
-        ActionType.DRINK_WATER, ActionType.DELIVER, ActionType.WASH, ActionType.SLEEP, ActionType.BEING_TREATED, ActionType.FESTIVAL, ActionType.EAT_PACK)
+        ActionType.DRINK_WATER, ActionType.DELIVER, ActionType.WASH, ActionType.SLEEP, ActionType.BEING_TREATED, ActionType.FESTIVAL, ActionType.EAT_PACK, ActionType.TALK)
 
     private fun sleepTick(world: World, p: Person) {
         val e = p.need(Need.ENERGY)
@@ -757,9 +757,10 @@ object Ai {
             ActionType.SOCIALIZE -> {
                 val t = world.person(a.person)
                 if (t == null || t.asleep || t.body.downed || t.action?.type == ActionType.FIGHT || ++a.timer > 400) { world.cancelAction(p); return }
-                if (Social.dist(p, t) < 1.7f) {
+                if (Social.dist(p, t) < Social.TALK_RANGE) {
                     Social.interact(world, p, t)
                     world.cancelAction(p)
+                    Social.hold(world, p, t)
                     return
                 }
                 if (a.dest != t.tile && a.timer % 15 == 1) p.path = null
@@ -781,6 +782,15 @@ object Ai {
             ActionType.DECORATE -> decorate(world, p, a)
             ActionType.DRINK, ActionType.SMOKE -> indulge(world, p, a)
             ActionType.PLAY -> play(world, p, a)
+            ActionType.TALK -> {
+                val t = world.person(a.person)
+                if (a.duration == 0) a.duration = 30
+                if (t == null || t.asleep || t.body.downed || t.action?.type == ActionType.FIGHT || Social.dist(p, t) > Social.TALK_RANGE + 1.2f || ++a.timer >= a.duration) {
+                    p.action = null
+                } else {
+                    p.addNeed(Need.SOCIAL, 0.0015f)
+                }
+            }
             ActionType.INTERACT -> Interact.act(world, p, a)
             ActionType.INTERACT_ANIMAL -> Interact.animalAct(world, p, a)
             ActionType.EAT_PACK -> eatPack(world, p, a)

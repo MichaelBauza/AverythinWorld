@@ -1302,31 +1302,55 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         fun yy(v: Float) = baseY - (baseY - (cy + ts * v)) * k
         fun xx(v: Float) = cx + ts * v * k
         val hairCol = Life.hairShade(p)
+        // Breathing: when standing still the chest and head rise and settle (one art pixel at a time in the pixel view).
+        val still = hypot(p.x - p.prevX, p.y - p.prevY) < 0.002f && !dance
+        val breath = if (!still || lying) 0f else {
+            val ph = Math.sin(SystemClock.uptimeMillis() / 1000.0 * 1.75 + p.id * 1.3).toFloat()
+            if (layerOn) (if (ph > 0.1f) pa.u else 0f) * k else (ph * 0.5f + 0.5f) * ts * 0.02f * k
+        }
         paint.color = 0x44000000
         rect.set(cx - ts * 0.3f * k, yy(0.18f), cx + ts * 0.3f * k, yy(0.32f)); c.drawOval(rect, paint)
         if (lying) {
             Figure.drawLying(c, p, paint, cx, yy(0.06f), ts * k, hairCol)
-            text.textSize = ts * 0.35f
-            text.color = if (p.body.downed) Palette.BAD else 0xFFB8C7FF.toInt()
-            c.drawText(if (p.body.downed) "!" else "z", xx(0.35f), yy(-0.2f), text)
+            if (p.body.downed) {
+                text.textSize = ts * 0.35f
+                text.color = Palette.BAD
+                c.drawText("!", xx(0.35f), yy(-0.2f), text)
+            } else {
+                // Three Zs float up and away from the sleeper, growing and fading as they go.
+                val t = SystemClock.uptimeMillis()
+                for (i in 0..2) {
+                    val ph = ((t / 2400f) + i / 3f + p.id * 0.173f) % 1f
+                    val zx = xx(0.3f) + ph * ts * 0.24f * k + Math.sin(ph * 9.4).toFloat() * ts * 0.03f
+                    val zy = yy(-0.12f) - ph * ts * 0.6f * k
+                    val za = (min(1f, ph * 5f) * min(1f, (1f - ph) * 2.2f) * 255).toInt().coerceIn(0, 255)
+                    val zs = max(context.dp(8f), ts * (0.2f + 0.22f * ph) * (0.75f + 0.25f * k))
+                    val zc = if (i == 1) "Z" else "z"
+                    later(c) { d ->
+                        text.textSize = zs
+                        text.color = (za shl 24) or 0x00B8C7FF
+                        d.drawText(zc, zx, zy, text)
+                    }
+                }
+            }
         } else {
             // Long hair hangs behind the body: drawn first so the shoulders and chest cover it.
             run {
-                val hx0 = cx; val hy0 = yy(-0.26f); val hr0 = ts * 0.17f * k
+                val hx0 = cx; val hy0 = yy(-0.26f) - breath; val hr0 = ts * 0.17f * k
                 if (p.hair > 8f) {
                     paint.color = hairCol
                     val len = min(1f, p.hair / 30f) * ts * 0.34f * k
                     rect.set(hx0 - hr0 * 1.1f, hy0 - hr0 * 0.2f, hx0 + hr0 * 1.1f, hy0 + len); c.drawRoundRect(rect, hr0 * 0.6f, hr0 * 0.6f, paint)
                 }
             }
-            Figure.drawStanding(c, p, paint, cx, yy(-0.12f), yy(0.28f), ts * k)
+            Figure.drawStanding(c, p, paint, cx, yy(-0.12f) - breath * 0.6f, yy(0.28f), ts * k)
             val preg = p.pregnancy
             if (preg != null && preg.progress(w) > 0.3f) {
                 paint.color = p.color
                 val bump = ts * 0.1f * k * (0.5f + preg.progress(w))
                 rect.set(xx(-0.05f), yy(0.02f), xx(0.05f) + bump, yy(0.26f)); c.drawOval(rect, paint)
             }
-            val hx = cx; val hy = yy(-0.26f); val hr = ts * 0.17f * k
+            val hx = cx; val hy = yy(-0.26f) - breath; val hr = ts * 0.17f * k
             val hsx = Figure.headScaleX(p)
             paint.color = p.skin
             rect.set(hx - hr * hsx, hy - hr, hx + hr * hsx, hy + hr); c.drawOval(rect, paint)
@@ -1378,7 +1402,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                     held = Gear.tool(w, p, skill)?.kind
                 }
                 val moving = hypot(p.x - p.prevX, p.y - p.prevY) > 0.002f
-                Anim.drawLimbs(c, paint, p, cx, yy(-0.12f), yy(0.28f), ts * k, animClock + p.id * 1.7f, moving, mode, kind, tt, aimX, aimY, held)
+                Anim.drawLimbs(c, paint, p, cx, yy(-0.12f) - breath * 0.6f, yy(0.28f), ts * k, animClock + p.id * 1.7f, moving, mode, kind, tt, aimX, aimY, held)
             }
             if (p.carry != CarryKind.NONE) {
                 val icon = Icon.forCarry(p.carry)

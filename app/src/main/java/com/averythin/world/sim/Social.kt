@@ -24,6 +24,24 @@ object Social {
 
     fun dist(a: Person, b: Person) = hypot(a.x - b.x, a.y - b.y) + 5f * kotlin.math.abs(a.z - b.z)
 
+    /** How close two people stand to talk. */
+    const val TALK_RANGE = 1.7f
+
+    /** Both people stop where they are and face each other for a little while after talking. */
+    fun hold(world: World, a: Person, b: Person) {
+        if (dist(a, b) > TALK_RANGE + 0.6f) return
+        fun busy(p: Person) = p.asleep || p.body.downed || p.action?.ordered == true || p.action?.type.let {
+            it == ActionType.FIGHT || it == ActionType.FIGHT_BEAST || it == ActionType.TREAT || it == ActionType.BEING_TREATED || it == ActionType.LABOUR || it == ActionType.TALK
+        }
+        if (busy(b)) return
+        val ticks = 28 + world.rng.nextInt(30)
+        for ((p, o) in listOf(a to b, b to a)) {
+            if (p.asleep || p.body.downed || p.action?.type == ActionType.FIGHT || p.action?.type == ActionType.FIGHT_BEAST) continue
+            world.cancelAction(p)
+            p.action = Action(ActionType.TALK, person = o.id).also { it.duration = ticks }
+        }
+    }
+
     private fun canTalk(p: Person) = !p.asleep && !p.body.downed && p.action?.type != ActionType.FIGHT && p.action?.type != ActionType.FIGHT_BEAST &&
         p.action?.type != ActionType.BEING_TREATED && p.action?.type != ActionType.TREAT
 
@@ -45,9 +63,13 @@ object Social {
             // Spontaneous talk when relaxing near others.
             val relaxing = a.action?.type == ActionType.RELAX_FIRE || a.action?.type == ActionType.IDLE
             if (relaxing && a.socialCooldown <= 0 && world.rng.nextFloat() < 0.08f + 0.05f * a.personality.extraversion) {
-                val b = ps.filter { it !== a && canTalk(it) && dist(a, it) < 3f && (a.relations[it.id]?.opinion ?: 0f) > -40f }
+                val b = ps.filter { it !== a && canTalk(it) && it.action?.type != ActionType.TALK && dist(a, it) < 4f && (a.relations[it.id]?.opinion ?: 0f) > -40f }
                     .maxByOrNull { (a.relations[it.id]?.opinion ?: 0f) + world.rng.nextFloat() * 60f }
-                if (b != null) interact(world, a, b)
+                if (b != null) {
+                    // Talk face to face: close the gap first, then both stop to chat.
+                    if (dist(a, b) < TALK_RANGE) { interact(world, a, b); hold(world, a, b) }
+                    else { world.cancelAction(a); a.action = Action(ActionType.SOCIALIZE, person = b.id) }
+                }
             }
         }
     }

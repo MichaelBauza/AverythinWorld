@@ -147,7 +147,7 @@ object Festival {
         }
         // Mingle: talk to someone nearby every so often.
         if (a.timer % 25 == (p.id % 25) && p.socialCooldown <= 0) {
-            val o = w.people.filter { it !== p && it.id in f.attendees && it.action?.type == ActionType.FESTIVAL && it.socialCooldown <= 0 && Social.dist(it, p) < 3.5f }
+            val o = w.people.filter { it !== p && it.id in f.attendees && it.action?.type == ActionType.FESTIVAL && it.socialCooldown <= 0 && Social.dist(it, p) < 2.2f }
             if (o.isNotEmpty()) { Social.interact(w, p, o[w.rng.nextInt(o.size)]); f.talks++ }
         }
         // Drift around the spot now and then.

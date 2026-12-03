@@ -49,7 +49,8 @@ enum class ActionType(val label: String, val skill: Skill?) {
     LABOUR("In labour", null),
     HUNT("Hunting", Skill.HUNTING),
     BUTCHER("Butchering", Skill.HUNTING),
-    FIGHT_BEAST("Fighting a beast", Skill.ATHLETICS)
+    FIGHT_BEAST("Fighting a beast", Skill.ATHLETICS),
+    TALK("Talking", null)
 }
 
 class Action(
