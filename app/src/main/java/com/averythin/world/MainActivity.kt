@@ -319,12 +319,12 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         }
         banner.addView(bannerText, lp(0, WRAP, 1f))
         banner.addView(bannerCount, lp(WRAP, WRAP).apply { leftMargin = dpi(10f) })
-        top.addView(banner, lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
+        top.addView(banner, lp(resources.displayMetrics.widthPixels / 2, WRAP).apply { topMargin = dpi(6f) })
         dropList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val dropScroll = MaxHeightScroll(this, (resources.displayMetrics.heightPixels * 0.42f).toInt()).apply { addView(dropList) }
         dropPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(Palette.PANEL, 14f)
+            background = rounded((Palette.PANEL and 0x00FFFFFF) or 0xCC000000.toInt(), 14f)
             setPadding(dpi(12f), dpi(10f), dpi(12f), dpi(10f))
             visibility = View.GONE
             isClickable = true
@@ -334,7 +334,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         dropHead.addView(chip("Clear all", false) { clearNotifications() }, lp(WRAP, WRAP))
         dropPanel.addView(dropHead, lp(MATCH, WRAP).apply { bottomMargin = dpi(8f) })
         dropPanel.addView(dropScroll, lp(MATCH, WRAP))
-        top.addView(dropPanel, lp(MATCH, WRAP).apply { topMargin = dpi(4f) })
+        top.addView(dropPanel, lp(resources.displayMetrics.widthPixels / 2, WRAP).apply { topMargin = dpi(4f) })
         updateBanner()
         root.addView(top, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
 
@@ -991,7 +991,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         bannerText.text = text; bannerText.setTextColor(textCol)
         bannerCount.text = (if (extra > 0) "+$extra " else "") + (if (open) "▴" else "▾")
         bannerCount.setTextColor(textCol)
-        banner.background = rounded(fill, 14f)
+        banner.background = rounded((fill and 0x00FFFFFF) or 0xAA000000.toInt(), 14f)
     }
 
     private fun rebuildDrop() {

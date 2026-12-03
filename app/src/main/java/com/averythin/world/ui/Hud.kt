@@ -38,7 +38,6 @@ class HudView(context: Context) : View(context) {
         r.set(0f, 0f, width.toFloat(), height.toFloat())
         Pixel.box(c, r, Palette.PANEL, Palette.BORDER, 3 * d)
         val cy = 30 * d
-        p0.color = 0x33FFFFFF; c.drawRect(12 * d, 57 * d, width - 12 * d, 58 * d, p0)
         Icons.draw(c, Icon.forWeather(w.weather, w.isNight), 28 * d, cy, 26 * d, Palette.TEXT)
         big.textSize = 16 * d
         c.drawText(timeString(w.tick), 48 * d, cy - 2 * d, big)
