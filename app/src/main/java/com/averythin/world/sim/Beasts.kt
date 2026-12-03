@@ -583,10 +583,11 @@ object Beasts {
             val nx = p.x + cos(ang) * len; val ny = p.y + sin(ang) * len
             val xi = nx.toInt(); val yi = ny.toInt()
             if (nx < 0f || ny < 0f || !inMap(xi, yi)) continue
-            val t = world.tile(xi, yi)
+            // Check the level the person is actually on, not the ground below.
+            val t = world.tiles[idx(xi, yi, p.z)]
             if (!t.passable) continue
             // No squeezing diagonally between two blocked tiles: the pathfinder could never get out again.
-            if (xi != p.tileX && yi != p.tileY && (!world.tile(p.tileX, yi).passable || !world.tile(xi, p.tileY).passable)) continue
+            if (xi != p.tileX && yi != p.tileY && (!world.tiles[idx(p.tileX, yi, p.z)].passable || !world.tiles[idx(xi, p.tileY, p.z)].passable)) continue
             p.x = nx; p.y = ny
             p.path = null
             return

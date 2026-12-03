@@ -1846,14 +1846,17 @@ object Ai {
                 p.gainXp(world, Skill.ATHLETICS, 0.3f)
                 return
             }
-            p.z = iz(next)      // walking up or down a slope
+            // Walking up or down a slope: the level changes only on arrival, so a half-finished step never leaves them hanging over air.
         }
         if (d <= speed) {
             p.x = tx; p.y = ty
+            p.z = iz(next)
             p.pathPos++
             onEnterTile(world, p)
         } else {
             p.x += dx / d * speed; p.y += dy / d * speed
+            // The level changes the moment they cross into the next column, so wherever they stop they are never left over air or inside rock.
+            if (iz(next) != p.z && p.tileX == ix(next) && p.tileY == iy(next)) p.z = iz(next)
         }
         p.gainXp(world, Skill.ATHLETICS, 0.15f)
     }
