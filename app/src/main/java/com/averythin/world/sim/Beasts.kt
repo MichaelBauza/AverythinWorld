@@ -68,6 +68,12 @@ class Animal(val id: Int, val species: Species, var x: Float, var y: Float, val 
     var ownerId = -1               // the person it follows, once it is tame
     var petName = ""
     val tame: Boolean get() = ownerId >= 0
+    private var petVer = 1         // 0 in saves made before pets existed: their ownerId/petName fields were never set
+
+    private fun readObject(inp: java.io.ObjectInputStream) {
+        inp.defaultReadObject()
+        if (petVer == 0) { ownerId = -1; petName = ""; trust = 0f; petVer = 1 }
+    }
 
     val tileX: Int get() = x.toInt().coerceIn(0, MAP_W - 1)
     val tileY: Int get() = y.toInt().coerceIn(0, MAP_H - 1)

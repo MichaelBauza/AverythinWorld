@@ -175,7 +175,12 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
             try { crashFile.delete() } catch (_: Throwable) { }
             if (trace.isNotEmpty()) handler.postDelayed({
                 android.app.AlertDialog.Builder(this).setTitle("The game crashed last time")
-                    .setMessage(trace.lines().take(14).joinToString("\n")).setPositiveButton("OK", null).show()
+                    .setMessage(trace.lines().take(14).joinToString("\n")).setPositiveButton("OK", null)
+                    .setNeutralButton("Copy text") { _, _ ->
+                        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Averythin World crash report", trace))
+                        toast("Crash report copied", Palette.GOOD)
+                    }.show()
             }, 800)
         }
     }
