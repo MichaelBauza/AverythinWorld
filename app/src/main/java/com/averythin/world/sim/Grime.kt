@@ -49,7 +49,7 @@ object Grime {
         if (t.water) return
         val inside = indoors(t)
         if (inside) {
-            if (p.footDirt > 0.02f) { t.filth = min(1f, t.filth + p.footDirt * 0.35f); p.footDirt *= 0.72f }
+            if (p.footDirt > 0.02f) { t.filth = min(1f, t.filth + p.footDirt * 0.2f); p.footDirt *= 0.6f }
             else t.filth = min(1f, t.filth + (if (t.floored) 0.005f else 0.003f))      // plain traffic
             mark(w, i)
         } else {
@@ -64,9 +64,9 @@ object Grime {
         // Wounds leave a trail until they are bandaged.
         val bleeding = p.body.bleedingPerHour()
         if (bleeding > 0.003f && !p.body.dead) bleed(w, i, min(0.5f, 0.12f + bleeding * 14f))
-        if (p.footGore > 0.03f) { bleed(w, i, p.footGore * 0.5f); p.footGore *= 0.62f }
+        if (p.footGore > 0.03f) { bleed(w, i, p.footGore * 0.25f); p.footGore *= 0.5f }
         if (t.gore > 0.25f) {
-            p.footGore = max(p.footGore, t.gore * 0.5f)
+            p.footGore = max(p.footGore, t.gore * 0.35f)
             if (p.footGore > 0.3f && w.rng.nextFloat() < 0.04f) p.remember(w, MemoryKind.STEPPED_IN, what = "blood")
         }
         // Liquids underfoot.
@@ -241,6 +241,9 @@ object Grime {
         }
         // How the mess sits with people.
         for (p in w.people) {
+            // Soles dry and scuff clean with time, so a trail of blood does not go on for ever.
+            if (p.footGore > 0f) { p.footGore *= 0.5f; if (p.footGore < 0.02f) p.footGore = 0f }
+            if (p.footDirt > 0f) p.footDirt *= 0.85f
             if (p.body.dead || p.age < 6 || p.asleep) continue
             val mess = messAround(w, p)
             if (mess < 0.3f) continue
