@@ -116,6 +116,8 @@ class World(val seed: Long) : Serializable {
     var festival: Party? = null
     var festivalHistory: ArrayList<FestivalRecord>? = null
     var festivalsOff = false
+    var bondState: BondState? = null
+    var board: RoleBoard? = null
     var festivalSeason = 0          // 1 + the absolute season whose fair has been called
     var festivalLastTick = 0L
 
@@ -214,6 +216,7 @@ class World(val seed: Long) : Serializable {
                 p.updateFeelings(this)
             }
             Social.ambient(this)
+            Bonds.ambient(this)
         }
         if (tick % 30 == 0L) for (p in people) p.updateThought(this)
         if (tick % TICKS_PER_HOUR == 0L) hourly()
@@ -226,6 +229,8 @@ class World(val seed: Long) : Serializable {
         Beasts.hourly(this)
         Festival.hourly(this)
         Inventory.hourly(this)
+        Bonds.hourly(this)
+        Roles.hourly(this)
         // Weather
         if (rng.nextFloat() < 0.09f) {
             val opts = when (season) {
@@ -359,6 +364,7 @@ class World(val seed: Long) : Serializable {
 
     private fun daily() {
         Craft.autoBills(this)
+        Roles.daily(this)
         Farming.daily(this)
         Beasts.daily(this)
         Life.daily(this)

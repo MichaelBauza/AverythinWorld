@@ -54,6 +54,7 @@ import com.averythin.world.ui.SpeedControl
 import com.averythin.world.ui.Tab
 import com.averythin.world.ui.Tool
 import com.averythin.world.ui.CraftPanel
+import com.averythin.world.ui.ColonyPanel
 import com.averythin.world.sim.Crop
 import com.averythin.world.sim.Designation
 import com.averythin.world.sim.StoreGroup
@@ -87,6 +88,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
 
     private enum class Tray { NONE, ORDERS, BUILD, STORAGE }
     private lateinit var craft: CraftPanel
+    private lateinit var colony: ColonyPanel
     private var tray = Tray.NONE
 
     private lateinit var game: GameView
@@ -316,6 +318,8 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         bottom.addView(chronicle.root, spaced(8f))
         craft = CraftPanel(this, { world }, { toggleCraft() }, { i -> toggleCraft(); game.centerOn(ix(i) + 0.5f, iy(i) + 0.5f); onTileTapped(i) })
         bottom.addView(craft.root, spaced(8f))
+        colony = ColonyPanel(this, { world }, { toggleColony() }, { p -> toggleColony(); select(p) })
+        bottom.addView(colony.root, spaced(8f))
         bottom.addView(buildDock(), lp(WRAP, WRAP).apply { gravity = Gravity.CENTER_HORIZONTAL })
         root.addView(bottom, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
         root.addView(levelBox, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.END or Gravity.BOTTOM).apply { rightMargin = dpi(6f); bottomMargin = dpi(86f) })
@@ -513,6 +517,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         dock.addView(orders); dock.addView(build); dock.addView(storage)
         dock.addView(IconButton(this, Icon.WORKBENCH, "Craft").apply { setOnClickListener { toggleCraft() } })
         dockButtons = mapOf(Tray.ORDERS to orders, Tray.BUILD to build, Tray.STORAGE to storage)
+        dock.addView(IconButton(this, Icon.COLONY, "Colony").apply { setOnClickListener { toggleColony() } })
         dock.addView(IconButton(this, Icon.LOG, "Chronicle").apply { setOnClickListener { toggleLog() } })
         return dock
     }
@@ -537,6 +542,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         tileCard.visibility = View.GONE
         chronicle.root.visibility = View.GONE
         if (::craft.isInitialized) craft.root.visibility = View.GONE
+        if (::colony.isInitialized) colony.root.visibility = View.GONE
         tool = when (t) {
             Tray.NONE -> Tool.SELECT
             Tray.ORDERS -> Tool.CHOP
@@ -685,15 +691,21 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         }
     }
 
+    private fun toggleColony() {
+        val show = colony.root.visibility != View.VISIBLE
+        if (show) { openTray(Tray.NONE); craft.root.visibility = View.GONE; sheet.visibility = View.GONE; tileCard.visibility = View.GONE; chronicle.root.visibility = View.GONE; colony.show() }
+        else { colony.root.visibility = View.GONE; if (selectedId >= 0) sheet.visibility = View.VISIBLE }
+    }
+
     private fun toggleCraft() {
         val show = craft.root.visibility != View.VISIBLE
-        if (show) { openTray(Tray.NONE); sheet.visibility = View.GONE; tileCard.visibility = View.GONE; chronicle.root.visibility = View.GONE; craft.show() }
+        if (show) { openTray(Tray.NONE); colony.root.visibility = View.GONE; sheet.visibility = View.GONE; tileCard.visibility = View.GONE; chronicle.root.visibility = View.GONE; craft.show() }
         else { craft.root.visibility = View.GONE; if (selectedId >= 0) sheet.visibility = View.VISIBLE }
     }
 
     private fun toggleLog() {
         val show = chronicle.root.visibility != View.VISIBLE
-        if (show) { openTray(Tray.NONE); craft.root.visibility = View.GONE; sheet.visibility = View.GONE; tileCard.visibility = View.GONE; chronicle.show() }
+        if (show) { openTray(Tray.NONE); craft.root.visibility = View.GONE; colony.root.visibility = View.GONE; sheet.visibility = View.GONE; tileCard.visibility = View.GONE; chronicle.show() }
         else { chronicle.root.visibility = View.GONE; if (selectedId >= 0) sheet.visibility = View.VISIBLE }
     }
 
@@ -828,6 +840,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         if (world.tiles[i].stockpile) addStorageFilter(i)
         tileCard.visibility = View.VISIBLE
         chronicle.root.visibility = View.GONE
+        colony.root.visibility = View.GONE
     }
 
     /** Chips to choose what this whole storage plot takes. A lit chip is stored here; a dim one is sent elsewhere. */
@@ -847,12 +860,13 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
             val on = mask and g.bit == 0
             row!!.addView(chip(g.label, on) {
                 w.setPlotRefuse(i, w.tiles[i].refuse xor g.bit)
+                com.averythin.world.sim.Roles.lockPlot(w, i)
                 onTileTapped(i)
             }, lp(WRAP, WRAP).apply { rightMargin = dpi(6f) })
         }
         val all = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        all.addView(chip("Take everything", mask == 0) { w.setPlotRefuse(i, 0); onTileTapped(i) }, lp(WRAP, WRAP).apply { rightMargin = dpi(6f) })
-        all.addView(chip("Take nothing", mask == StoreGroup.ALL) { w.setPlotRefuse(i, StoreGroup.ALL); onTileTapped(i) })
+        all.addView(chip("Take everything", mask == 0) { w.setPlotRefuse(i, 0); com.averythin.world.sim.Roles.lockPlot(w, i); onTileTapped(i) }, lp(WRAP, WRAP).apply { rightMargin = dpi(6f) })
+        all.addView(chip("Take nothing", mask == StoreGroup.ALL) { w.setPlotRefuse(i, StoreGroup.ALL); com.averythin.world.sim.Roles.lockPlot(w, i); onTileTapped(i) })
         tileCard.addView(all, lp(MATCH, WRAP).apply { topMargin = dpi(8f) })
     }
 
@@ -882,6 +896,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         if (tray != Tray.NONE) openTray(Tray.NONE)
         tileCard.visibility = View.GONE
         chronicle.root.visibility = View.GONE
+        colony.root.visibility = View.GONE
         sheet.visibility = View.VISIBLE
         sheetFollow.active = followId == selectedId; sheetFollow.invalidate()
         lastBuiltFor = ""
@@ -945,6 +960,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         refreshSheet(false)
         chronicle.refresh(false)
         craft.refresh(false)
+        colony.refresh(false)
     }
 
     private fun refreshToasts() {
@@ -1031,6 +1047,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
             guide.visibility == View.VISIBLE -> showGuide(guideSteps.size)
             newWorldCard.visibility == View.VISIBLE && ready -> newWorldCard.visibility = View.GONE
             craft.root.visibility == View.VISIBLE -> toggleCraft()
+            colony.root.visibility == View.VISIBLE -> toggleColony()
             chronicle.root.visibility == View.VISIBLE -> toggleLog()
             tileCard.visibility == View.VISIBLE -> tileCard.visibility = View.GONE
             tray != Tray.NONE -> openTray(Tray.NONE)

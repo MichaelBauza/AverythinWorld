@@ -17,7 +17,7 @@ enum class Icon {
     PAUSE, PLAY, FF, FFF, WALL, STONE_WALL, DOOR, FLOOR, BED, TABLE, STOOL, TORCH, STOVE, HEARTH, ROOM, CHECK, HEART, CROSS, PERSON,
     ORE, IRON, SAND, GLASS, GRAIN, TOBACCO, FLAX, CLOTH, ALE, CIGAR, CIGARETTE,
     WORKBENCH, FORGE, KILN, LOOM, BREWERY, RACK, FIELD, SHOVEL, ITEM, ORDERS,
-    MEAT, HIDE, LEATHER, FUR, TANRACK, BOW, TOY, GAME, MUSIC, HUNT, STAIRS, LADDER, DIG_DOWN, LEVEL_UP, LEVEL_DOWN;
+    MEAT, HIDE, LEATHER, FUR, TANRACK, BOW, TOY, GAME, MUSIC, HUNT, STAIRS, LADDER, DIG_DOWN, LEVEL_UP, LEVEL_DOWN, COLONY;
 
     companion object {
         fun forStructure(s: Structure): Icon = when (s) {
@@ -415,6 +415,12 @@ object Icons {
             }
             Icon.LEVEL_DOWN -> {
                 stroke(color, sw * 1.2f); path.reset(); path.moveTo(X(5f), Y(9f)); path.lineTo(X(12f), Y(17f)); path.lineTo(X(19f), Y(9f)); c.drawPath(path, p)
+            }
+            Icon.COLONY -> {
+                fill(color)
+                c.drawCircle(X(8f), Y(8f), 3f * u, p); r.set(X(3f), Y(12.5f), X(13f), Y(21f)); c.drawRoundRect(r, 4 * u, 4 * u, p)
+                c.drawCircle(X(16.5f), Y(10f), 2.4f * u, p); r.set(X(12.5f), Y(13.5f), X(21f), Y(21f)); c.drawRoundRect(r, 3.5f * u, 3.5f * u, p)
+                r.set(X(5.5f), Y(2.2f), X(10.5f), Y(3.6f)); c.drawRect(r, p)
             }
             Icon.PERSON -> { fill(color); c.drawCircle(cx, Y(7.5f), 4f * u, p); r.set(X(5f), Y(13f), X(19f), Y(25f)); c.drawRoundRect(r, 6 * u, 6 * u, p) }
         }

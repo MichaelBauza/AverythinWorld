@@ -21,7 +21,9 @@ enum class PersonAct(val label: String, val kind: Social.Kind? = null) {
     PRANK("Play a prank"),
     INSULT("Insult", Social.Kind.INSULT),
     STEAL("Steal something"),
-    FIGHT("Start a fight");
+    FIGHT("Start a fight"),
+    CALM("Calm down"),
+    CHEER("Cheer up");
 }
 
 enum class AnimalAct(val label: String) {
@@ -53,6 +55,8 @@ object Interact {
             PersonAct.STEAL -> if (loot(world, b) == null) "finds nothing worth taking on ${b.name}" else if (Inventory.free(world, a) <= 0 && loot(world, b)?.first != null && false) "has no room" else null
             PersonAct.WRESTLE -> if (a.age < 6 || b.age < 6 || a.body.moving < 0.6f || b.body.moving < 0.6f || a.pregnancy != null || b.pregnancy != null) "is not up to it" else null
             PersonAct.PRANK -> if (a.age < 7) "is too young for pranks" else null
+            PersonAct.CALM -> if (b.emotions[Emotion.ANGER.ordinal] < 12f && !Bonds.hostile(world, b) && !Bonds.hysteric(world, b) && b.emotions[Emotion.STRESS.ordinal] < 20f) "sees nothing to calm ${b.name} about" else null
+            PersonAct.CHEER -> if (b.mood > 15f && b.emotions[Emotion.SADNESS.ordinal] < 10f) "finds ${b.name} already in good spirits" else null
             else -> null
         }
     }
@@ -175,6 +179,37 @@ object Interact {
                 }
             }
             PersonAct.STEAL -> steal(world, a, b)
+            PersonAct.CALM -> {
+                val th = Roles.isTherapist(world, a)
+                val rage = (b.emotions[Emotion.ANGER.ordinal] / 60f).coerceAtMost(1f)
+                val ch = clampf(0.4f + 0.04f * sk + 0.003f * rba.opinion + 0.15f * a.personality.agreeableness + (if (th) 0.15f else 0f) - 0.25f * rage, 0.1f, 0.95f)
+                a.say(world, "Easy now")
+                if (rng.nextFloat() < ch) {
+                    Bonds.soothe(b, Emotion.ANGER, 0.3f); Bonds.soothe(b, Emotion.STRESS, 0.6f); Bonds.soothe(b, Emotion.FEAR, 0.7f)
+                    b.hostileUntil = 0L
+                    if (Bonds.hysteric(world, b) && rng.nextFloat() < 0.25f + (if (th) 0.3f else 0f)) Bonds.recover(world, b)
+                    b.remember(world, MemoryKind.CALMED_BY, a.id); a.remember(world, MemoryKind.CALMED_SOMEONE, b.id)
+                    a.gainXp(world, Skill.SOCIAL, 14f)
+                    world.log("${a.name} talked ${b.name} down.", LogKind.SOCIAL)
+                } else {
+                    a.remember(world, MemoryKind.BRUSHED_OFF, b.id)
+                    world.log("${b.name} would not be calmed by ${a.name}.", LogKind.SOCIAL)
+                }
+            }
+            PersonAct.CHEER -> {
+                val ch = clampf(0.45f + 0.04f * sk + 0.003f * rba.opinion + 0.12f * a.personality.agreeableness + 0.1f * a.personality.extraversion + (if (Roles.isTherapist(world, a)) 0.1f else 0f), 0.15f, 0.95f)
+                a.say(world, "Hey, come on")
+                if (rng.nextFloat() < ch) {
+                    Bonds.soothe(b, Emotion.SADNESS, 0.5f)
+                    b.addNeed(Need.FUN, 0.1f); b.addNeed(Need.SOCIAL, 0.1f)
+                    b.remember(world, MemoryKind.CHEERED_BY, a.id); a.remember(world, MemoryKind.CHEERED_SOMEONE, b.id)
+                    a.gainXp(world, Skill.SOCIAL, 12f)
+                    world.log("${a.name} cheered ${b.name} up.", LogKind.SOCIAL)
+                } else {
+                    a.remember(world, MemoryKind.BRUSHED_OFF, b.id)
+                    world.log("${a.name} could not lift ${b.name}'s mood.", LogKind.SOCIAL)
+                }
+            }
             PersonAct.FIGHT -> { a.say(world, "Come here!"); Social.startFight(world, a, b, "picked a fight"); world.log("${a.name} picked a fight with ${b.name}.", LogKind.COMBAT) }
             else -> {}
         }
@@ -199,15 +234,20 @@ object Interact {
         return spare.maxByOrNull { fit(it) }
     }
 
-    private fun giveThing(world: World, from: Person, to: Person, t: Thing) {
+    fun giveThing(world: World, from: Person, to: Person, t: Thing) {
         from.gear.remove(t.id)
         to.gear.add(t.id); t.owner = to.id; t.tile = -1
         Inventory.enforce(world, to)
     }
 
-    private fun steal(world: World, a: Person, b: Person) {
+    fun canRob(world: World, b: Person): Boolean = loot(world, b) != null
+
+    /** A friend's betrayal: steal from them. True when they were caught at it. */
+    fun robFriend(world: World, a: Person, b: Person): Boolean = steal(world, a, b)
+
+    private fun steal(world: World, a: Person, b: Person): Boolean {
         val rng = world.rng
-        val (th, st) = loot(world, b) ?: return
+        val (th, st) = loot(world, b) ?: return false
         val aware = if (b.asleep) 0.12f else 0.45f + 0.1f * b.personality.conscientiousness
         val clever = 0.06f * a.skill(Skill.SOCIAL).level + 0.1f * (1f - a.personality.conscientiousness)
         val caught = rng.nextFloat() < clampf(aware - clever, 0.05f, 0.85f)
@@ -220,11 +260,12 @@ object Interact {
             val line = "${b.name} caught ${a.name} trying to steal ${what}."
             world.log(line, LogKind.SOCIAL)
             world.chronicle(line, 2, listOf(a, b), 6f)
+            Roles.reportTheft(world, a, b, what, th?.id ?: -1, true)
             if (b.age >= 13 && !b.asleep && (b.emotions[Emotion.ANGER.ordinal] > 8f || rng.nextInt(3) == 0)) Social.startFight(world, b, a, "theft")
-            return
+            return true
         }
         if (th != null) {
-            if (Inventory.free(world, a) <= 0 && !Inventory.canTake(world, a, th)) return
+            if (Inventory.free(world, a) <= 0 && !Inventory.canTake(world, a, th)) return false
             giveThing(world, b, a, th)
         } else if (st != null) {
             val (n, q) = Inventory.take(b, st.kind, min(2, st.count))
@@ -233,6 +274,8 @@ object Interact {
         a.say(world, "…")
         b.theftWhat = if (th != null) th.name else st!!.kind.label; b.theftNoticeTick = world.tick + 120 + rng.nextInt(700); b.theftBy = -1
         world.log("${a.name} stole ${what} from ${b.name} without being seen.", LogKind.SOCIAL)
+        Roles.reportTheft(world, a, b, what, th?.id ?: -1, false)
+        return false
     }
 
     /** A theft nobody saw is found out later: the loser notices something gone. */
@@ -240,6 +283,7 @@ object Interact {
         if (p.theftNoticeTick <= 0L || world.tick < p.theftNoticeTick) return
         p.remember(world, MemoryKind.MISSING_ITEM, what = p.theftWhat)
         world.log("${p.name} found ${pos(p)} ${p.theftWhat} missing.", LogKind.SOCIAL)
+        Roles.theftNoticed(world, p)
         p.theftNoticeTick = 0L
     }
 
@@ -259,7 +303,7 @@ object Interact {
             opts.add((1.5f + (if (a.age < 14) 3f else 0f) + 0.1f * a.skill(Skill.ATHLETICS).level) to PersonAct.WRESTLE)
         if (a.age >= 7 && rab.opinion > 0 && (pa.extraversion > 0.2f || a.age < 16)) opts.add((1f + max(0f, pa.openness)) to PersonAct.PRANK)
         val thief = (pa.agreeableness < -0.25f && pa.conscientiousness < -0.1f) || (a.has(Quirk.ABRASIVE) && a.need(Need.HUNGER) < 0.4f)
-        if (thief && rab.opinion < 40 && loot(world, b) != null) opts.add(0.9f to PersonAct.STEAL)
+        if (thief && rab.opinion < 40 && loot(world, b) != null) opts.add(0.9f * (1f - 0.7f * Roles.lawLevel(world)) to PersonAct.STEAL)
         if (opts.isEmpty()) return false
         var roll = world.rng.nextFloat() * opts.sumOf { it.first.toDouble() }.toFloat()
         var pick = opts.last().second
@@ -281,6 +325,7 @@ object Interact {
         if (Social.dist(p, t) < Social.TALK_RANGE) {
             val act = PersonAct.values().getOrNull(a.aux)
             val done = act != null && perform(world, p, t, act)
+            if (act == PersonAct.FIGHT || act == PersonAct.INSULT) Bonds.vented(world, p)
             p.socialCooldown = max(p.socialCooldown, 60)
             world.cancelAction(p)
             if (done && act != PersonAct.STEAL && act != PersonAct.FIGHT) Social.hold(world, p, t)

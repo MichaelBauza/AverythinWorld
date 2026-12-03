@@ -108,7 +108,7 @@ object Ai {
     private fun isWakeHour(world: World, p: Person): Boolean = !isSleepHour(world, p)
 
     private val keepDoing = setOf(ActionType.EAT_STORE, ActionType.EAT_BUSH, ActionType.TREAT, ActionType.LABOUR, ActionType.TEND_CHILD,
-        ActionType.DRINK_WATER, ActionType.DELIVER, ActionType.WASH, ActionType.SLEEP, ActionType.BEING_TREATED, ActionType.FESTIVAL, ActionType.EAT_PACK, ActionType.TALK)
+        ActionType.DRINK_WATER, ActionType.DELIVER, ActionType.WASH, ActionType.SLEEP, ActionType.BEING_TREATED, ActionType.FESTIVAL, ActionType.EAT_PACK, ActionType.TALK, ActionType.DETAINED, ActionType.THERAPY, ActionType.HYSTERIA, ActionType.ENFORCE)
 
     private fun sleepTick(world: World, p: Person) {
         val e = p.need(Need.ENERGY)
@@ -181,6 +181,11 @@ object Ai {
     fun decide(world: World, p: Person) {
         val rng = world.rng
         val per = p.personality
+
+        // Someone who has fallen apart does nothing but flail about until they are brought back.
+        if (Bonds.hysteric(world, p) && !p.asleep) { p.action = Action(ActionType.HYSTERIA); return }
+        // A held person stays held.
+        if (Roles.isDetained(world, p)) { p.action = Action(ActionType.DETAINED); return }
 
         // Player orders come first, if the person is willing.
         val o = p.order
@@ -300,6 +305,9 @@ object Ai {
         }
         playOption(world, p, f, s)?.let { opts.add(it) }
         Interact.animalOption(world, p, f)?.let { r -> opts.add(Option(r.first, "animal") { r.second }) }
+        Bonds.helpOption(world, p)?.let { r -> opts.add(Option(r.first, "social") { r.second }) }
+        Bonds.lashOption(world, p)?.let { r -> opts.add(Option(r.first, "lash") { r.second }) }
+        Roles.option(world, p)?.let { r -> opts.add(Option(r.first, "role") { r.second }) }
         if (Festival.wants(world, p)) opts.add(Option(Festival.score(world, p), "festival") { Action(ActionType.FESTIVAL, Festival.place(world, p)) })
         indulgeOption(world, p, false)?.let { opts.add(it) }
         indulgeOption(world, p, true)?.let { opts.add(it) }
@@ -320,7 +328,7 @@ object Ai {
             val leisure = setOf("social", "fire", "relax", "explore", "animal", "play")
             val adj = ArrayList<Option>()
             for (o in opts) {
-                val isWork = o.label == "work" || o.label == "hunt"
+                val isWork = o.label == "work" || o.label == "hunt" || o.label == "role"
                 var sc = o.score
                 when (slot) {
                     Duty.SLEEP -> {
@@ -441,6 +449,7 @@ object Ai {
             if (d > 30f) continue
             var wgt = (r.opinion + 50f) / 100f * (1f + r.familiarity) - d / 40f
             if (r.partner) wgt += 1.5f
+            if (Bonds.circleOf(world, p)?.let { c -> o.id in c.members } == true) wgt += 0.6f
             if (r.label() == "Crush") wgt += 1f
             if (p.has(Quirk.ABRASIVE) && r.opinion < -20) wgt += 0.5f
             wgt += world.rng.nextFloat() * 0.4f
@@ -782,6 +791,11 @@ object Ai {
             ActionType.DECORATE -> decorate(world, p, a)
             ActionType.DRINK, ActionType.SMOKE -> indulge(world, p, a)
             ActionType.PLAY -> play(world, p, a)
+            ActionType.ORGANIZE -> Roles.organize(world, p, a)
+            ActionType.ENFORCE -> Roles.enforce(world, p, a)
+            ActionType.DETAINED -> Roles.detained(world, p, a)
+            ActionType.THERAPY -> Roles.therapy(world, p, a)
+            ActionType.HYSTERIA -> Bonds.hysteriaStep(world, p, a)
             ActionType.TALK -> {
                 val t = world.person(a.person)
                 if (a.duration == 0) a.duration = 30
@@ -842,7 +856,7 @@ object Ai {
 
     /** Ticks a job takes: faster with skill and a good tool, slower when hurt. */
     private fun dur(world: World, p: Person, skill: Skill, base: Float): Int {
-        var d = base / (1f + 0.08f * p.skill(skill).level) / Gear.speed(world, p, skill)
+        var d = base / (1f + 0.08f * p.skill(skill).level) / Gear.speed(world, p, skill) / Roles.speed(world, p, skill)
         if (p.has(Quirk.WORKHORSE)) d *= 0.8f
         if (p.has(Quirk.IDLER)) d *= 1.2f
         if (p.tipsy(world)) d *= 1.25f
@@ -1209,7 +1223,7 @@ object Ai {
             }
             a.stage = 1
             a.timer = 0
-            a.duration = (plan.procedure.ticks / (1f + 0.05f * doc.skill(Skill.MEDICINE).level)).toInt()
+            a.duration = (plan.procedure.ticks / (1f + 0.05f * doc.skill(Skill.MEDICINE).level) / Roles.speed(world, doc, Skill.MEDICINE)).toInt()
             if (!pt.body.downed && !pt.asleep && pt.action?.type != ActionType.FIGHT) {
                 world.cancelAction(pt)
                 pt.action = Action(ActionType.BEING_TREATED, person = doc.id).also { it.timer = a.duration + 30 }

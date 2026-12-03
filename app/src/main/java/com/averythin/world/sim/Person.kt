@@ -50,7 +50,12 @@ enum class ActionType(val label: String, val skill: Skill?) {
     HUNT("Hunting", Skill.HUNTING),
     BUTCHER("Butchering", Skill.HUNTING),
     FIGHT_BEAST("Fighting a beast", Skill.ATHLETICS),
-    TALK("Talking", null)
+    TALK("Talking", null),
+    ORGANIZE("Organising the stores", null),
+    ENFORCE("Keeping the peace", null),
+    DETAINED("Held by the sheriff", null),
+    THERAPY("Counselling", Skill.SOCIAL),
+    HYSTERIA("Hysterical", null)
 }
 
 class Action(
@@ -116,6 +121,10 @@ class Person(
     var sleptByFire = false
     var sulking = false
     var lowMoodTicks = 0
+    var companyMood = 0f              // what the people around them do to their mood right now
+    var hostileUntil = 0L             // looking for trouble until this tick
+    var hystericUntil = 0L            // fallen apart until this tick
+    var counselledUntil = 0L          // a talk with the therapist makes breakdowns less likely until this tick
     var foodDelivered = 0
     var festivalsAttended = 0
     var packStore: ArrayList<PackStack>? = null   // food and the like carried in the six pack slots
@@ -298,7 +307,10 @@ class Person(
         if (partnerId() >= 0) base += 4f
         needMood -= body.pain * 40f
 
-        mood = clamp(base + memMood + needMood, -100f, 100f)
+        // The company they keep: friends lift a mood, enemies and angry people drag it down.
+        if (companyMood > 3f) emotions[Emotion.JOY.ordinal] += companyMood
+        else if (companyMood < -3f) emotions[Emotion.ANGER.ordinal] += -companyMood * 0.8f
+        mood = clamp(base + memMood + needMood + companyMood, -100f, 100f)
 
         var best = -1
         var bestV = 7f
@@ -309,7 +321,9 @@ class Person(
         stateLabel = when {
             body.dead -> "Dead"
             body.downed -> "Collapsed"
+            hystericUntil > world.tick -> "Hysterical"
             sulking -> "Sulking"
+            hostileUntil > world.tick -> "Hostile"
             asleep -> "Asleep"
             body.pain > 0.45f -> "In agony"
             body.pain > 0.2f -> "In pain"
@@ -324,7 +338,7 @@ class Person(
         }
 
         // Breakdowns: a long stretch of misery makes them sulk.
-        val threshold = -45f + 10f * personality.neuroticism
+        val threshold = -45f + 10f * personality.neuroticism - (if (counselledUntil > world.tick) 18f else 0f)
         if (age < 10) { sulking = false; lowMoodTicks = 0 }
         else if (!sulking) {
             if (mood < threshold) lowMoodTicks += 10 else lowMoodTicks = max(0, lowMoodTicks - 20)

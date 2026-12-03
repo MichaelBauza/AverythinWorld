@@ -273,6 +273,17 @@ object Social {
         world.log("${a.name} attacks ${b.name} $reason!", LogKind.COMBAT)
         world.floater(a.x, a.y - 0.8f, "Fight!", 0xFFFF7A6B.toInt())
         for (o in world.people) if (o !== a && o !== b && !o.asleep && dist(o, a) < 8f) o.remember(world, MemoryKind.SAW_FIGHT)
+        Roles.reportFight(world, a, b, reason)
+    }
+
+    /** The law steps in and ends a fight. */
+    fun breakUp(world: World, f: Fight, by: Person) {
+        world.fights.remove(f)
+        val a = world.person(f.a); val b = world.person(f.b)
+        if (a?.action?.type == ActionType.FIGHT) a.action = null
+        if (b?.action?.type == ActionType.FIGHT) b.action = null
+        by.say(world, "That's enough!", 30)
+        world.log("${by.name} breaks up the fight between ${a?.name ?: "someone"} and ${b?.name ?: "someone"}.", LogKind.COMBAT)
     }
 
     fun updateFights(world: World) {

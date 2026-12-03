@@ -5,6 +5,8 @@ import android.graphics.Typeface
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.averythin.world.sim.Bonds
+import com.averythin.world.sim.Roles
 import com.averythin.world.sim.Emotion
 import com.averythin.world.sim.BodyPart
 import com.averythin.world.sim.Gear
@@ -92,6 +94,14 @@ class Inspector(
         world.realm.fig(p.figureId)?.let { f ->
             line(into, "${f.name} · once a ${f.occupation.label} of ${world.realm.colonyName(world.realm.events.firstOrNull { it.type == com.averythin.world.sim.HType.FOUNDED && it.colony == world.realm.playerColony }?.colony2 ?: -1)}", Palette.TEXT_DIM, 12f, 1f)
         }
+        Roles.titleOf(world, p)?.let { t ->
+            val (r, helper) = Roles.roleOf(world, p)!!
+            line(into, "Post: $t" + if (helper) " under the ${r.label.lowercase()}" else "", Palette.ACCENT, 12.5f, 1f)
+        }
+        Bonds.circleOf(world, p)?.let { cr -> line(into, "Circle: ${cr.name} (${cr.members.size})", Palette.TEXT_DIM, 12f, 1f) }
+        if (Bonds.hostile(world, p)) line(into, "Hostile: ready to lash out", Palette.BAD, 12f, 1f)
+        if (Bonds.hysteric(world, p)) line(into, "Hysterical: has lost control", Palette.BAD, 12f, 1f)
+        if (Roles.isDetained(world, p)) line(into, "Being held by the law", Palette.OK, 12f, 1f)
         val bed = world.bedOf(p)
         val room = if (bed >= 0) world.roomAt(bed) else null
         line(into, when {

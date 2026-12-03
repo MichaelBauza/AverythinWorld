@@ -186,7 +186,30 @@ enum class MemoryKind(
     LOST_PATIENT("Lost {who} under my hands", "I couldn't save {who}.", -14f, Emotion.SADNESS, 120f, 1, 0f, true),
     DEATH_FRIEND("{who} died", "I miss {who}.", -14f, Emotion.SADNESS, 168f, 3, 0f, true),
     DEATH_PARTNER("Lost {who}, my partner", "How do I go on without {who}?", -35f, Emotion.SADNESS, 480f, 1, 0f, true),
-    DEATH_SOMEONE("{who} died", "Poor {who}.", -4f, Emotion.SADNESS, 48f, 3, 0f, true);
+    DEATH_SOMEONE("{who} died", "Poor {who}.", -4f, Emotion.SADNESS, 48f, 3, 0f, true),
+
+    JOINED_CIRCLE("Became part of {what}", "{what} feels like family.", 9f, Emotion.JOY, 72f, 1),
+    LEFT_CIRCLE("Drifted away from {what}", "I don't fit with {what} any more.", -5f, Emotion.SADNESS, 48f, 1),
+    BETRAYED("{who} betrayed me: {what}", "I trusted {who}. How could they?", -22f, Emotion.ANGER, 240f, 2, -45f, true),
+    BETRAYED_FRIEND("Betrayed {who}", "I did {who} wrong.", -4f, Emotion.SADNESS, 72f, 2, -10f, true),
+    HEARD_BETRAYAL("Heard {who} betrayed {what}", "{who} cannot be trusted.", -3f, Emotion.ANGER, 72f, 2, -12f, true),
+    CALMED_BY("{who} calmed me down", "{who} talked me down. I'm grateful.", 5f, Emotion.JOY, 24f, 2, 8f, true),
+    CALMED_SOMEONE("Calmed {who} down", "I think I helped {who}.", 3f, Emotion.JOY, 12f, 2, 2f, true),
+    CHEERED_BY("{who} cheered me up", "{who} always knows how to lift me.", 8f, Emotion.JOY, 24f, 2, 8f, true),
+    CHEERED_SOMEONE("Cheered {who} up", "It feels good to make {who} smile.", 4f, Emotion.JOY, 12f, 2, 2f, true),
+    BRUSHED_OFF("{who} brushed off my kindness", "{who} didn't want my help.", -3f, Emotion.SADNESS, 10f, 1, -2f, true),
+    VENTED("Let the anger out", "I said what I felt. It helped, a little.", 2f, Emotion.JOY, 6f, 1),
+    HYSTERIA("Fell apart completely", "I couldn't stop shaking. I lost myself.", -20f, Emotion.FEAR, 96f, 1),
+    SAW_HYSTERIA("Saw {who} fall apart", "{who} wasn't themselves. It scared me.", -5f, Emotion.FEAR, 24f, 1, 0f, true),
+    RECOVERED_HYSTERIA("Came back to myself", "I'm myself again. Barely.", 6f, Emotion.JOY, 48f, 1),
+    THERAPY("Talked things through with {who}", "Talking with {who} helps.", 10f, Emotion.JOY, 48f, 3, 8f, true),
+    HELPED_THROUGH("Helped {who} through a hard time", "I think I got through to {who}.", 4f, Emotion.JOY, 24f, 3, 2f, true),
+    ARRESTED("Was held by {who}", "{who} locked me down. It's humiliating.", -10f, Emotion.ANGER, 48f, 1, -10f, true),
+    SAW_ORDER("Saw the law keep the peace", "Someone is keeping order.", 3f, Emotion.JOY, 24f, 1),
+    PROUD_ROLE("Was made {what}", "They trust me as {what}.", 14f, Emotion.JOY, 120f, 1),
+    LOST_ROLE("Lost the post of {what}", "I'm no longer {what}.", -8f, Emotion.SADNESS, 72f, 1),
+    GOOD_LEADER("Content under {what}", "{what} looks after us.", 3f, Emotion.JOY, 24f, 1),
+    BAD_LEADER("Resents {what}", "{what} is no good for us.", -4f, Emotion.ANGER, 24f, 1);
 
     fun fill(s: String, who: String, what: String): String = s.replace("{who}", who).replace("{what}", what)
 }
