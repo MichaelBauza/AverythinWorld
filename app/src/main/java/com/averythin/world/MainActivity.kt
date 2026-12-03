@@ -155,6 +155,12 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val crashFile = File(filesDir, "crash.txt")
+        val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try { crashFile.writeText(android.util.Log.getStackTraceString(e).take(4000)) } catch (_: Throwable) { }
+            prevHandler?.uncaughtException(t, e)
+        }
         sound = SoundEngine(prefs)
         pixelArt = prefs.getBoolean("pixel_art", true)
         window.statusBarColor = 0xFF14171B.toInt()
@@ -163,6 +169,15 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         buildUi()
         val saved = SaveGame.load(saveFile)
         if (saved != null) installWorld(saved, false) else showNewWorld()
+        // If the last run crashed, show what went wrong so it can be fixed.
+        if (crashFile.exists()) {
+            val trace = try { crashFile.readText() } catch (_: Throwable) { "" }
+            try { crashFile.delete() } catch (_: Throwable) { }
+            if (trace.isNotEmpty()) handler.postDelayed({
+                android.app.AlertDialog.Builder(this).setTitle("The game crashed last time")
+                    .setMessage(trace.lines().take(14).joinToString("\n")).setPositiveButton("OK", null).show()
+            }, 800)
+        }
     }
 
     private fun installWorld(w: World, fresh: Boolean) {

@@ -700,7 +700,8 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             val ff = w.festival
             val key = if (ff != null && w.tick >= ff.startTick) ff.startTick else -1L
             if (key != festShown) {
-                if (key >= 0 && ff != null) host.onToast("The ${ff.name} begins at the camp.") else if (festShown >= 0) host.onToast("The celebration is over.")
+                val msg = if (key >= 0 && ff != null) "The ${ff.name} begins at the camp." else if (festShown >= 0) "The celebration is over." else null
+                if (msg != null) post { host.onToast(msg) }
                 festShown = key
             }
         }
