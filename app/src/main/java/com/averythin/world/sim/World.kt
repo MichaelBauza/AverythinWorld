@@ -149,6 +149,11 @@ class World(val seed: Long) : Serializable {
     var passableCount = 1
     var snowSeenThisWinter = false
     var dryDays = 0
+    var airField: Air? = null                                   // smoke, thin air and firedamp, tile by tile
+    @Transient var coalFaces: IntArray? = null
+    @Transient var coalAt = 0L
+    @Transient var hotList: IntArray? = null
+    @Transient var hotAt = 0L
     var rainedToday = false
     var spoiledToday = 0
     var festival: Party? = null
@@ -249,6 +254,7 @@ class World(val seed: Long) : Serializable {
         if (floodChanged) { floodChanged = false; Levels.rescue(this); roomsDirty = true }
         if (roomsDirty) rebuildRooms()
         if (tick % 10 == 0L) {
+            Atmosphere.step(this)
             for (p in people) {
                 p.body.recompute()
                 p.insul = Gear.insulation(this, p)

@@ -110,7 +110,7 @@ object Ai {
     private fun isWakeHour(world: World, p: Person): Boolean = !isSleepHour(world, p)
 
     private val keepDoing = setOf(ActionType.EAT_STORE, ActionType.EAT_BUSH, ActionType.TREAT, ActionType.LABOUR, ActionType.TEND_CHILD,
-        ActionType.DRINK_WATER, ActionType.DELIVER, ActionType.WASH, ActionType.SLEEP, ActionType.BEING_TREATED, ActionType.FESTIVAL, ActionType.EAT_PACK, ActionType.TALK, ActionType.DETAINED, ActionType.THERAPY, ActionType.HYSTERIA, ActionType.ENFORCE, ActionType.PASSED_OUT, ActionType.RECOVER, ActionType.CARRY, ActionType.INTERVENE)
+        ActionType.DRINK_WATER, ActionType.DELIVER, ActionType.WASH, ActionType.SLEEP, ActionType.BEING_TREATED, ActionType.FESTIVAL, ActionType.EAT_PACK, ActionType.TALK, ActionType.DETAINED, ActionType.THERAPY, ActionType.HYSTERIA, ActionType.ENFORCE, ActionType.PASSED_OUT, ActionType.RECOVER, ActionType.CARRY, ActionType.INTERVENE, ActionType.EVACUATE)
 
     private fun sleepTick(world: World, p: Person) {
         val e = p.need(Need.ENERGY)
@@ -749,6 +749,12 @@ object Ai {
                 if (walkTo(world, p, a, a.target, false)) {
                     p.action = if (a.type == ActionType.GO_TO) Action(ActionType.IDLE, ordered = true).also { it.duration = 90 } else null
                 }
+            }
+            ActionType.EVACUATE -> {
+                val i = p.tile
+                if (Atmosphere.smokeAt(world, i) < 0.04f && Atmosphere.breathable(world, i) > 0.92f && Atmosphere.dampAt(world, i) < 0.02f && world.tiles[i].fire <= 0) {
+                    p.action = null
+                } else if (walkTo(world, p, a, a.target, false)) p.action = null
             }
             ActionType.SULK -> {
                 if (a.stage == 0) { if (walkTo(world, p, a, a.target, false)) { a.stage = 1; a.duration = 120 } }

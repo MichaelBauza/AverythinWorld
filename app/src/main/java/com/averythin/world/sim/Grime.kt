@@ -13,7 +13,7 @@ enum class Liquid(val label: String, val flammable: Boolean, val dryPerHour: Flo
 }
 
 object Grime {
-    private val wooden = setOf(Structure.WALL_WOOD, Structure.DOOR, Structure.BED, Structure.TABLE, Structure.STOOL, Structure.LADDER,
+    val wooden = setOf(Structure.CRATE, Structure.STAIRS, Structure.TORCH, Structure.WALL_WOOD, Structure.DOOR, Structure.BED, Structure.TABLE, Structure.STOOL, Structure.LADDER,
         Structure.WORKBENCH, Structure.LOOM, Structure.BREWERY, Structure.CURING_RACK, Structure.TANNING_RACK, Structure.RESEARCH_TABLE, Structure.DRUG_STATION)
 
     private fun indoors(t: Tile) = t.room >= 0 || t.floored
@@ -123,7 +123,7 @@ object Grime {
         if (p.body.dead) return
         if (w.rng.nextFloat() < 0.55f) {
             val part = listOf(BodyPart.LEFT_FOOT, BodyPart.RIGHT_FOOT, BodyPart.LEFT_LEG, BodyPart.RIGHT_LEG)[w.rng.nextInt(4)]
-            val res = p.body.hit(w.rng, InjuryType.BURN, 1.5f + w.rng.nextFloat() * 3.5f, "standing in burning spirit", part)
+            val res = p.body.hit(w.rng, InjuryType.BURN, 1.5f + w.rng.nextFloat() * 3.5f, "standing in the flames", part)
             w.floater(p.x, p.y - 0.6f, "Burned!", 0xFFFF7A6B.toInt())
             w.log("${p.name} is caught in the flames and ${res.text.replace("their", if (p.female) "her" else "his")}.", LogKind.BODY)
             p.body.recompute()
@@ -289,53 +289,8 @@ object Grime {
         }
     }
 
-    fun ignite(w: World, i: Int, why: String) {
-        val t = w.tiles[i]
-        if (t.fire > 0) return
-        t.fire = 40 + (t.wet * 140f).toInt()
-        w.fireSet().add(i)
-        mark(w, i)
-        w.log(why, LogKind.WORLD)
-        Notices.post(w, NoticeKind.FIRE, "Fire! $why", i, key = "fire-${i / 64}", lifetime = 400)
-        if (w.tiles[i].room >= 0 || w.people.any { Math.abs(it.tileX - ix(i)) < 8 && Math.abs(it.tileY - iy(i)) < 8 }) w.chronicle(why, 2, emptyList(), 8f)
-    }
+    fun ignite(w: World, i: Int, why: String) = Fire.ignite(w, i, why)
 
     /** Every 5 ticks while anything burns. */
-    fun fireStep(w: World) {
-        val fires = w.fireSet()
-        if (fires.isEmpty()) return
-        for (i in ArrayList(fires)) {
-            val t = w.tiles[i]
-            if (t.fire <= 0) { fires.remove(i); continue }
-            t.fire -= 5
-            if (t.liquid.flammable && t.wet > 0f) { t.wet = max(0f, t.wet - 0.04f); if (t.wet <= 0.01f) { t.wet = 0f; t.liq = 0 } }
-            val x = ix(i); val y = iy(i); val z = iz(i)
-            // Spread along spilled spirits, and into dry wood.
-            for ((dx, dy) in listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)) {
-                if (!inMap(x + dx, y + dy)) continue
-                val j = idx(x + dx, y + dy, z)
-                val n = w.tiles[j]
-                if (n.fire > 0) continue
-                if (n.liquid.flammable && n.wet > 0.05f && w.rng.nextFloat() < 0.3f) ignite(w, j, "The fire has spread along the spilled ale.")
-                else if ((n.structure in wooden || n.floored) && w.rng.nextFloat() < 0.025f) { n.fire = 70; fires.add(j); mark(w, j); w.log("Fire has caught the woodwork!", LogKind.WORLD) }
-            }
-            // Burning wood is lost.
-            if (t.structure in wooden || t.floored) {
-                t.burn += 5f
-                if (t.burn >= 60f) {
-                    val what = t.structure?.label?.lowercase() ?: "wooden floor"
-                    if (t.structure in wooden) t.structure = null else t.floored = false
-                    t.burn = 0f
-                    w.roomsDirty = true
-                    w.log("A fire burned away the $what.", LogKind.WORLD)
-                    w.chronicle("A fire burned away a $what.", 2, emptyList(), 8f)
-                }
-            }
-            if (t.fire <= 0) {
-                t.fire = 0; t.burn = 0f
-                t.filth = min(1f, t.filth + 0.35f)
-                fires.remove(i)
-            }
-        }
-    }
+    fun fireStep(w: World) = Fire.step(w)
 }

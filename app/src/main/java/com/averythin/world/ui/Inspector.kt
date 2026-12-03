@@ -321,6 +321,8 @@ class Inspector(
         cap("Sight", b.sight)
         cap("Breathing", b.breathing)
         cap("Blood", b.blood)
+        if (b.airLack > 0.05f) caps.addView(ctx.label("Starved of air ${(b.airLack * 100).toInt()}%", 12f, if (b.airLack > 0.4f) Palette.BAD else Palette.TEXT), lp(MATCH, WRAP))
+        if (p.co > 0.1f) caps.addView(ctx.label("Smoke in the blood ${(p.co * 100).toInt()}%", 12f, if (p.co > 0.4f) Palette.BAD else Palette.TEXT), lp(MATCH, WRAP))
         caps.addView(ctx.label("Pain ${(b.pain * 100).toInt()}%", 12f, if (b.pain > 0.3f) Palette.BAD else Palette.TEXT), lp(MATCH, WRAP))
         val bleed = b.bleedingPerHour()
         if (bleed > 0.001f) caps.addView(ctx.label("Bleeding ${"%.1f".format(bleed * 100)}% blood / hour", 12f, Palette.BAD), lp(MATCH, WRAP))

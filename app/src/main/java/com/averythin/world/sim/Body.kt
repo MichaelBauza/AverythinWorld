@@ -66,7 +66,8 @@ enum class InjuryType(
     BURN("Burn", 0f, 1.6f, 2f),
     FROSTBITE("Frostbite", 0f, 1.4f, 1.5f),
     STUMP("Stump", 0.30f, 1.5f, 3f),
-    CHRONIC("Lasting damage", 0f, 0.15f, 0f)
+    CHRONIC("Lasting damage", 0f, 0.15f, 0f),
+    INHALATION("Smoke damage", 0f, 1.1f, 2f)
 }
 
 class Injury(val part: BodyPart, val type: InjuryType, var severity: Float, val cause: String) : Serializable {
@@ -130,6 +131,7 @@ class Body : Serializable {
     var congSight = 0f
     var congBreath = 0f
     var congBleed = 0f      // extra bleeding, as a multiple of the usual
+    var airLack = 0f        // 0..1: starved of oxygen or poisoned by smoke
 
     val marks: ArrayList<Mark> get() = markList ?: ArrayList<Mark>().also { markList = it }
 
@@ -193,9 +195,9 @@ class Body : Serializable {
         val bloodFactor = clamp((blood - 0.3f) / 0.4f, 0f, 1f)
         breathing = (efficiency(BodyPart.LEFT_LUNG) + efficiency(BodyPart.RIGHT_LUNG)) / 2f * (1f - congBreath)
         val breathFactor = clamp(0.3f + breathing, 0f, 1f)
-        consciousness = clamp(efficiency(BodyPart.BRAIN) * (1f - pain * 0.55f) * bloodFactor * breathFactor * (1f - 0.6f * sickness), 0f, 1f)
+        consciousness = clamp(efficiency(BodyPart.BRAIN) * (1f - pain * 0.55f) * bloodFactor * breathFactor * (1f - 0.6f * sickness) * (1f - 1.05f * airLack * airLack), 0f, 1f)
         fun leg(l: BodyPart, f: BodyPart): Float = efficiency(l) * (if (isMissing(f)) 0.4f else 0.5f + 0.5f * efficiency(f))
-        moving = clamp((leg(BodyPart.LEFT_LEG, BodyPart.LEFT_FOOT) + leg(BodyPart.RIGHT_LEG, BodyPart.RIGHT_FOOT)) / 2f * min(1f, consciousness * 1.4f) * vigor * (1f - 0.35f * sickness) * (1f - congMove), 0f, 1f)
+        moving = clamp((leg(BodyPart.LEFT_LEG, BodyPart.LEFT_FOOT) + leg(BodyPart.RIGHT_LEG, BodyPart.RIGHT_FOOT)) / 2f * min(1f, consciousness * 1.4f) * vigor * (1f - 0.35f * sickness) * (1f - congMove) * (1f - 0.45f * airLack), 0f, 1f)
         fun arm(a: BodyPart, h: BodyPart): Float = efficiency(a) * efficiency(h) * (1f - 0.12f * (if (h == BodyPart.LEFT_HAND) fingersL else fingersR))
         manipulation = clamp((arm(BodyPart.LEFT_ARM, BodyPart.LEFT_HAND) + arm(BodyPart.RIGHT_ARM, BodyPart.RIGHT_HAND)) / 2f * min(1f, consciousness * 1.4f) * (0.5f + 0.5f * vigor) * (1f - 0.3f * sickness), 0f, 1f)
         sight = (efficiency(BodyPart.LEFT_EYE) + efficiency(BodyPart.RIGHT_EYE)) / 2f * (1f - congSight)
@@ -260,6 +262,7 @@ class Body : Serializable {
         InjuryType.FROSTBITE -> "got frostbite on"
         InjuryType.STUMP -> "lost"
         InjuryType.CHRONIC -> "damaged"
+        InjuryType.INHALATION -> "scorched"
     }
 
     private fun pickOuter(rng: Random): BodyPart {

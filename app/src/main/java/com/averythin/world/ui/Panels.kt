@@ -1,5 +1,6 @@
 package com.averythin.world.ui
 
+import com.averythin.world.sim.Atmosphere
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -262,6 +263,7 @@ fun describeTile(w: World, i: Int): TileInfo {
         actions.add(0, if (an.marked) TileAction("Unmark", Icon.CANCEL) { Beasts.mark(w, an, false) }
             else TileAction("Mark to hunt", Icon.HUNT) { Beasts.mark(w, an, true) })
     }
+    Atmosphere.feel(w, i)?.let { lines.add(it) }
     return TileInfo(title, lines, actions, icon)
 }
 

@@ -62,7 +62,8 @@ enum class ActionType(val label: String, val skill: Skill?) {
     RECOVER("Resting to recover", null),
     CARRY("Carrying the wounded", null),
     HAUL_CORPSE("Moving a body", null),
-    INTERVENE("Stepping in to stop a fight", null)
+    INTERVENE("Stepping in to stop a fight", null),
+    EVACUATE("Getting out of the smoke", null)
 }
 
 class Action(
@@ -194,6 +195,8 @@ class Person(
     var opioidHabit = 0f
     var lastDose = 0L
     var liverStress = 0f
+    var co = 0f                       // carbon monoxide in the blood, 0..1
+    var chokeTicks = 0                // consecutive checks spent at the edge of suffocation
     var smokeLoad = 0f                // lifetime smoke taken into the lungs, fading very slowly
     var lungStress = 0f
     var cancer = 0f                   // 0 none; grows slowly once begun; death at 1

@@ -765,6 +765,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
 
         updateRoofs(w, now, buildView)
         if (lv >= 0 && host.showRoofs) drawRoofs(canvas, w, x0, y0, x1, y1, ts)
+        drawAir(canvas, w, lv, ts)
         if (pixelMode) {
             canvas.restore()
             val bmp = lowBmp!!
@@ -1674,6 +1675,27 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             if (r >= 0) return r
         }
         return -1
+    }
+
+    /** Smoke (grey), thin air (blue-violet) and firedamp (sickly green) tint the tiles they fill. */
+    private fun drawAir(c: Canvas, w: World, lv: Int, ts: Float) {
+        val a = w.airField ?: return
+        val base = (lv + GROUND) * LEVEL_TILES
+        val end = base + LEVEL_TILES
+        fun tint(map: HashMap<Int, Float>, rgb: Int, k: Float, floor: Float, cap: Float) {
+            for ((i, v) in map) {
+                if (i < base || i >= end || v < floor) continue
+                val x = ix(i); val y = iy(i)
+                val l = sx(x.toFloat()); val tp = sy(y.toFloat())
+                if (l < -ts || l > width + ts || tp < -ts || tp > height + ts) continue
+                val al = (min(cap, v * k) * 255f).toInt().coerceIn(0, 255)
+                paint.color = (al shl 24) or rgb
+                c.drawRect(l, tp, l + ts + 1f, tp + ts + 1f, paint)
+            }
+        }
+        tint(a.low, 0x5A4FD0, 0.55f, 0.05f, 0.42f)
+        tint(a.smoke, 0x3A3A3E, 0.6f, 0.03f, 0.78f)
+        tint(a.damp, 0x9ACD32, 0.9f, 0.02f, 0.5f)
     }
 
     private fun drawRoofs(c: Canvas, w: World, x0: Int, y0: Int, x1: Int, y1: Int, ts: Float) {
