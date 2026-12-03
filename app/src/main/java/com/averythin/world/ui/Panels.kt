@@ -36,6 +36,7 @@ import com.averythin.world.sim.thing
 import com.averythin.world.sim.Terrain
 import com.averythin.world.sim.World
 import com.averythin.world.sim.cancelBlueprint
+import com.averythin.world.sim.prioritizeBuild
 import com.averythin.world.sim.materialsMissing
 import com.averythin.world.sim.roomAt
 import com.averythin.world.sim.setStockpile
