@@ -8,7 +8,6 @@ import android.widget.TextView
 import com.averythin.world.sim.Bonds
 import com.averythin.world.sim.Composure
 import com.averythin.world.sim.Substances
-import com.averythin.world.sim.BodyPart
 import com.averythin.world.sim.Roles
 import com.averythin.world.sim.Emotion
 import com.averythin.world.sim.BodyPart
