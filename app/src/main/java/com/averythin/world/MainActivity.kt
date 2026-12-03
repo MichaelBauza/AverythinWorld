@@ -61,6 +61,7 @@ import com.averythin.world.ui.Tab
 import com.averythin.world.ui.Tool
 import com.averythin.world.ui.CraftPanel
 import com.averythin.world.ui.ColonyPanel
+import com.averythin.world.ui.FightPanel
 import com.averythin.world.sim.Crop
 import com.averythin.world.sim.Designation
 import com.averythin.world.sim.StoreGroup
