@@ -212,12 +212,15 @@ fun describeTile(w: World, i: Int): TileInfo {
     if (t.wet > 0.05f) lines.add(t.liquid.label.replaceFirstChar { it.uppercase() } + " on the floor" + (if (t.liquid == com.averythin.world.sim.Liquid.ALE) ": it burns if a flame reaches it." else ".") + " Slippery.")
     if (t.gore > 0.08f) lines.add(if (t.gore > 0.5f) "A pool of blood." else "Blood stains the floor.")
     if (t.filth > 0.2f && (t.room >= 0 || t.floored)) lines.add(if (t.filth > 0.6f) "Filthy: tracked in mud and grime." else "Dirty from foot traffic.")
+    val bare = s == null && bp == null && t.crop == null && t.feature == Feature.NONE && !t.cell.solid
     w.things[t.thing]?.let { th ->
+        if (bare) { title = th.describe().replaceFirstChar { it.uppercase() }; icon = if (th.kind.cat == com.averythin.world.sim.ThingCat.TOY && th.kind.music) Icon.MUSIC else Icon.ITEM }
         icon = icon ?: Icon.ITEM
         lines.add("${th.indefinite().replaceFirstChar { it.uppercase() }} lies here" + if (th.placed) ", set out as decoration." else ".")
         lines.addAll(thingLines(w, th))
     }
     if (t.itemCount > 0) {
+        if (bare && t.thing < 0) { title = "${t.itemCount} ${t.item.label}".replaceFirstChar { it.uppercase() }; icon = Icon.forCarry(t.item) }
         lines.add("${t.itemCount} ${t.item.label}" + if (t.stockpile) " in storage" else " lying here (someone will carry it to storage)")
     }
     if (t.stockpile) {
