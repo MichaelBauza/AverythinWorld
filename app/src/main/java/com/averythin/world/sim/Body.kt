@@ -125,6 +125,11 @@ class Body : Serializable {
     var vigor = 1f          // age: how much strength the years leave (or have yet to give)
     var painRelief = 0f     // laudanum and drink dull the pain, 0..1
     var sickness = 0f       // illness and thirst, 0..1, dragging on everything
+    // Born that way (all default to zero, so old saves load)
+    var congMove = 0f       // share of walking lost to a body that grew wrong
+    var congSight = 0f
+    var congBreath = 0f
+    var congBleed = 0f      // extra bleeding, as a multiple of the usual
 
     val marks: ArrayList<Mark> get() = markList ?: ArrayList<Mark>().also { markList = it }
 
@@ -186,14 +191,14 @@ class Body : Serializable {
             (it.severity * it.type.pain * (if (it.tended) 0.75f else 1f) * (if (it.boneSet) 0.6f else 1f)).toDouble()
         }.toFloat() / 90f) * (1f - painRelief.coerceIn(0f, 0.85f))
         val bloodFactor = clamp((blood - 0.3f) / 0.4f, 0f, 1f)
-        breathing = (efficiency(BodyPart.LEFT_LUNG) + efficiency(BodyPart.RIGHT_LUNG)) / 2f
+        breathing = (efficiency(BodyPart.LEFT_LUNG) + efficiency(BodyPart.RIGHT_LUNG)) / 2f * (1f - congBreath)
         val breathFactor = clamp(0.3f + breathing, 0f, 1f)
         consciousness = clamp(efficiency(BodyPart.BRAIN) * (1f - pain * 0.55f) * bloodFactor * breathFactor * (1f - 0.6f * sickness), 0f, 1f)
         fun leg(l: BodyPart, f: BodyPart): Float = efficiency(l) * (if (isMissing(f)) 0.4f else 0.5f + 0.5f * efficiency(f))
-        moving = clamp((leg(BodyPart.LEFT_LEG, BodyPart.LEFT_FOOT) + leg(BodyPart.RIGHT_LEG, BodyPart.RIGHT_FOOT)) / 2f * min(1f, consciousness * 1.4f) * vigor * (1f - 0.35f * sickness), 0f, 1f)
+        moving = clamp((leg(BodyPart.LEFT_LEG, BodyPart.LEFT_FOOT) + leg(BodyPart.RIGHT_LEG, BodyPart.RIGHT_FOOT)) / 2f * min(1f, consciousness * 1.4f) * vigor * (1f - 0.35f * sickness) * (1f - congMove), 0f, 1f)
         fun arm(a: BodyPart, h: BodyPart): Float = efficiency(a) * efficiency(h) * (1f - 0.12f * (if (h == BodyPart.LEFT_HAND) fingersL else fingersR))
         manipulation = clamp((arm(BodyPart.LEFT_ARM, BodyPart.LEFT_HAND) + arm(BodyPart.RIGHT_ARM, BodyPart.RIGHT_HAND)) / 2f * min(1f, consciousness * 1.4f) * (0.5f + 0.5f * vigor) * (1f - 0.3f * sickness), 0f, 1f)
-        sight = (efficiency(BodyPart.LEFT_EYE) + efficiency(BodyPart.RIGHT_EYE)) / 2f
+        sight = (efficiency(BodyPart.LEFT_EYE) + efficiency(BodyPart.RIGHT_EYE)) / 2f * (1f - congSight)
     }
 
     /**
@@ -293,7 +298,7 @@ class Body : Serializable {
         causeOfDeath = cause
     }
 
-    fun bleedingPerHour(): Float = injuries.sumOf { it.bleeding().toDouble() }.toFloat() / 60f
+    fun bleedingPerHour(): Float = injuries.sumOf { it.bleeding().toDouble() }.toFloat() / 60f * (1f + congBleed)
 
     /** One game hour of bleeding, clotting and healing. */
     fun hourly(resting: Boolean, fed: Boolean) {

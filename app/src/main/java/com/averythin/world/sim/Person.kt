@@ -95,9 +95,9 @@ class Person(
     val name: String,
     var age: Int,
     val female: Boolean,
-    val personality: Personality,
+    var personality: Personality,
     val color: Int,
-    val skin: Int,
+    var skin: Int,
     var x: Float,
     var y: Float
 ) : Serializable {
@@ -223,6 +223,9 @@ class Person(
     var pregnancy: Pregnancy? = null
     var lastBirthTick = -1000000L
     var childrenBorn = 0
+    var genes: Genes? = null            // fertility, height, eyes and inherited conditions; made on first need so old saves load
+    var cribId = 0                      // a baby's crib (thing id + 1); 0 for none
+    var lastNight = -1000000L           // the last night spent with a partner
     var birthWeight = 3.3f
     var tendedTick = 0L
     var ageNote = ""                    // last milestone, for the Past tab

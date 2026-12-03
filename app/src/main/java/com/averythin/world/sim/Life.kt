@@ -69,6 +69,8 @@ object Life {
         else -> max(0.45f, 1f - 0.014f * (age - 60))
     }
 
+    fun anyHair(rng: java.util.Random): Int = hairTones[rng.nextInt(hairTones.size)]
+
     private val hairTones = intArrayOf(
         0xFF1E1A18.toInt(), 0xFF3B2A1E.toInt(), 0xFF5A3D28.toInt(), 0xFF7A3B22.toInt(), 0xFFC8A860.toInt(), 0xFF9C4A22.toInt()
     )
@@ -235,9 +237,15 @@ object Life {
         }
         illnessHour(world, p)
         pregnancyHour(world, p)
+        val g = Genetics.of(world, p)
+        if (p.age < 3) Cribs.hour(world, p)
+        if (g.alleles[Defect.WEAK_HEART.ordinal] >= 1 && p.age > 25 && !p.body.dead) {
+            val y = (p.age - 25).toFloat()
+            if (rng.nextFloat() < 4e-7f * y * y) p.body.die("a weak heart that gave out")
+        }
     }
 
-    private fun vulnerability(p: Person): Float = when (p.stage) {
+    private fun vulnerability(world: World, p: Person): Float = (if (p.age < 3 && Cribs.of(world, p) != null) 0.8f else 1f) * when (p.stage) {
         LifeStage.BABY -> 1.9f
         LifeStage.TODDLER -> 1.5f
         LifeStage.CHILD -> 1.15f
@@ -256,6 +264,7 @@ object Life {
         if (p.need(Need.HUNGER) > 0.4f) c += 0.1f
         if (world.people.any { it !== p && it.skill(Skill.MEDICINE).level >= 3 && !it.asleep && !it.body.downed && Social.dist(it, p) < 8f }) c += 0.2f
         if (p.age < 3 && world.tick - p.tendedTick < 4 * TICKS_PER_HOUR) c += 0.2f
+        if (p.age < 3 && Cribs.of(world, p) != null) c += 0.15f
         return min(1.2f, c)
     }
 
@@ -286,7 +295,7 @@ object Life {
             if (p.hydration < 0.4f) r *= 1.3f
             if (p.need(Need.HUNGER) < 0.25f) r *= 1.4f
             if (world.season == Season.WINTER) r *= 1.6f
-            r *= vulnerability(p)
+            r *= vulnerability(world, p)
             var from = ""
             for (o in world.people) {
                 val oi = o.illness ?: continue
@@ -295,13 +304,13 @@ object Life {
                 from = "caught from ${o.name}"
             }
             if (rng.nextFloat() < r) fallIll(world, p, if (rng.nextFloat() < 0.7f) IllnessKind.COLD else IllnessKind.FLU, 0.05f, from)
-            else if (p.felt < 0f && p.wet > 0.5f && rng.nextFloat() < 0.004f * vulnerability(p)) fallIll(world, p, IllnessKind.PNEUMONIA, 0.1f, "from the cold and wet")
+            else if (p.felt < 0f && p.wet > 0.5f && rng.nextFloat() < 0.004f * vulnerability(world, p)) fallIll(world, p, IllnessKind.PNEUMONIA, 0.1f, "from the cold and wet")
             else if (p.felt > SCORCH && p.hydration < 0.25f && p.sweat > 0.6f && rng.nextFloat() < 0.06f) fallIll(world, p, IllnessKind.HEATSTROKE, 0.3f, "from the heat and thirst")
             return
         }
         ill.hours++
         val care = care(world, p)
-        val vul = vulnerability(p)
+        val vul = vulnerability(world, p)
         val ceiling = ill.kind.peak * vul * (1.3f - 0.55f * min(1f, care))
         if (!ill.peaked) {
             ill.severity = min(ceiling, ill.severity + ceiling / ill.kind.riseHours)
@@ -443,12 +452,14 @@ object Life {
         baby.motherId = mother.id
         baby.fatherId = father?.id ?: -1
         setup(world, baby, mother.hairColor)
+        Genetics.child(world, baby, mother, father)
         baby.birthTick = world.tick
         baby.birthWeight = 2.2f + 1.4f * health + rng.nextFloat() * 0.3f
         for (n in Need.values()) baby.setNeed(n, 0.8f)
         baby.setNeed(Need.HUNGER, 0.7f)
         baby.tendedTick = world.tick
         world.people.add(baby)
+        Genetics.announce(world, baby, mother, father)
         val bornEvent = realm.events.last().id
         for (o in world.people) o.knows.add(bornEvent)
         // Everyone gets to know the child; the parents love them from the start.
@@ -580,16 +591,7 @@ object Life {
                 if (rng.nextFloat() < risk) p.body.die("old age")
             }
         }
-        // New pregnancies.
-        for (m in world.people) {
-            if (!m.female || m.age < 16 || m.age > 44 || m.pregnancy != null || m.body.dead) continue
-            if (world.tick - m.lastBirthTick < 55L * TICKS_PER_DAY) continue
-            if (world.food < world.people.size * 5 || world.wood < 10) continue          // nobody plans a baby in a lean camp
-            val partner = world.person(m.partnerId()) ?: continue
-            if (partner.female || partner.age < 16 || partner.age > 70 || Social.dist(m, partner) > 12f) continue
-            if (m.need(Need.HUNGER) < 0.25f || m.illness != null) continue
-            val fertility = when { m.age < 26 -> 1f; m.age < 34 -> 0.85f; m.age < 39 -> 0.5f else -> 0.15f }
-            if (rng.nextFloat() < 0.035f * fertility) m.pregnancy = Pregnancy(world.tick, partner.id, rng.nextFloat() < 0.025f)
-        }
+        // Couples spend the night together; a woman who is ovulating may conceive.
+        Genetics.nightly(world)
     }
 }

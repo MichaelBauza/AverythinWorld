@@ -255,6 +255,8 @@ class Inspector(
             line(into, "Child of " + listOfNotNull(mum?.name, dad?.name).joinToString(" and "), Palette.TEXT_DIM, 12f, 1f)
         val kids = world.people.filter { it.motherId == p.id || it.fatherId == p.id }
         if (kids.isNotEmpty()) line(into, "Children here: " + kids.joinToString { "${it.name} (${it.age})" }, Palette.TEXT_DIM, 12f, 1f)
+        for ((txt, bad) in com.averythin.world.sim.Genetics.summary(world, p)) line(into, txt, if (bad) Palette.BAD else Palette.TEXT_DIM, 12f, 1f)
+        if (p.age < 3) line(into, if (com.averythin.world.sim.Cribs.of(world, p) != null) "Sleeps in a crib" else "No crib yet — sleeps on the ground", Palette.TEXT_DIM, 12f, 1f)
     }
 
     /** One line per body part: its condition, anything wrong with it, and what has been lost for good. */

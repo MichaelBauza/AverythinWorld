@@ -271,7 +271,7 @@ fun thingLines(w: World, th: Thing): List<String> {
     if (th.kind.cat == ThingCat.WEAPON) out.add("Hits for ${(th.kind.power * 100).toInt()}% force" + if (th.kills > 0) " · has killed ${th.kills}" else "")
     if (th.kind.cat == ThingCat.CLOTHING) out.add("Warmth ${(th.kind.warmth * 100).toInt()}% on the ${th.kind.slot?.label?.lowercase() ?: "body"}")
     if (th.kind.cat == ThingCat.DECOR) out.add("Adds beauty to the room it stands in.")
-    if (th.kind.cat == ThingCat.FURNITURE) out.add(if (th.kind.throne) "A seat of rule: a king or queen feels better with one standing in the colony." else "A place to sit, and a little beauty for the room.")
+    if (th.kind.cat == ThingCat.FURNITURE) out.add(if (th.kind.crib) "A baby put to sleep here is safer and better cared for." else if (th.kind.throne) "A seat of rule: a king or queen feels better with one standing in the colony." else "A place to sit, and a little beauty for the room.")
     if (th.kind.cat == ThingCat.TOY) out.add((if (th.kind.music) "Played for fun, and the tune cheers everyone nearby." else "Played with for fun.") +
         (if (th.kind.players >= 2) " Better with company." else "") + (if (th.kind.minAge > 0) " For ages ${th.kind.minAge} and up." else ""))
     if (th.kind.armor > 0f) out.add("Turns aside about ${(th.kind.armor * 100).toInt()}% of a blow to the body it covers.")

@@ -103,6 +103,8 @@ object Recipes {
             blurb = "Heavy and handsome, but hard to sit on."),
         Recipe("chair_iron", "Forge an iron chair", Structure.FORGE, listOf(CarryKind.IRON to 2), Skill.SMITHING, 2, 160, thing = ThingKind.CHAIR_IRON,
             blurb = "A sturdy chair of wrought iron."),
+        Recipe("crib", "Build a crib", Structure.WORKBENCH, listOf(CarryKind.WOOD to 5, CarryKind.FIBRE to 2), Skill.CARPENTRY, 0, 120, thing = ThingKind.CRIB,
+            blurb = "A barred wooden cot with a flax mattress, where a baby sleeps safe."),
         Recipe("throne_wood", "Carve an oak throne", Structure.WORKBENCH, listOf(CarryKind.WOOD to 8, CarryKind.CLOTH to 2), Skill.CARPENTRY, 3, 260, thing = ThingKind.THRONE_WOOD, royal = true,
             blurb = "A high-backed seat with a cushion, fit for a king or queen."),
         Recipe("throne_stone", "Chisel a stone throne", Structure.WORKBENCH, listOf(CarryKind.STONE to 10, CarryKind.CLOTH to 2), Skill.CARPENTRY, 4, 320, thing = ThingKind.THRONE_STONE, royal = true,
@@ -251,6 +253,10 @@ object Craft {
             if (world.total(CarryKind.STONE) >= 18 && world.people.any { it.skill(Skill.CARPENTRY).level >= 4 }) want("throne_stone", 1)
             else if (world.total(CarryKind.WOOD) >= 14 && world.people.any { it.skill(Skill.CARPENTRY).level >= 3 }) want("throne_wood", 1)
         }
+        // A crib for every baby, and for the one on the way.
+        val littles = world.people.count { it.age < 3 && !it.body.dead } + world.people.count { (it.pregnancy?.progress(world) ?: 0f) > 0.6f }
+        val cribs = world.things.values.count { it.kind.crib }
+        if (littles > cribs && benchCount(world, Structure.WORKBENCH) > 0 && world.total(CarryKind.WOOD) >= 8 && world.total(CarryKind.FIBRE) >= 2) want("crib", cribs + 1)
         // Something nice for the rooms people live in.
         val decorHave = world.things.values.count { it.kind.cat == ThingCat.DECOR }
         val homes = world.rooms.values.count { it.tiles.size >= 5 && it.role != "Workshop" && it.role != "Storeroom" }

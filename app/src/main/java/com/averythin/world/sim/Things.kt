@@ -34,7 +34,8 @@ enum class ThingKind(
     val players: Int = 1,          // 2+ means it is best with company
     val minAge: Int = 0,
     val seat: Float = 0f,          // comfort of sitting on it; 0 means it is not a seat
-    val throne: Boolean = false
+    val throne: Boolean = false,
+    val crib: Boolean = false      // a baby sleeps safer in one
 ) {
     AXE("axe", "iron", ThingCat.TOOL, 22, listOf(Skill.WOODCUTTING)),
     PICKAXE("pickaxe", "iron", ThingCat.TOOL, 26, listOf(Skill.MINING)),
@@ -87,7 +88,8 @@ enum class ThingKind(
     CHAIR_IRON("chair", "iron", ThingCat.FURNITURE, 32, beauty = 0.8f, seat = 0.8f),
     THRONE_WOOD("throne", "oak", ThingCat.FURNITURE, 90, beauty = 2.4f, seat = 0.9f, throne = true),
     THRONE_STONE("throne", "stone", ThingCat.FURNITURE, 130, beauty = 3.0f, seat = 0.7f, throne = true),
-    THRONE_IRON("throne", "iron", ThingCat.FURNITURE, 200, beauty = 3.6f, seat = 0.8f, throne = true);
+    THRONE_IRON("throne", "iron", ThingCat.FURNITURE, 200, beauty = 3.6f, seat = 0.8f, throne = true),
+    CRIB("crib", "oak", ThingCat.FURNITURE, 40, beauty = 0.4f, crib = true);
 
     val pair: Boolean get() = this == SHOES || this == TROUSERS || this == LEATHER_BOOTS || this == EARRINGS
     val title: String get() = if (material.isEmpty()) label else "$material $label"

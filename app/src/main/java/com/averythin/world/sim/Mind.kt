@@ -235,7 +235,10 @@ enum class MemoryKind(
     EXILED_PARTNER("{who}, my partner, was cast out", "They sent {who} away. I'll never forgive this.", -34f, Emotion.ANGER, 480f, 1, 0f, true),
     SAW_EXILE("Saw {who} driven out", "They threw {who} out. It could be me next.", -4f, Emotion.FEAR, 36f, 1, 0f, true),
     ON_THRONE("Rules from a throne", "I sit on a throne. This is how a ruler should live.", 8f, Emotion.JOY, 30f, 1),
-    NO_THRONE("Has no throne", "A ruler with no throne. It is a little shameful.", -3f, Emotion.STRESS, 30f, 1);
+    NO_THRONE("Has no throne", "A ruler with no throne. It is a little shameful.", -3f, Emotion.STRESS, 30f, 1),
+    INTIMATE("Spent the night with {who}", "Being close to {who} is the best part of the day.", 5f, Emotion.JOY, 20f, 1, 2f, true),
+    BORN_DEFECT("Child born with {what}", "My child was born with {what}. I only want them to be all right.", -12f, Emotion.SADNESS, 160f, 1),
+    CRIB_BABY("Laid the baby in a crib", "The little one sleeps safe in a proper crib.", 3f, Emotion.JOY, 24f, 1);
 
     fun fill(s: String, who: String, what: String): String = s.replace("{who}", who).replace("{what}", what)
 }

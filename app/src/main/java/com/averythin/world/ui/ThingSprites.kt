@@ -80,5 +80,6 @@ object ThingSprites {
         "THRONE_WOOD" to arrayOf(".y.y..y.y.", ".yyyyyyyy.", ".wwwwwwww.", ".wWrrrrWw.", ".wWrrrrWw.", "wwwwwwwwww", "wllllllllw", "wwwwwwwwww", ".wW....Ww.", ".WW....WW."),
         "THRONE_STONE" to arrayOf(".y.y..y.y.", ".yyyyyyyy.", ".ssssssss.", ".sSrrrrSs.", ".sSrrrrSs.", "ssssssssss", "sSSSSSSSSs", "ssssssssss", ".sS....Ss.", ".SS....SS."),
         "THRONE_IRON" to arrayOf(".y.y..y.y.", ".yyyyyyyy.", ".IIIIIIII.", ".InrrrrnI.", ".InrrrrnI.", "IIIIIIIIII", "IiiiiiiiiI", "IIIIIIIIII", ".In....nI.", ".nn....nn."),
+        "CRIB" to arrayOf("..........", ".w.w.w.w..", ".wwwwwwww.", ".w.w.w.w..", ".wcccccccw", ".wcCcCcCcw", ".wcccccccw", ".wwwwwwwww", ".W......W.", ".W......W."),
         "CRATE" to arrayOf("..........", ".wwwwwwww.", ".wlIllIlw.", ".wlIllIlw.", ".WWWWWWWW.", ".wllllllw.", ".wllllllw.", ".wlIllIlw.", ".wwwwwwww.", ".........."))
 }
