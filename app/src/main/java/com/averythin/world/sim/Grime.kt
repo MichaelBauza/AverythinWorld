@@ -175,9 +175,9 @@ object Grime {
     fun needsCleaning(w: World, t: Tile): Boolean = !t.water && severity(t) > 0f
 
     fun cleanTicks(p: Person, t: Tile): Int {
-        if (t.fire > 0) return 25
-        val work = 25f + 55f * t.filth + 60f * t.gore + 35f * t.wet
-        return (work / (if (p.has(Quirk.NEAT_FREAK)) 1.2f else 1f) / max(0.4f, p.body.manipulation)).toInt().coerceIn(15, 160)
+        if (t.fire > 0) return 14
+        val work = 10f + 22f * t.filth + 24f * t.gore + 14f * t.wet
+        return (work / (if (p.has(Quirk.NEAT_FREAK)) 1.2f else 1f) / max(0.4f, p.body.manipulation)).toInt().coerceIn(6, 64)
     }
 
     fun cleaned(w: World, p: Person, t: Tile, i: Int) {

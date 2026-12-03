@@ -1336,7 +1336,7 @@ object Ai {
         if (a.stage == 0) {
             if (walkTo(world, p, a, a.target, t.fire > 0)) {
                 a.stage = 1; a.timer = 0
-                a.duration = (Grime.cleanTicks(p, t) / (if (t.fire > 0) 1f else ToolNeed.speed(world, p, ThingKind.MOP))).toInt().coerceAtLeast(6)
+                a.duration = (Grime.cleanTicks(p, t) / (if (t.fire > 0) 1f else ToolNeed.speed(world, p, ThingKind.MOP))).toInt().coerceAtLeast(4)
             }
             return
         }

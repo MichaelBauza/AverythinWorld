@@ -67,7 +67,8 @@ object Pathfinder {
                 val ni = idx(nx, ny, cz)
                 if (closedGen[ni] == gen || !tiles[ni].passable) continue
                 if (d >= 4) {
-                    if (!tiles[idx(cx + dx[d], cy, cz)].passable || !tiles[idx(cx, cy + dy[d], cz)].passable) continue
+                    val sa = tiles[idx(cx + dx[d], cy, cz)]; val sb = tiles[idx(cx, cy + dy[d], cz)]
+                    if (!(sa.passable || sa.trunkOnly) || !(sb.passable || sb.trunkOnly)) continue
                 }
                 relax(cur, ni, (if (d >= 4) 1.41f else 1f) * tiles[ni].terrainCost())
             }

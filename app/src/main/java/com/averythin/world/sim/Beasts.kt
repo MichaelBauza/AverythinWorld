@@ -587,7 +587,7 @@ object Beasts {
             val t = world.tiles[idx(xi, yi, p.z)]
             if (!t.passable) continue
             // No squeezing diagonally between two blocked tiles: the pathfinder could never get out again.
-            if (xi != p.tileX && yi != p.tileY && (!world.tiles[idx(p.tileX, yi, p.z)].passable || !world.tiles[idx(xi, p.tileY, p.z)].passable)) continue
+            if (xi != p.tileX && yi != p.tileY && (world.tiles[idx(p.tileX, yi, p.z)].let { !it.passable && !it.trunkOnly } || world.tiles[idx(xi, p.tileY, p.z)].let { !it.passable && !it.trunkOnly })) continue
             p.x = nx; p.y = ny
             p.path = null
             return

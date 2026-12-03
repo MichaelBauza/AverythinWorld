@@ -163,6 +163,8 @@ class Tile(var terrain: Terrain) : Serializable {
         if (doorMode == 1 && structure == Structure.DOOR) return false
         return if (terrain == Terrain.AIR) (floored || link >= 0) else terrain.passable
     }
+    /** A tile that is blocked only by a tree: its trunk is at the centre, so the corners beside it are free to walk past. */
+    val trunkOnly: Boolean get() = feature == Feature.TREE && !water && !cell.solid && structure?.blocks != true && !passable
     val isStairLike: Boolean get() = structure == Structure.STAIRS || structure == Structure.LADDER
     val isWallLike: Boolean get() = structure == Structure.WALL_WOOD || structure == Structure.WALL_STONE || structure == Structure.DOOR
 
