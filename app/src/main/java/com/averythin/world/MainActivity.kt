@@ -108,8 +108,19 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     private lateinit var levelBox: LinearLayout
     private lateinit var levelLabel: TextView
     private lateinit var levelSub: TextView
-    private lateinit var alertRow: LinearLayout
-    private lateinit var toastCol: LinearLayout
+    private lateinit var banner: LinearLayout
+    private lateinit var bannerText: TextView
+    private lateinit var bannerCount: TextView
+    private lateinit var dropPanel: LinearLayout
+    private lateinit var dropList: LinearLayout
+    private class Hist(val text: String, val color: Int, val tick: Long)
+    private val history = ArrayList<Hist>()
+    private var curAlerts: List<Alert> = emptyList()
+    private val muted = HashSet<String>()
+    private var prevAlertTexts: Set<String> = emptySet()
+    private var toastText: String? = null
+    private var toastColor = 0
+    private var toastUntil = 0L
     private lateinit var trayBox: LinearLayout
     private lateinit var trayRow: LinearLayout
     private lateinit var trayTitle: TextView
@@ -264,41 +275,67 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         game = GameView(this, this)
         root.addView(game, FrameLayout.LayoutParams(MATCH, MATCH))
 
-        // ---------- top: time, people, speed, alerts, toasts
+        // ---------- top: time and speed bar, people, one notification at a time
         val top = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(8f), dpi(8f), dpi(8f), 0) }
         hud = HudView(this)
-        top.addView(hud, lp(MATCH, WRAP))
+        val hudBox = FrameLayout(this)
+        hudBox.addView(hud, FrameLayout.LayoutParams(MATCH, WRAP))
+        // Time controls live in the lower strip of the top bar.
+        val ctl = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        speedCtl = SpeedControl(this) { s -> speed = s }
+        ctl.addView(speedCtl, lp(WRAP, WRAP))
+        ctl.addView(View(this), lp(0, 1, 1f))
+        val thoughtsBtn = label("💭", 14f).apply {
+            gravity = Gravity.CENTER
+            setPadding(dpi(10f), dpi(3f), dpi(10f), dpi(3f))
+            fun paintIt() { alpha = if (game.showThoughts) 1f else 0.35f; background = rounded(0x66101418, 10f) }
+            paintIt()
+            setOnClickListener { game.showThoughts = !game.showThoughts; paintIt(); game.invalidate() }
+        }
+        ctl.addView(thoughtsBtn, lp(WRAP, WRAP).apply { leftMargin = dpi(6f) })
+        val menuBtn = label("☰", 15f).apply {
+            gravity = Gravity.CENTER
+            setPadding(dpi(12f), dpi(2f), dpi(12f), dpi(2f))
+            background = rounded(0x66101418, 10f)
+            setOnClickListener { openMenu() }
+        }
+        ctl.addView(menuBtn, lp(WRAP, WRAP).apply { leftMargin = dpi(6f) })
+        hudBox.addView(ctl, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply {
+            leftMargin = dpi(12f); rightMargin = dpi(12f); bottomMargin = dpi(9f)
+        })
+        top.addView(hudBox, lp(MATCH, WRAP))
         val pScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         portraits = PortraitStrip(this) { p -> select(p); game.centerOn(p.x, p.y) }
         pScroll.addView(portraits)
         top.addView(pScroll, lp(MATCH, WRAP).apply { topMargin = dpi(4f) })
 
-        // Alerts get a row to themselves; the quiet time controls sit on the row below.
-        val aScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-        alertRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        aScroll.addView(alertRow)
-        top.addView(aScroll, lp(MATCH, WRAP).apply { topMargin = dpi(2f) })
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL or Gravity.END }
-        speedCtl = SpeedControl(this) { s -> speed = s }
-        row.addView(speedCtl, lp(WRAP, WRAP).apply { leftMargin = dpi(6f) })
-        val thoughtsBtn = label("💭", 16f).apply {
-            gravity = Gravity.CENTER
-            setPadding(dpi(10f), dpi(6f), dpi(10f), dpi(6f))
-            fun paintIt() { alpha = if (game.showThoughts) 1f else 0.35f; background = rounded(0x66101418, 14f) }
-            paintIt()
-            setOnClickListener { game.showThoughts = !game.showThoughts; paintIt(); game.invalidate() }
+        // One notification at a time; tap it to drop down everything, new and old.
+        bannerText = label("", 12.5f, 0xFF15181C.toInt(), true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        bannerCount = label("▾", 12.5f, 0xFF15181C.toInt(), true)
+        banner = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dpi(14f), dpi(9f), dpi(14f), dpi(9f))
+            setOnClickListener { toggleDrop() }
         }
-        row.addView(thoughtsBtn, lp(WRAP, WRAP).apply { leftMargin = dpi(6f) })
-        val menuBtn = label("☰", 18f).apply {
-            gravity = Gravity.CENTER
-            setPadding(dpi(12f), dpi(4f), dpi(12f), dpi(4f))
-            background = rounded(0x66101418, 14f)
-            setOnClickListener { openMenu() }
+        banner.addView(bannerText, lp(0, WRAP, 1f))
+        banner.addView(bannerCount, lp(WRAP, WRAP).apply { leftMargin = dpi(10f) })
+        top.addView(banner, lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
+        dropList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val dropScroll = MaxHeightScroll(this, (resources.displayMetrics.heightPixels * 0.42f).toInt()).apply { addView(dropList) }
+        dropPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(Palette.PANEL, 14f)
+            setPadding(dpi(12f), dpi(10f), dpi(12f), dpi(10f))
+            visibility = View.GONE
+            isClickable = true
         }
-        row.addView(menuBtn, lp(WRAP, WRAP).apply { leftMargin = dpi(6f) })
-        top.addView(row, lp(MATCH, WRAP).apply { topMargin = dpi(10f) })
-        toastCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        top.addView(toastCol, lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
+        val dropHead = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        dropHead.addView(label("Notifications", 13.5f, Palette.TEXT, true), lp(0, WRAP, 1f))
+        dropHead.addView(chip("Clear all", false) { clearNotifications() }, lp(WRAP, WRAP))
+        dropPanel.addView(dropHead, lp(MATCH, WRAP).apply { bottomMargin = dpi(8f) })
+        dropPanel.addView(dropScroll, lp(MATCH, WRAP))
+        top.addView(dropPanel, lp(MATCH, WRAP).apply { topMargin = dpi(4f) })
+        updateBanner()
         root.addView(top, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
 
         // ---------- level control, right edge
@@ -919,19 +956,76 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     override fun onToast(text: String) = toast(text, Palette.ACCENT)
 
     private fun toast(text: String, color: Int, onTap: (() -> Unit)? = null) {
-        val v = label(text, 12.5f, Palette.TEXT).apply {
-            background = rounded(Palette.PANEL, 14f)
-            setPadding(dpi(16f), dpi(10f), dpi(16f), dpi(10f))
-            val dot = android.graphics.drawable.GradientDrawable().apply { setColor(color); setSize(dpi(8f), dpi(8f)) }
-            setCompoundDrawablesWithIntrinsicBounds(dot, null, null, null)
-            compoundDrawablePadding = dpi(8f)
-            alpha = 0f
-            if (onTap != null) setOnClickListener { onTap() }
+        addHistory(text, color)
+        toastText = text; toastColor = color; toastUntil = SystemClock.uptimeMillis() + 4200
+        updateBanner()
+        handler.postDelayed({ updateBanner() }, 4300)
+    }
+
+    private fun addHistory(text: String, color: Int) {
+        history.add(Hist(text, color, if (::world.isInitialized) world.tick else 0L))
+        while (history.size > 80) history.removeAt(0)
+    }
+
+    private class MaxHeightScroll(ctx: Context, private val maxPx: Int) : ScrollView(ctx) {
+        override fun onMeasure(w: Int, h: Int) = super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(maxPx, View.MeasureSpec.AT_MOST))
+    }
+
+    private fun toggleDrop() {
+        if (dropPanel.visibility == View.VISIBLE) { dropPanel.visibility = View.GONE }
+        else { dropPanel.visibility = View.VISIBLE; rebuildDrop() }
+        updateBanner()
+    }
+
+    private fun updateBanner() {
+        if (!::banner.isInitialized) return
+        val showToast = toastText != null && SystemClock.uptimeMillis() < toastUntil
+        val cur = curAlerts.firstOrNull()
+        val ink = 0xFF15181C.toInt()
+        val text: String; val fill: Int; val textCol: Int
+        if (showToast) { text = toastText!!; fill = toastColor; textCol = ink }
+        else if (cur != null) { text = cur.text; fill = cur.color; textCol = ink }
+        else { text = "All quiet"; fill = Palette.PANEL; textCol = Palette.TEXT_DIM }
+        val extra = curAlerts.size - (if (!showToast && cur != null) 1 else 0)
+        val open = dropPanel.visibility == View.VISIBLE
+        bannerText.text = text; bannerText.setTextColor(textCol)
+        bannerCount.text = (if (extra > 0) "+$extra " else "") + (if (open) "▴" else "▾")
+        bannerCount.setTextColor(textCol)
+        banner.background = rounded(fill, 14f)
+    }
+
+    private fun rebuildDrop() {
+        dropList.removeAllViews()
+        fun row(text: String, color: Int, dim: Boolean, tick: Long, act: (() -> Unit)?) {
+            val stamp = if (tick > 0) "Day ${tick / TICKS_PER_DAY + 1} · ${timeString(tick)}   " else ""
+            val v = label(stamp + text, 12.5f, if (dim) Palette.TEXT_DIM else Palette.TEXT).apply {
+                setPadding(dpi(4f), dpi(8f), dpi(4f), dpi(8f))
+                val dot = android.graphics.drawable.GradientDrawable().apply { setColor(color); setSize(dpi(8f), dpi(8f)) }
+                setCompoundDrawablesWithIntrinsicBounds(dot, null, null, null)
+                compoundDrawablePadding = dpi(8f)
+                if (act != null) setOnClickListener { act() }
+            }
+            dropList.addView(v, lp(MATCH, WRAP))
         }
-        toastCol.addView(v, lp(WRAP, WRAP).apply { bottomMargin = dpi(4f) })
-        while (toastCol.childCount > 3) toastCol.removeViewAt(0)
-        v.animate().alpha(1f).setDuration(180).start()
-        handler.postDelayed({ v.animate().alpha(0f).setDuration(300).withEndAction { toastCol.removeView(v) }.start() }, 4200)
+        if (curAlerts.isNotEmpty()) {
+            dropList.addView(label("NOW", 10.5f, Palette.TEXT_DIM, true), lp(WRAP, WRAP).apply { bottomMargin = dpi(2f) })
+            for (a in curAlerts) row(a.text, a.color, false, 0L) { dropPanel.visibility = View.GONE; updateBanner(); a.act() }
+        }
+        if (history.isNotEmpty()) {
+            dropList.addView(label("EARLIER", 10.5f, Palette.TEXT_DIM, true), lp(WRAP, WRAP).apply { topMargin = dpi(8f); bottomMargin = dpi(2f) })
+            for (h in history.asReversed()) row(h.text, h.color, true, h.tick, null)
+        }
+        if (curAlerts.isEmpty() && history.isEmpty()) dropList.addView(label("Nothing to report.", 12.5f, Palette.TEXT_DIM), lp(WRAP, WRAP))
+    }
+
+    private fun clearNotifications() {
+        history.clear()
+        Notices.list(world).clear()
+        muted.addAll(prevAlertTexts)
+        toastText = null
+        alertSig = ""
+        refreshAlerts()
+        if (dropPanel.visibility == View.VISIBLE) rebuildDrop()
     }
 
     private fun select(p: Person?) {
@@ -1068,7 +1162,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
             world.person(world.procedures.first().patient)?.let { select(it); tab = Tab.HEALTH; rebuildTabs(); setSheetOpen(true) }
         })
         // Things that have happened: fights, fires, births, deaths, the wounded, shortages. Tap to go there.
-        for (n in Notices.active(world).takeLast(8).reversed().take(5)) {
+        for (n in Notices.active(world).reversed()) {
             val col = when (n.kind) {
                 NoticeKind.FIGHT, NoticeKind.FIRE, NoticeKind.DEATH, NoticeKind.WOUND -> Palette.BAD
                 NoticeKind.BIRTH -> Palette.GOOD
@@ -1083,18 +1177,17 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
                 alertSig = ""
             })
         }
-        val sig = alerts.joinToString("|") { it.text }
+        val texts = alerts.map { it.text }.toSet()
+        for (al in alerts) if (al.text !in prevAlertTexts) addHistory(al.text, al.color)
+        prevAlertTexts = texts
+        muted.retainAll(texts)
+        val shown = alerts.filter { it.text !in muted }.sortedBy { if (it.color == Palette.BAD) 0 else 1 }
+        val sig = shown.joinToString("|") { it.text }
         if (sig == alertSig) return
         alertSig = sig
-        alertRow.removeAllViews()
-        for (a in alerts) {
-            val v = label(a.text, 12f, 0xFF15181C.toInt(), true).apply {
-                background = rounded(a.color, 14f)
-                setPadding(dpi(14f), dpi(8f), dpi(14f), dpi(8f))
-                setOnClickListener { a.act() }
-            }
-            alertRow.addView(v, lp(WRAP, WRAP).apply { rightMargin = dpi(6f); topMargin = dpi(6f) })
-        }
+        curAlerts = shown
+        updateBanner()
+        if (dropPanel.visibility == View.VISIBLE) rebuildDrop()
     }
 
     private fun refreshSheet(force: Boolean) {
