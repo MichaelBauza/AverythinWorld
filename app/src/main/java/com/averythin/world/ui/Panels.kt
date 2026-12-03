@@ -86,6 +86,8 @@ fun describeTile(w: World, i: Int): TileInfo {
                 if (mw > 0) "$mw wood" else null, if (ms > 0) "$ms stone" else null).joinToString(" + ") else " · materials ready"))
             if (mw > w.wood || ms > w.stone) lines.add("Not enough in storage yet. Chop trees or mine boulders.")
             lines.add(bp.desc)
+            if (t.urgent) lines.add("Top priority: someone is on their way.")
+            actions.add(TileAction("Build now", Icon.CHECK) { w.prioritizeBuild(i) })
             actions.add(TileAction("Cancel plan", Icon.CANCEL) { w.cancelBlueprint(i) })
         }
         s != null -> {

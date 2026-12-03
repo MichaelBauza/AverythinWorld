@@ -157,6 +157,7 @@ class World(val seed: Long) : Serializable {
     @Transient var hotAt = 0L
     var rainedToday = false
     var spoiledToday = 0
+    var lastGasLog = 0L
     var festival: Party? = null
     var weddingList: ArrayList<WeddingPlan>? = null
     var festivalHistory: ArrayList<FestivalRecord>? = null
@@ -256,6 +257,7 @@ class World(val seed: Long) : Serializable {
         if (roomsDirty) rebuildRooms()
         if (tick % 10 == 0L) {
             Atmosphere.step(this)
+            if (tick % 30 == 0L) Smell.step(this)
             for (p in people) {
                 p.body.recompute()
                 p.insul = Gear.insulation(this, p)

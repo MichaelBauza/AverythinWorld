@@ -93,6 +93,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     override var followId = -1
     override var viewLevel = 0
     override var showRoofs = false
+    override var showGas = false
     override val gameSpeed: Int get() = speed
     override var pixelArt = true
     override var frameAlpha = 0f
@@ -109,6 +110,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     private lateinit var speedCtl: SpeedControl
     private lateinit var levelBox: LinearLayout
     private lateinit var roofBtn: IconButton
+    private lateinit var gasBtn: IconButton
     private lateinit var levelLabel: TextView
     private lateinit var levelSub: TextView
     private lateinit var banner: LinearLayout
@@ -401,8 +403,18 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
             gravity = Gravity.CENTER; background = rounded(0x55101418, 14f)
             setPadding(dpi(1f), dpi(1f), dpi(1f), dpi(1f)); addView(roofBtn)
         }
+        showGas = prefs.getBoolean("gas", false)
+        gasBtn = IconButton(this, Icon.AIR, "", false, 24f).apply {
+            tint = Palette.TEXT_DIM
+            setOnClickListener { showGas = !showGas; prefs.edit().putBoolean("gas", showGas).apply(); updateRoofUi(); game.invalidate() }
+        }
+        val gasBox = LinearLayout(this).apply {
+            gravity = Gravity.CENTER; background = rounded(0x55101418, 14f)
+            setPadding(dpi(1f), dpi(1f), dpi(1f), dpi(1f)); addView(gasBtn)
+        }
         updateRoofUi()
         val levelCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        levelCol.addView(gasBox, lp(WRAP, WRAP).apply { bottomMargin = dpi(5f) })
         levelCol.addView(roofBox, lp(WRAP, WRAP).apply { bottomMargin = dpi(5f) })
         levelCol.addView(levelBox, lp(WRAP, WRAP))
         root.addView(levelCol, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.END or Gravity.BOTTOM).apply { rightMargin = dpi(6f); bottomMargin = dpi(86f) })
@@ -816,6 +828,11 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         roofBtn.tint = if (showRoofs) Palette.ACCENT else Palette.TEXT_DIM
         (roofBtn.parent as? View)?.alpha = if (showRoofs) 0.9f else 0.55f
         roofBtn.invalidate()
+        if (this::gasBtn.isInitialized) {
+            gasBtn.tint = if (showGas) Palette.ACCENT else Palette.TEXT_DIM
+            (gasBtn.parent as? View)?.alpha = if (showGas) 0.9f else 0.55f
+            gasBtn.invalidate()
+        }
     }
 
     private fun updateLevelUi() {

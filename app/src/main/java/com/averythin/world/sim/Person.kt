@@ -197,6 +197,7 @@ class Person(
     var lastDose = 0L
     var liverStress = 0f
     var co = 0f                       // carbon monoxide in the blood, 0..1
+    var smellTicks: LongArray? = null  // when each kind of smell was last remarked on
     var chokeTicks = 0                // consecutive checks spent at the edge of suffocation
     var smokeLoad = 0f                // lifetime smoke taken into the lungs, fading very slowly
     var lungStress = 0f

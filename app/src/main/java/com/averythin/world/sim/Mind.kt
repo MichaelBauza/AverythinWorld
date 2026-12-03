@@ -247,7 +247,12 @@ enum class MemoryKind(
     ADOPTED_CHILD("Took in {what}", "{what} is mine to look after now.", 12f, Emotion.JOY, 240f, 2),
     WAS_ADOPTED("Taken in by {who}", "{who} took me in. I am not alone.", 10f, Emotion.JOY, 200f, 1, 15f, true),
     CHOKED("Choked on smoke", "I could not breathe in there.", -12f, Emotion.FEAR, 30f, 1),
-    FIRE_FRIGHT("Ran from a fire", "That fire was too close.", -5f, Emotion.FEAR, 8f, 1);
+    FIRE_FRIGHT("Ran from a fire", "That fire was too close.", -5f, Emotion.FEAR, 8f, 1),
+    SMELLED_GAS("Smelled firedamp", "That sour gas smell means danger.", -5f, Emotion.FEAR, 10f, 1),
+    SMELLED_DEATH("Smelled death", "I could smell something dead.", -7f, Emotion.SADNESS, 14f, 1),
+    SMELLED_ROT("Smelled rot", "Something around here is rotting.", -3f, Emotion.STRESS, 6f, 1),
+    SMELLED_FOOD("Smelled a good meal", "Something smelled wonderful.", 4f, Emotion.JOY, 4f, 1),
+    SMELLED_BAD_FOOD("Smelled burnt food", "Someone burnt the food.", -2f, Emotion.STRESS, 4f, 1);
 
     fun fill(s: String, who: String, what: String): String = s.replace("{who}", who).replace("{what}", what)
 }

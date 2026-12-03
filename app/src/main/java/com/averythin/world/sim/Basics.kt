@@ -157,6 +157,7 @@ class Tile(var terrain: Terrain) : Serializable {
     var zoneOwn: Int = 0            // room zone: assigned person id + 1
     var zoneFam: String? = null     // room zone: assigned family (last name)
     var corpse: Int = 0
+    var urgent: Boolean = false     // a planned build the player has put first
     val grimy: Boolean get() = filth > 0.01f || gore > 0.01f || wet > 0.01f || fire > 0
 
     val passable: Boolean get() {

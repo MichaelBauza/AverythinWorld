@@ -108,6 +108,7 @@ interface GameHost {
     val gameSpeed: Int
     val pixelArt: Boolean
     val showRoofs: Boolean
+    val showGas: Boolean
     val frameAlpha: Float
     fun onLevelChanged()
     fun onFloodRisk(tiles: List<Int>, designation: Designation)
@@ -1299,14 +1300,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                 for (k in 0 until 5) { val yy = cy - h * 0.8f + k * h * 0.4f; c.drawRect(cx - h * 0.5f, yy, cx + h * 0.5f, yy + h * 0.1f, paint) }
                 Icons.draw(c, if (up) Icon.LEVEL_UP else Icon.LEVEL_DOWN, cx + h * 0.0f, cy, ts * 0.38f, 0xCCFFFFFF.toInt())
             }
-            Structure.CHIMNEY -> {
-                val top = w.tiles[i].link >= 0 && iz(w.tiles[i].link) < iz(i)
-                paint.color = 0xFF6C6A66.toInt(); c.drawRect(cx - h * 0.8f, cy - h * 0.8f, cx + h * 0.8f, cy + h * 0.8f, paint)
-                paint.color = 0xFF8D8A84.toInt(); c.drawRect(cx - h * 0.62f, cy - h * 0.62f, cx + h * 0.62f, cy + h * 0.62f, paint)
-                paint.color = if (top) 0xFF1E1C1A.toInt() else 0xFF2B2927.toInt(); c.drawRect(cx - h * 0.38f, cy - h * 0.38f, cx + h * 0.38f, cy + h * 0.38f, paint)
-                paint.color = 0xFF55524D.toInt(); c.drawRect(cx - h * 0.8f, cy - h * 0.8f, cx + h * 0.8f, cy - h * 0.62f, paint)
-                if (top && (w.airField?.smoke?.get(i) ?: 0f) > 0.03f) drawPuffs(c, cx, cy, ts, now, i, 0.8f)
-            }
+            Structure.CHIMNEY -> drawChimney(c, w, i, cx, cy, ts, now)
             Structure.CRATE -> { if (!ThingArt.draw(c, pa, paint, "CRATE", cx, cy, ts * 0.85f)) Icons.draw(c, Icon.forStructure(s), cx, cy, ts * 0.95f, Color.WHITE) }
             Structure.BED -> {
                 val owner = w.person(w.tiles[i].owner)
@@ -1401,6 +1395,57 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             d.drawRoundRect(rect, ts * 0.1f, ts * 0.1f, paint)
             text.color = Color.WHITE
             d.drawText("$n", cx + ts * 0.43f - tw / 2f, cy + ts * 0.38f, text)
+        }
+    }
+
+    /** A stone chimney: courses of grey stone laid in mortar. The top tile shows the capped, sooty flue; the lower one the stack through the room. */
+    private fun drawChimney(c: Canvas, w: World, i: Int, cx: Float, cy: Float, ts: Float, now: Long) {
+        val l = cx - ts / 2f; val tp = cy - ts / 2f
+        val np = pa.grid(ts)
+        val link = w.tiles[i].link
+        val top = link >= 0 && iz(link) < iz(i)
+        // Mortar, then the stones on top of it.
+        pa.px(c, l, tp, 0, 0, 0xFF4B4944.toInt(), np, np)
+        var gy = 1; var row = 0
+        val rh = 3
+        while (gy < np - 1) {
+            val h = min(rh, np - 1 - gy)
+            var bx = 1 - (if (row % 2 == 0) 0 else 2)
+            var k = 0
+            while (bx < np - 1) {
+                val x0 = max(1, bx); val x1 = min(np - 1, bx + 5)
+                if (x1 - x0 > 1) {
+                    val f = 0.82f + 0.3f * ((pa.hs(i * 31 + row * 17 + k * 7) % 7) / 7f)
+                    pa.px(c, l, tp, x0, gy, pa.shade(0xFF8E8B84.toInt(), f), x1 - x0 - 1, max(1, h - 1))
+                    pa.px(c, l, tp, x0, gy, pa.shade(0xFFB5B2AA.toInt(), f), x1 - x0 - 1, 1)
+                }
+                bx += 5; k++
+            }
+            gy += rh; row++
+        }
+        if (top) {
+            // A capping slab round a dark, sooty flue.
+            val r = max(2, np / 5)
+            pa.px(c, l, tp, 1, 1, 0xFFA7A49C.toInt(), np - 2, 2)
+            pa.px(c, l, tp, 1, np - 3, 0xFF6F6C66.toInt(), np - 2, 2)
+            pa.px(c, l, tp, 1, 1, 0xFF9B988F.toInt(), 2, np - 2)
+            pa.px(c, l, tp, np - 3, 1, 0xFF6F6C66.toInt(), 2, np - 2)
+            pa.px(c, l, tp, r + 1, r + 1, 0xFF2A2825.toInt(), np - 2 * r - 2, np - 2 * r - 2)
+            pa.px(c, l, tp, r + 2, r + 2, 0xFF121110.toInt(), np - 2 * r - 4, np - 2 * r - 4)
+            pa.px(c, l, tp, r + 1, r + 1, 0xFF4A4743.toInt(), np - 2 * r - 2, 1)
+            if ((w.airField?.smoke?.get(i) ?: 0f) > 0.02f) drawPuffs(c, cx, cy, ts, now, i, 0.9f)
+        } else {
+            // The stack through the room: a lighter top edge and a dark fireplace mouth at the foot.
+            pa.px(c, l, tp, 0, 0, 0xFFC4C1B8.toInt(), np, 1)
+            pa.px(c, l, tp, 0, 0, 0xFFB0ADA5.toInt(), 1, np)
+            pa.px(c, l, tp, np - 1, 0, 0xFF3A3834.toInt(), 1, np)
+            pa.px(c, l, tp, 0, np - 1, 0xFF3A3834.toInt(), np, 1)
+            val mw = max(4, np / 2); val mx = (np - mw) / 2; val mh = max(3, np / 3)
+            pa.px(c, l, tp, mx - 1, np - 1 - mh - 1, 0xFF3A3834.toInt(), mw + 2, mh + 1)
+            pa.px(c, l, tp, mx, np - 1 - mh, 0xFF161412.toInt(), mw, mh)
+            pa.px(c, l, tp, mx + 1, np - 2 - mh, 0xFF161412.toInt(), mw - 2, 1)
+            val s = w.airField?.smoke?.get(i) ?: 0f
+            if (s > 0.03f) pa.px(c, l, tp, mx, np - 1 - mh, (min(120, (s * 200f).toInt()) shl 24) or 0x888888, mw, mh)
         }
     }
 
@@ -1715,7 +1760,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         return -1
     }
 
-    /** Smoke (grey), thin air (blue-violet) and firedamp (sickly green) tint the tiles they fill. */
+    /** Smoke (grey) tints the tiles it fills; thin air (blue-violet) and firedamp (sickly green) show only in the air view. */
     private fun drawAir(c: Canvas, w: World, lv: Int, ts: Float) {
         val a = w.airField ?: return
         val base = (lv + GROUND) * LEVEL_TILES
@@ -1731,9 +1776,12 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                 c.drawRect(l, tp, l + ts + 1f, tp + ts + 1f, paint)
             }
         }
-        tint(a.low, 0x5A4FD0, 0.55f, 0.05f, 0.42f)
+        // Smoke always shows. Thin air and firedamp are invisible unless the air view is switched on: people can only smell them.
+        if (host.showGas) {
+            tint(a.low, 0x5A4FD0, 0.55f, 0.05f, 0.42f)
+            tint(a.damp, 0x9ACD32, 0.9f, 0.02f, 0.5f)
+        }
         tint(a.smoke, 0x3A3A3E, 0.6f, 0.03f, 0.78f)
-        tint(a.damp, 0x9ACD32, 0.9f, 0.02f, 0.5f)
     }
 
     private fun drawRoofs(c: Canvas, w: World, x0: Int, y0: Int, x1: Int, y1: Int, ts: Float) {

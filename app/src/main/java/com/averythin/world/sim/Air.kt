@@ -258,6 +258,15 @@ object Atmosphere {
 
     // ------------------------------------------------------------ people breathe
 
+    /** Air nobody should walk into: thick smoke, gas, thin air or flames. */
+    fun foul(w: World, i: Int): Boolean {
+        val a = w.airField ?: return w.tiles[i].fire > 0
+        if (w.tiles[i].fire > 0) return true
+        if ((a.smoke[i] ?: 0f) > 0.12f || (a.damp[i] ?: 0f) > 0.03f) return true
+        val l = a.low[i] ?: 0f
+        return l > 0.16f
+    }
+
     /** How the air here feels, for the screen. */
     fun feel(w: World, i: Int): String? {
         val s = smokeAt(w, i); val m = dampAt(w, i); val o = breathable(w, i)
@@ -345,14 +354,26 @@ object Atmosphere {
         p.remember(w, MemoryKind.FIRE_FRIGHT)
     }
 
+    /** A place with clean air well clear of trouble: outdoors if possible. */
+    private fun good(w: World, i: Int): Boolean {
+        if (!safe(w, i)) return false
+        if (sky(w, i, w.tiles[i])) return true
+        return breathable(w, i) > 0.97f && smokeAt(w, i) < 0.01f
+    }
+
     private fun safeSpot(w: World, p: Person): Int? {
         val start = p.tile
         val seen = HashSet<Int>(); seen.add(start)
         val queue = ArrayDeque<Int>(); queue.add(start)
         var steps = 0
-        while (queue.isNotEmpty() && steps < 900) {
+        var fallback = -1
+        val goods = ArrayList<Int>()
+        while (queue.isNotEmpty() && steps < 3000) {
             val i = queue.removeFirst(); steps++
-            if (i != start && safe(w, i) && w.tiles[i].passable) return i
+            if (i != start && w.tiles[i].passable) {
+                if (good(w, i)) { goods.add(i); if (goods.size >= 6) break }
+                else if (fallback < 0 && safe(w, i)) fallback = i
+            }
             val x = ix(i); val y = iy(i)
             val t = w.tiles[i]
             val next = ArrayList<Int>(5)
@@ -361,12 +382,15 @@ object Atmosphere {
             for (j in next) {
                 if (j in seen) continue
                 val n = w.tiles[j]
-                if (!n.passable && n.structure != Structure.DOOR) continue
+                if (!n.passable && !(n.structure == Structure.DOOR && n.doorMode != 1)) continue
                 if (n.fire > 0) continue
                 seen.add(j); queue.add(j)
             }
+            // Once a clean spot is in reach, stop looking far beyond it.
+            if (goods.isNotEmpty() && steps > 400) break
         }
-        return null
+        if (goods.isNotEmpty()) return goods[w.rng.nextInt(goods.size)]
+        return if (fallback >= 0) fallback else null
     }
 }
 

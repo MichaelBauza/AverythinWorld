@@ -196,6 +196,7 @@ fun World.cancelBlueprint(i: Int) {
     val t = tiles[i]
     if (t.blueprint == null) return
     t.blueprint = null
+    t.urgent = false
     t.buildProgress = 0f
     refundMaterials(i)
     if (t.reservedBy >= 0) person(t.reservedBy)?.let { if (it.action?.target == i) cancelAction(it) }
@@ -221,6 +222,7 @@ fun World.completeBlueprint(i: Int, builder: Person? = null) {
         t.builtYear = year
     }
     t.blueprint = null
+    t.urgent = false
     t.buildProgress = 0f
     t.matWood = 0; t.matStone = 0
     if (s.blocks) {
@@ -425,4 +427,34 @@ fun World.setDoorMode(i: Int, mode: Int) {
         val path = p.path ?: continue
         if (i in path) { p.path = null; if (p.action != null) cancelAction(p) }
     }
+}
+
+
+/** Put a planned build first: the nearest free adult drops what they are doing and goes to build it now. Returns who, or null. */
+fun World.prioritizeBuild(i: Int): Person? {
+    val t = tiles[i]
+    if (t.blueprint == null) return null
+    t.urgent = true
+    var best: Person? = null; var bestD = Float.MAX_VALUE
+    for (p in people) {
+        if (p.body.dead || p.body.downed || p.age < 14 || p.carriedBy != 0) continue
+        val ty = p.action?.type
+        if (ty == ActionType.FIGHT || ty == ActionType.FIGHT_BEAST || ty == ActionType.BEING_TREATED || ty == ActionType.EVACUATE || ty == ActionType.LABOUR || ty == ActionType.DETAINED) continue
+        var d = dist(p.tile, i) + 8f * abs(iz(i) - p.z)
+        if (ty == ActionType.BUILD && p.action?.target == i) d -= 100f
+        if (p.asleep) d += 25f
+        if (ty != null && ty != ActionType.BUILD && ty != ActionType.IDLE && ty != ActionType.WANDER) d += 6f
+        d -= p.skill(Skill.CONSTRUCTION).level * 0.5f
+        if (d < bestD) { bestD = d; best = p }
+    }
+    val p = best ?: return null
+    if (p.action?.type == ActionType.BUILD && p.action?.target == i) return p
+    cancelAction(p)
+    if (p.asleep) { p.asleep = false; p.remember(this, MemoryKind.WOKEN_UP) }
+    p.order = null
+    p.path = null
+    p.action = Action(ActionType.BUILD, i, ordered = true)
+    p.say(this, "Right away!")
+    log("${p.name} drops everything to build the ${t.blueprint?.label?.lowercase() ?: "plan"}.")
+    return p
 }

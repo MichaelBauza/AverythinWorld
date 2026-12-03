@@ -495,7 +495,8 @@ object Ai {
 
     private fun sleepSpot(world: World, p: Person): Int {
         val bed = world.claimBed(p)
-        if (bed >= 0 && world.dist(bed, p.tile) < 45f && !p.failedTargets.containsKey(bed)) return bed
+        if (bed >= 0 && world.dist(bed, p.tile) < 45f && !p.failedTargets.containsKey(bed) && !Atmosphere.foul(world, bed)) return bed
+        if (Atmosphere.foul(world, p.tile)) return freeSpotAround(world, world.campX, world.campY, 1.4f, 3.6f, p)
         return if (world.fireLit && world.distToFire(p.x, p.y) < 30f) freeSpotAround(world, world.campX, world.campY, 1.4f, 3.6f, p) else p.tile
     }
 
@@ -605,6 +606,7 @@ object Ai {
                 t.crop == null && t.carcass == null && t.thing < 0 && t.terrain != Terrain.SAND && !t.grimy && t.corpse == 0) continue
             if (t.reservedBy >= 0 && t.reservedBy != p.id) continue
             if (p.failedTargets.containsKey(i)) continue
+            if (Atmosphere.foul(world, i) && t.fire <= 0) continue
             val dCamp = hypot((ix(i) - world.campX).toFloat(), (iy(i) - world.campY).toFloat())
             val type: ActionType = when {
                 t.blueprint != null -> {
@@ -667,6 +669,7 @@ object Ai {
                 }
                 ActionType.BUILD -> {
                     sc += 6f
+                    if (t.urgent) sc += 400f
                     if (p.activeAmbition(AmbitionKind.OWN_ROOM) != null && t.blueprint == Structure.BED) sc += 10f
                 }
                 ActionType.COOK -> sc += if (world.meals == 0) 15f else 5f
