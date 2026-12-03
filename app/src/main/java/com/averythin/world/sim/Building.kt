@@ -170,7 +170,7 @@ fun World.canPlace(i: Int, s: Structure): String? {
     if (t.crop != null) return "That is a farm plot"
     if (s.isFloor) return if (t.floored) "Already has a floor" else null
     if (t.structure != null) return "Something is already built here"
-    if (s.blocks && (t.itemCount > 0 || t.thing >= 0)) return "Items are in the way"
+    if ((s.blocks || s == Structure.CRATE) && (t.itemCount > 0 || t.thing >= 0)) return "Items are in the way"
     return null
 }
 
@@ -213,6 +213,7 @@ fun World.completeBlueprint(i: Int, builder: Person? = null) {
     if (s == Structure.STAIRS || s == Structure.LADDER) {
         completeLink(i, s, builder)
     } else if (s.isFloor) t.floored = true else t.structure = s
+    if (s == Structure.CRATE) t.stockpile = true
     if (!s.isFloor && s != Structure.STAIRS && s != Structure.LADDER) {
         t.builtBy = builder?.fullName ?: ""
         t.builtById = builder?.id ?: -1
@@ -241,6 +242,14 @@ fun World.deconstruct(i: Int) {
         val l = t.link
         t.link = -1
         if (l >= 0) { tiles[l].link = -1; if (tiles[l].structure == s) tiles[l].structure = null }
+    }
+    if (s == Structure.CRATE) {
+        // Whatever was stored in the box is left lying about.
+        t.structure = null
+        t.stockpile = false
+        val inside = things.values.filter { it.tile == i && it.owner < 0 }
+        t.thing = -1
+        for (th in inside) dropThingNear(th, i)
     }
     if (s != null) {
         t.structure = null
@@ -326,6 +335,7 @@ private fun World.scoreRoom(room: Room) {
             Structure.STOOL -> room.stools++
             else -> if (t.structure?.isBench == true) room.benches++
         }
+        if (t.structure != Structure.STOOL && seatAt(i) > 0f) room.stools++
         t.structure?.let { beauty += it.beauty * (0.6f + 0.8f * t.builtQuality) }
         thing(t.thing)?.let { th -> if (th.placed) beauty += th.kind.beauty * (0.5f + th.quality) else if (!t.stockpile) clutter++ }
         if (t.itemCount > 0 && !t.stockpile) clutter++
@@ -399,7 +409,7 @@ fun World.tableSeat(from: Int, range: Float, p: Person): Int {
         for (n in neighbours(i)) {
             val t = tiles[n]
             if (!t.passable || people.any { it !== p && (it.tile == n || it.action?.aux == n) }) continue
-            val d = d0 + (if (t.structure == Structure.STOOL) -2f else 0f)
+            val d = d0 + (if (seatAt(n) > 0f) -2f else 0f)
             if (d < bestD) { bestD = d; best = n }
         }
     }

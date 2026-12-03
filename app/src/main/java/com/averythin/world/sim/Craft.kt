@@ -17,7 +17,8 @@ class Recipe(
     val outN: Int = 0,
     val thing: ThingKind? = null,
     val blurb: String = "",
-    val tech: Tech? = null
+    val tech: Tech? = null,
+    val royal: Boolean = false          // only worth making under a monarchy
 ) {
     val isThing: Boolean get() = thing != null
     fun inputText(): String = inputs.joinToString(" + ") { "${it.second} ${it.first.label}" }
@@ -96,6 +97,18 @@ object Recipes {
             blurb = "A hide stretched over a hollow log. Loud, and good for a gathering."),
         Recipe("lute", "Craft a lute", Structure.WORKBENCH, listOf(CarryKind.WOOD to 4, CarryKind.FIBRE to 2), Skill.CARPENTRY, 3, 220, thing = ThingKind.LUTE,
             blurb = "Strung with twisted flax. Needs a practised hand."),
+        Recipe("chair_wood", "Carve an oak chair", Structure.WORKBENCH, listOf(CarryKind.WOOD to 3), Skill.CARPENTRY, 0, 90, thing = ThingKind.CHAIR_WOOD,
+            blurb = "A plain, comfortable wooden chair."),
+        Recipe("chair_stone", "Chisel a stone chair", Structure.WORKBENCH, listOf(CarryKind.STONE to 4), Skill.CARPENTRY, 2, 150, thing = ThingKind.CHAIR_STONE,
+            blurb = "Heavy and handsome, but hard to sit on."),
+        Recipe("chair_iron", "Forge an iron chair", Structure.FORGE, listOf(CarryKind.IRON to 2), Skill.SMITHING, 2, 160, thing = ThingKind.CHAIR_IRON,
+            blurb = "A sturdy chair of wrought iron."),
+        Recipe("throne_wood", "Carve an oak throne", Structure.WORKBENCH, listOf(CarryKind.WOOD to 8, CarryKind.CLOTH to 2), Skill.CARPENTRY, 3, 260, thing = ThingKind.THRONE_WOOD, royal = true,
+            blurb = "A high-backed seat with a cushion, fit for a king or queen."),
+        Recipe("throne_stone", "Chisel a stone throne", Structure.WORKBENCH, listOf(CarryKind.STONE to 10, CarryKind.CLOTH to 2), Skill.CARPENTRY, 4, 320, thing = ThingKind.THRONE_STONE, royal = true,
+            blurb = "A great carved seat that will outlast the dynasty."),
+        Recipe("throne_iron", "Forge an iron throne", Structure.FORGE, listOf(CarryKind.IRON to 5, CarryKind.CLOTH to 2), Skill.SMITHING, 4, 340, thing = ThingKind.THRONE_IRON, royal = true,
+            blurb = "A grim, magnificent seat of forged iron."),
         Recipe("tan", "Tan hides", Structure.TANNING_RACK, listOf(CarryKind.HIDE to 2), Skill.TAILORING, 0, 120, CarryKind.LEATHER, 2,
             blurb = "Scrape, soak and cure raw hides into leather."),
         Recipe("cure_fur", "Cure pelts", Structure.TANNING_RACK, listOf(CarryKind.PELT to 2), Skill.TAILORING, 0, 140, CarryKind.FUR, 2,
@@ -229,6 +242,14 @@ object Craft {
                 if (carp >= 1 && ppl >= 4 && world.total(CarryKind.HIDE) >= 1) want("drum", 1)
                 if (carp >= 3 && ppl >= 4 && world.total(CarryKind.FIBRE) >= 2) want("lute", 1)
             }
+        }
+        // Seats for the rooms, and a throne for a ruling king or queen.
+        val chairs = world.things.values.count { it.kind.seat > 0f && !it.kind.throne }
+        val stools = world.tiles.count { it.structure == Structure.STOOL }
+        if (benchCount(world, Structure.WORKBENCH) > 0 && world.total(CarryKind.WOOD) >= 12 && chairs + stools < world.people.size) want("chair_wood", chairs + 1)
+        if (Research.monarchy(world) && world.things.values.none { it.kind.throne } && Roles.holder(world, Role.LEADER) != null && benchCount(world, Structure.WORKBENCH) > 0 && world.total(CarryKind.CLOTH) >= 2) {
+            if (world.total(CarryKind.STONE) >= 18 && world.people.any { it.skill(Skill.CARPENTRY).level >= 4 }) want("throne_stone", 1)
+            else if (world.total(CarryKind.WOOD) >= 14 && world.people.any { it.skill(Skill.CARPENTRY).level >= 3 }) want("throne_wood", 1)
         }
         // Something nice for the rooms people live in.
         val decorHave = world.things.values.count { it.kind.cat == ThingCat.DECOR }
@@ -373,7 +394,7 @@ object Gear {
                 }
                 ThingCat.JEWELRY -> if (p.age >= 4 && worn(world, p, k.slot!!) == null)
                     v = 9f + k.beauty * 6f + 8f * max(0f, p.personality.openness) + 6f * max(0f, p.personality.extraversion)
-                ThingCat.DECOR -> {}
+                ThingCat.DECOR, ThingCat.FURNITURE -> {}
                 ThingCat.TOY -> if (p.age >= max(3, k.minAge) && Inventory.free(world, p) > 0 && Inventory.things(world, p).none { it.kind.cat == ThingCat.TOY })
                     v = 7f + 6f * k.joy + (if (p.age < 13) 8f else 0f)
             }

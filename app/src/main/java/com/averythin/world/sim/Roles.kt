@@ -256,8 +256,18 @@ object Roles {
 
     // ------------------------------------------------------------ time
 
+    /** A ruling king or queen feels the lack of a throne, or the comfort of one. */
+    private fun throneWatch(w: World, b: RoleBoard) {
+        if (b.gov != Government.MONARCHY) return
+        val ruler = holder(w, Role.LEADER) ?: return
+        if (ruler.body.dead) return
+        val has = w.things.values.any { it.kind.throne && it.placed }
+        ruler.remember(w, if (has) MemoryKind.ON_THRONE else MemoryKind.NO_THRONE)
+    }
+
     fun hourly(w: World) {
         val b = w.board ?: return
+        if (w.tick % TICKS_PER_DAY == (TICKS_PER_DAY / 2).toLong()) throneWatch(w, b)
         // Dead holders leave their posts.
         for (r in Role.values()) {
             val id = b.holder[r.ordinal]

@@ -55,7 +55,10 @@ object Research {
     /** Does something need researching, and is there a table to do it at? */
     fun wanted(w: World): Boolean = current(w) != null
 
-    fun unlocked(w: World, r: Recipe): Boolean = r.tech == null || has(w, r.tech)
+    fun unlocked(w: World, r: Recipe): Boolean = (r.tech == null || has(w, r.tech)) && (!r.royal || monarchy(w))
+
+    /** True while the colony is ruled by a king or queen. */
+    fun monarchy(w: World): Boolean = w.board?.gov == Government.MONARCHY
 
     fun allows(w: World, s: Structure): Boolean = when (s) {
         Structure.DRUG_STATION -> has(w, Tech.PHARMACY)

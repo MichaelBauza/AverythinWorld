@@ -22,6 +22,8 @@ import com.averythin.world.sim.animalAt
 import com.averythin.world.sim.Feature
 import com.averythin.world.sim.Person
 import com.averythin.world.sim.Structure
+import com.averythin.world.sim.CRATE_CAP
+import com.averythin.world.sim.boxCount
 import com.averythin.world.sim.Crop
 import com.averythin.world.sim.setDoorMode
 import com.averythin.world.sim.Recipes
@@ -108,6 +110,7 @@ fun describeTile(w: World, i: Int): TileInfo {
                 if (m != 2) actions.add(TileAction("Hold open", Icon.CHECK) { w.setDoorMode(i, 2) })
             }
             if (s == Structure.BED) lines.add(w.person(t.owner)?.let { "Belongs to ${it.name}." } ?: "Not claimed yet.")
+            if (s == Structure.CRATE) lines.add("Holds ${w.boxCount(i)} of $CRATE_CAP tools, clothes, weapons and toys.")
             if (t.designation == Designation.DECONSTRUCT) {
                 lines.add("Marked to be taken apart.")
                 actions.add(TileAction("Keep it", Icon.CANCEL) { t.designation = Designation.NONE })
@@ -268,6 +271,7 @@ fun thingLines(w: World, th: Thing): List<String> {
     if (th.kind.cat == ThingCat.WEAPON) out.add("Hits for ${(th.kind.power * 100).toInt()}% force" + if (th.kills > 0) " · has killed ${th.kills}" else "")
     if (th.kind.cat == ThingCat.CLOTHING) out.add("Warmth ${(th.kind.warmth * 100).toInt()}% on the ${th.kind.slot?.label?.lowercase() ?: "body"}")
     if (th.kind.cat == ThingCat.DECOR) out.add("Adds beauty to the room it stands in.")
+    if (th.kind.cat == ThingCat.FURNITURE) out.add(if (th.kind.throne) "A seat of rule: a king or queen feels better with one standing in the colony." else "A place to sit, and a little beauty for the room.")
     if (th.kind.cat == ThingCat.TOY) out.add((if (th.kind.music) "Played for fun, and the tune cheers everyone nearby." else "Played with for fun.") +
         (if (th.kind.players >= 2) " Better with company." else "") + (if (th.kind.minAge > 0) " For ages ${th.kind.minAge} and up." else ""))
     if (th.kind.armor > 0f) out.add("Turns aside about ${(th.kind.armor * 100).toInt()}% of a blow to the body it covers.")

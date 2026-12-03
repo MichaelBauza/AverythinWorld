@@ -81,6 +81,7 @@ enum class Structure(
     BED("Bed", 6, 0, 130, false, 1f, false, "A real bed. Each person claims one. Private bedrooms are best."),
     TABLE("Table", 5, 0, 110, true, 1f, false, "People enjoy eating at a table."),
     STOOL("Stool", 2, 0, 50, false, 0.4f, false, "A place to sit. Adds a little comfort to a room."),
+    CRATE("Storage box", 5, 0, 90, false, 0.2f, false, "A box that holds up to 30 tools, clothes, weapons and toys. Haulers fill it."),
     TORCH("Torch", 1, 0, 40, false, 0.2f, false, "Lights up the dark from dusk to dawn. Walls and people cast shadows against it."),
     STAIRS("Stairs", 5, 2, 120, false, 0.3f, false, "Joins this floor to the one above. Build them on a floor with open air overhead."),
     LADDER("Ladder", 3, 0, 70, false, 0f, false, "A cheap, slow way up to the floor above."),

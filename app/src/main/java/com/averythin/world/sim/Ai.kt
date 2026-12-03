@@ -508,7 +508,7 @@ object Ai {
             val t = world.tiles[i]
             if (t.room < 0 || !t.passable || world.people.any { it !== p && it.action?.target == i }) continue
             val room = world.roomAt(i)
-            var s = (if (t.structure == Structure.STOOL) 15f else 0f) + (room?.score ?: -100f)
+            var s = 15f * world.seatAt(i) + (room?.score ?: -100f)
             if (s < -50f) continue
             s -= world.dist(i, p.tile) * 0.3f
             if (s > bestS) { bestS = s; best = i }
@@ -781,7 +781,7 @@ object Ai {
                 if (a.stage == 0) { if (walkTo(world, p, a, a.target, false)) { a.stage = 1; a.duration = 90 + world.rng.nextInt(60) } }
                 else {
                     val t = world.tiles[p.tile]
-                    val bonus = (if (world.nearFire(p)) 1f else 0.6f) + (if (t.structure == Structure.STOOL) 0.25f else 0f) +
+                    val bonus = (if (world.nearFire(p)) 1f else 0.6f) + 0.25f * world.seatAt(p.tile) +
                         ((world.roomAt(p.tile)?.score ?: 0f) / 200f)
                     p.addNeed(Need.FUN, bonus / 280f)
                     if (++a.timer >= a.duration) p.action = null
@@ -1108,7 +1108,7 @@ object Ai {
         val goal = if (toCamp) world.campTile() else a.aux
         if (!walkTo(world, p, a, goal, toCamp)) return
         if (toCamp) world.dropThingNear(th, p.tile)
-        else if (world.canHoldThing(goal)) { world.tiles[goal].thing = th.id; th.tile = goal; th.owner = -1 }
+        else if (world.canHoldThing(goal)) { world.seatThing(goal, th); th.owner = -1 }
         else { a.aux = -1; p.path = null; return }
         p.carryThing = -1
         p.action = null
@@ -1567,7 +1567,7 @@ object Ai {
     /** A decoration lying about, and a good room tile to put it on. */
     private fun decorTask(world: World, p: Person): Action? {
         if (world.tick % 5L != p.id.toLong() % 5L) return null
-        val d = world.things.values.filter { it.kind.cat == ThingCat.DECOR && it.owner < 0 && it.tile >= 0 && !it.placed && world.tiles[it.tile].reservedBy < 0 }
+        val d = world.things.values.filter { (it.kind.cat == ThingCat.DECOR || it.kind.cat == ThingCat.FURNITURE) && it.owner < 0 && it.tile >= 0 && !it.placed && world.tiles[it.tile].reservedBy < 0 }
             .minByOrNull { world.dist(p.tile, it.tile) } ?: return null
         val spot = decorSpot(world, d) ?: return null
         return Action(ActionType.DECORATE, d.tile).also { it.aux = spot }

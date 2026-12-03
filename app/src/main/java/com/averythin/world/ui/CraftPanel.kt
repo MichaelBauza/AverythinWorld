@@ -165,7 +165,8 @@ class CraftPanel(private val ctx: Context, private val world: () -> World, priva
         Structure.DRUG_STATION -> Icon.LEAF
         else -> {
             val t = r.thing
-            if (t != null && t.cat == com.averythin.world.sim.ThingCat.TOY) { if (t.music) Icon.MUSIC else if (t.players >= 2 && t.minAge >= 8) Icon.GAME else Icon.TOY } else Icon.WORKBENCH
+            if (t != null && t.cat == com.averythin.world.sim.ThingCat.TOY) { if (t.music) Icon.MUSIC else if (t.players >= 2 && t.minAge >= 8) Icon.GAME else Icon.TOY }
+            else if (t != null && t.cat == com.averythin.world.sim.ThingCat.FURNITURE) Icon.STOOL else Icon.WORKBENCH
         }
     }
 
@@ -206,6 +207,7 @@ class CraftPanel(private val ctx: Context, private val world: () -> World, priva
                 if (s == Structure.DRUG_STATION) row.addView(small("Processed doses are about two and a half times as strong as the raw plant. Lacing: none available yet.", Palette.TEXT_DIM, 11.5f))
                 val techLock = r.tech?.takeIf { !Research.has(w, it) }
                 if (techLock != null) row.addView(small("Needs ${techLock.label} research first.", Palette.OK, 11.5f))
+                if (r.royal && !Research.monarchy(w)) row.addView(small("Only worth making under a monarchy.", Palette.OK, 11.5f))
                 val sk = "${r.skill.label}" + if (r.minLevel > 0) " ${r.minLevel}+" else ""
                 row.addView(small("$sk · " + (if (ok) "materials in storage" else "missing materials"), if (ok) Palette.GOOD else Palette.OK, 11.5f))
                 val btns = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }

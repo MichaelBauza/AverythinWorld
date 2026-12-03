@@ -233,7 +233,9 @@ enum class MemoryKind(
     LOST_PART("Lost {what}", "I'm missing {what}, for good.", -16f, Emotion.SADNESS, 200f, 1),
     EXILED_FRIEND("{who} was cast out", "{who} was driven out. I miss {who}.", -16f, Emotion.SADNESS, 200f, 2, 0f, true),
     EXILED_PARTNER("{who}, my partner, was cast out", "They sent {who} away. I'll never forgive this.", -34f, Emotion.ANGER, 480f, 1, 0f, true),
-    SAW_EXILE("Saw {who} driven out", "They threw {who} out. It could be me next.", -4f, Emotion.FEAR, 36f, 1, 0f, true);
+    SAW_EXILE("Saw {who} driven out", "They threw {who} out. It could be me next.", -4f, Emotion.FEAR, 36f, 1, 0f, true),
+    ON_THRONE("Rules from a throne", "I sit on a throne. This is how a ruler should live.", 8f, Emotion.JOY, 30f, 1),
+    NO_THRONE("Has no throne", "A ruler with no throne. It is a little shameful.", -3f, Emotion.STRESS, 30f, 1);
 
     fun fill(s: String, who: String, what: String): String = s.replace("{who}", who).replace("{what}", what)
 }

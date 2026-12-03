@@ -17,7 +17,7 @@ enum class Icon {
     PAUSE, PLAY, FF, FFF, WALL, STONE_WALL, DOOR, FLOOR, BED, TABLE, STOOL, TORCH, STOVE, HEARTH, ROOM, CHECK, HEART, CROSS, PERSON,
     ORE, IRON, SAND, GLASS, GRAIN, TOBACCO, FLAX, CLOTH, ALE, CIGAR, CIGARETTE,
     WORKBENCH, FORGE, KILN, LOOM, BREWERY, RACK, FIELD, SHOVEL, ITEM, ORDERS,
-    MEAT, HIDE, LEATHER, FUR, TANRACK, BOW, TOY, GAME, MUSIC, HUNT, STAIRS, LADDER, DIG_DOWN, LEVEL_UP, LEVEL_DOWN, COLONY, FLASK, LEAF, BULB;
+    MEAT, HIDE, LEATHER, FUR, TANRACK, BOW, TOY, GAME, MUSIC, HUNT, STAIRS, LADDER, DIG_DOWN, LEVEL_UP, LEVEL_DOWN, COLONY, FLASK, LEAF, BULB, CRATE;
 
     companion object {
         fun forStructure(s: Structure): Icon = when (s) {
@@ -28,6 +28,7 @@ enum class Icon {
             Structure.BED -> BED
             Structure.TABLE -> TABLE
             Structure.STOOL -> STOOL
+            Structure.CRATE -> CRATE
             Structure.TORCH -> TORCH
             Structure.STAIRS -> STAIRS
             Structure.LADDER -> LADDER
@@ -224,6 +225,11 @@ object Icons {
             Icon.TABLE -> {
                 fill(WOOD_C); r.set(X(3f), Y(6f), X(21f), Y(10f)); c.drawRoundRect(r, u, u, p)
                 stroke(WOOD_D, sw); c.drawLine(X(6f), Y(10f), X(6f), Y(19f), p); c.drawLine(X(18f), Y(10f), X(18f), Y(19f), p)
+            }
+            Icon.CRATE -> {
+                fill(WOOD_C); r.set(X(3f), Y(6f), X(21f), Y(20f)); c.drawRoundRect(r, u, u, p)
+                stroke(WOOD_D, sw); c.drawLine(X(3f), Y(11f), X(21f), Y(11f), p)
+                c.drawLine(X(8f), Y(6f), X(8f), Y(20f), p); c.drawLine(X(16f), Y(6f), X(16f), Y(20f), p)
             }
             Icon.STOOL -> {
                 fill(WOOD_C); r.set(X(6f), Y(7f), X(18f), Y(11f)); c.drawRoundRect(r, u, u, p)

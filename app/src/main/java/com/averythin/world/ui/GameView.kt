@@ -684,7 +684,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             if (shaking) canvas.restore()
             t.structure?.let { drawStructure(canvas, w, i, it, cx, cy, ts, now) }
             if (t.itemCount > 0) drawStack(canvas, t.item, t.itemCount, cx, cy, ts)
-            if (t.thing >= 0) w.things[t.thing]?.let { drawThing(canvas, it, cx, cy, ts) }
+            if (t.thing >= 0 && t.structure != Structure.CRATE) w.things[t.thing]?.let { drawThing(canvas, it, cx, cy, ts) }
             t.blueprint?.let { bp ->
                 paint.color = 0x553FA9F5
                 rect.set(cx - ts * 0.45f, cy - ts * 0.45f, cx + ts * 0.45f, cy + ts * 0.45f)
@@ -1280,6 +1280,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                 for (k in 0 until 5) { val yy = cy - h * 0.8f + k * h * 0.4f; c.drawRect(cx - h * 0.5f, yy, cx + h * 0.5f, yy + h * 0.1f, paint) }
                 Icons.draw(c, if (up) Icon.LEVEL_UP else Icon.LEVEL_DOWN, cx + h * 0.0f, cy, ts * 0.38f, 0xCCFFFFFF.toInt())
             }
+            Structure.CRATE -> { if (!ThingArt.draw(c, pa, paint, "CRATE", cx, cy, ts * 0.85f)) Icons.draw(c, Icon.forStructure(s), cx, cy, ts * 0.95f, Color.WHITE) }
             Structure.BED -> {
                 val owner = w.person(w.tiles[i].owner)
                 paint.color = 0xFF6B4A2E.toInt(); rect.set(cx - h * 0.8f, cy - h * 0.95f, cx + h * 0.8f, cy + h * 0.95f); c.drawRoundRect(rect, ts * 0.08f, ts * 0.08f, paint)
@@ -1354,8 +1355,10 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             "Excellent" -> 0xFF8EC5FF.toInt()
             else -> 0xFFFFD166.toInt()
         }
-        val ic = thingIcon(th.kind)
-        Icons.draw(c, ic, cx, cy, ts * if (th.placed) 0.62f else 0.5f, if (ic == Icon.ITEM) tint else Color.WHITE)
+        if (!ThingArt.draw(c, pa, paint, th.kind.name, cx, cy, ts * if (th.placed) 0.7f else 0.56f)) {
+            val ic = thingIcon(th.kind)
+            Icons.draw(c, ic, cx, cy, ts * if (th.placed) 0.62f else 0.5f, if (ic == Icon.ITEM) tint else Color.WHITE)
+        }
         if (th.quality >= 0.7f) { paint.color = tint; c.drawCircle(cx + ts * 0.3f, cy - ts * 0.3f, ts * 0.07f, paint) }
     }
 

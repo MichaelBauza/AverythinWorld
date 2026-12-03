@@ -7,7 +7,7 @@ import kotlin.math.min
 /** Where a piece of clothing sits on the body. */
 enum class Slot(val label: String) { HEAD("Head"), BODY("Body"), OUTER("Outer layer"), LEGS("Legs"), FEET("Feet"), ARMOUR("Armour"), HELM("Helm"), NECK("Neck"), EARS("Ears"), WRIST("Wrist") }
 
-enum class ThingCat(val label: String) { TOOL("Tool"), WEAPON("Weapon"), CLOTHING("Clothing"), DECOR("Decoration"), ARMOUR("Armour"), TOY("Toy or instrument"), JEWELRY("Jewelry") }
+enum class ThingCat(val label: String) { TOOL("Tool"), WEAPON("Weapon"), CLOTHING("Clothing"), DECOR("Decoration"), ARMOUR("Armour"), TOY("Toy or instrument"), JEWELRY("Jewelry"), FURNITURE("Furniture") }
 
 /**
  * Everything a person can make that stays a single, individual object.
@@ -32,7 +32,9 @@ enum class ThingKind(
     val joy: Float = 0f,           // how much fun an hour with it is worth
     val music: Boolean = false,    // heard by everyone nearby
     val players: Int = 1,          // 2+ means it is best with company
-    val minAge: Int = 0
+    val minAge: Int = 0,
+    val seat: Float = 0f,          // comfort of sitting on it; 0 means it is not a seat
+    val throne: Boolean = false
 ) {
     AXE("axe", "iron", ThingCat.TOOL, 22, listOf(Skill.WOODCUTTING)),
     PICKAXE("pickaxe", "iron", ThingCat.TOOL, 26, listOf(Skill.MINING)),
@@ -78,7 +80,14 @@ enum class ThingKind(
 
     MAGNIFIER("magnifying glass", "glass and iron", ThingCat.TOOL, 28, listOf(Skill.SCIENCE)),
     MICROSCOPE("microscope", "glass and iron", ThingCat.TOOL, 85, listOf(Skill.SCIENCE)),
-    MOP("mop", "wooden", ThingCat.TOOL, 10);
+    MOP("mop", "wooden", ThingCat.TOOL, 10),
+
+    CHAIR_WOOD("chair", "oak", ThingCat.FURNITURE, 14, beauty = 0.5f, seat = 1.0f),
+    CHAIR_STONE("chair", "stone", ThingCat.FURNITURE, 18, beauty = 0.7f, seat = 0.6f),
+    CHAIR_IRON("chair", "iron", ThingCat.FURNITURE, 32, beauty = 0.8f, seat = 0.8f),
+    THRONE_WOOD("throne", "oak", ThingCat.FURNITURE, 90, beauty = 2.4f, seat = 0.9f, throne = true),
+    THRONE_STONE("throne", "stone", ThingCat.FURNITURE, 130, beauty = 3.0f, seat = 0.7f, throne = true),
+    THRONE_IRON("throne", "iron", ThingCat.FURNITURE, 200, beauty = 3.6f, seat = 0.8f, throne = true);
 
     val pair: Boolean get() = this == SHOES || this == TROUSERS || this == LEATHER_BOOTS || this == EARRINGS
     val title: String get() = if (material.isEmpty()) label else "$material $label"
@@ -166,8 +175,29 @@ fun World.thingSpot(i: Int, stockOnly: Boolean = false): Int {
     return best
 }
 
+const val CRATE_CAP = 30
+
+/** How many made objects are stored in the storage box at [i]. */
+fun World.boxCount(i: Int): Int = things.values.count { it.tile == i && it.owner < 0 }
+
+/** How comfortable a seat is on tile [i]: a stool, or a chair or throne set down there. 0 if none. */
+fun World.seatAt(i: Int): Float {
+    val t = tiles[i]
+    if (t.structure == Structure.STOOL) return 1f
+    val th = thing(t.thing) ?: return 0f
+    return if (th.placed && th.kind.seat > 0f) th.kind.seat * (0.6f + 0.8f * th.effective) else 0f
+}
+
+/** Leave [th] lying on tile [j]; the tile remembers one object to show. */
+fun World.seatThing(j: Int, th: Thing) {
+    if (tiles[j].structure == Structure.CRATE) { if (tiles[j].thing < 0) tiles[j].thing = th.id }
+    else tiles[j].thing = th.id
+    th.tile = j
+}
+
 fun World.canHoldThing(i: Int): Boolean {
     val t = tiles[i]
+    if (t.structure == Structure.CRATE) return t.takesThings() && boxCount(i) < CRATE_CAP
     return t.takesThings() && t.passable && t.thing < 0 && t.itemCount == 0 && t.blueprint?.blocks != true && (t.structure == null || t.structure == Structure.STOOL)
 }
 
@@ -178,22 +208,28 @@ fun World.dropThingNear(th: Thing, i: Int) {
     for (r in 0..8) for (y in cy - r..cy + r) for (x in cx - r..cx + r) {
         if (!inMap(x, y) || max(kotlin.math.abs(x - cx), kotlin.math.abs(y - cy)) != r) continue
         val j = idx(x, y, cz)
-        if (canHoldThing(j)) { tiles[j].thing = th.id; th.tile = j; return }
+        if (canHoldThing(j)) { seatThing(j, th); return }
     }
     // Nowhere: it lies where it fell, crowding the tile.
     th.tile = i
     if (tiles[i].thing < 0) tiles[i].thing = th.id
 }
 
+/** After a thing leaves tile [i], let the tile show another one still stored there, if any. */
+fun World.reseat(i: Int, gone: Thing) {
+    if (i < 0 || tiles[i].thing != gone.id) return
+    tiles[i].thing = if (tiles[i].structure == Structure.CRATE) (things.values.firstOrNull { it !== gone && it.tile == i && it.owner < 0 }?.id ?: -1) else -1
+}
+
 fun World.pickUpThing(th: Thing, p: Person) {
-    if (th.tile >= 0 && tiles[th.tile].thing == th.id) tiles[th.tile].thing = -1
+    reseat(th.tile, th)
     th.tile = -1
     th.placed = false
     th.owner = p.id
 }
 
 fun World.destroyThing(th: Thing) {
-    if (th.tile >= 0 && tiles[th.tile].thing == th.id) tiles[th.tile].thing = -1
+    reseat(th.tile, th)
     things.remove(th.id)
     for (p in people) { p.gear.remove(th.id); if (p.carryThing == th.id) p.carryThing = -1 }
 }
