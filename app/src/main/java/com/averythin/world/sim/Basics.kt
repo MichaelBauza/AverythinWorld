@@ -228,8 +228,8 @@ enum class CarryKind(val label: String, val stackMax: Int, val value: Int = 1) {
     GRAIN("grain", 50, 2), LEAF("tobacco leaf", 40, 3), FIBRE("flax", 50, 2), CLOTH("cloth", 40, 6),
     ALE("ale", 30, 5), CIGAR("cigars", 30, 12), CIGARETTE("cigarettes", 40, 2),
     COAL("coal", 50, 2), GEM("gems", 20, 30), POPPY("poppy pods", 40, 4), LAUDANUM("laudanum", 20, 16),
-    COCA("coca leaves", 40, 4), COCAINE("cocaine", 20, 22), HEMP("hemp buds", 40, 3), HASHISH("hashish", 20, 14),
-    MEAT("raw meat", 40, 3), HIDE("hides", 30, 4), PELT("pelts", 30, 8), LEATHER("leather", 30, 8), FUR("cured fur", 30, 14)
+    MEAT("raw meat", 40, 3), HIDE("hides", 30, 4), PELT("pelts", 30, 8), LEATHER("leather", 30, 8), FUR("cured fur", 30, 14),
+    COCA("coca leaves", 40, 4), COCAINE("cocaine", 20, 22), HEMP("hemp buds", 40, 3), HASHISH("hashish", 20, 14)
 }
 
 /** What a storage plot can be told to take or refuse. */

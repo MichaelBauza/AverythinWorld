@@ -41,8 +41,6 @@ enum class ThingKind(
     KNIFE("kitchen knife", "iron", ThingCat.TOOL, 14, listOf(Skill.COOKING, Skill.TAILORING, Skill.HUNTING)),
     SCALPEL("scalpel", "iron", ThingCat.TOOL, 30, listOf(Skill.MEDICINE)),
     SCISSORS("scissors", "iron", ThingCat.TOOL, 16),
-    MAGNIFIER("magnifying glass", "glass and iron", ThingCat.TOOL, 28, listOf(Skill.SCIENCE)),
-    MICROSCOPE("microscope", "glass and iron", ThingCat.TOOL, 85, listOf(Skill.SCIENCE)),
 
     CLUB("club", "oak", ThingCat.WEAPON, 8, power = 1.5f, injury = InjuryType.CRUSH, swing = "swings a club at", strike = "clubs"),
     DAGGER("dagger", "iron", ThingCat.WEAPON, 20, power = 1.5f, injury = InjuryType.STAB, swing = "lunges with a dagger at", strike = "stabs"),
@@ -76,7 +74,10 @@ enum class ThingKind(
     GAME_BOARD("game board", "", ThingCat.TOY, 30, joy = 1.9f, players = 2, minAge = 8),
     FLUTE("flute", "wooden", ThingCat.TOY, 22, joy = 1.5f, music = true, minAge = 8),
     DRUM("drum", "hide", ThingCat.TOY, 28, joy = 1.6f, music = true, players = 2, minAge = 6),
-    LUTE("lute", "wooden", ThingCat.TOY, 48, joy = 2.0f, music = true, minAge = 10);
+    LUTE("lute", "wooden", ThingCat.TOY, 48, joy = 2.0f, music = true, minAge = 10),
+
+    MAGNIFIER("magnifying glass", "glass and iron", ThingCat.TOOL, 28, listOf(Skill.SCIENCE)),
+    MICROSCOPE("microscope", "glass and iron", ThingCat.TOOL, 85, listOf(Skill.SCIENCE));
 
     val pair: Boolean get() = this == SHOES || this == TROUSERS || this == LEATHER_BOOTS || this == EARRINGS
     val title: String get() = if (material.isEmpty()) label else "$material $label"

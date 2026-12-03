@@ -58,6 +58,11 @@ class RoleBoard : Serializable {
     var snapTick = -1L
     var snapStep = 1
     var snapUsed = 0
+
+    private fun readObject(inp: java.io.ObjectInputStream) {
+        inp.defaultReadObject()
+        if (snap.size < CarryKind.values().size) { snap = IntArray(CarryKind.values().size); snapTick = -1L }
+    }
     var snapCap = 0
     var plan = ""
     var lastPlan = -1L

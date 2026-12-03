@@ -89,6 +89,8 @@ class World(val seed: Long) : Serializable {
         }
         @Suppress("UNCHECKED_CAST")
         tiles = Array(TOTAL_TILES) { arr[it] ?: Levels.natural(this, it) }
+        // Older saves know fewer kinds of goods: grow the stock count to fit.
+        if (stock.size < CarryKind.values().size) { stock = IntArray(CarryKind.values().size); stockDirty = true }
     }
     val people = ArrayList<Person>()
     val dead = ArrayList<Person>()
@@ -105,7 +107,7 @@ class World(val seed: Long) : Serializable {
     var weather = Weather.CLEAR
     val rooms = HashMap<Int, Room>()
     var roomsDirty = true
-    val stock = IntArray(CarryKind.values().size)
+    var stock = IntArray(CarryKind.values().size)
     var stockDirty = true
     var fireLit = true
     var fireFuelTicks = 120
