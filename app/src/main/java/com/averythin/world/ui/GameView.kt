@@ -106,6 +106,7 @@ interface GameHost {
     var viewLevel: Int
     val gameSpeed: Int
     val pixelArt: Boolean
+    val showRoofs: Boolean
     val frameAlpha: Float
     fun onLevelChanged()
     fun onFloodRisk(tiles: List<Int>, designation: Designation)
@@ -763,7 +764,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         for (p in w.people) if (p.z == lv) drawPerson(canvas, w, p, alpha, p.id == host.selectedId, ts)
 
         updateRoofs(w, now, buildView)
-        if (lv >= 0) drawRoofs(canvas, w, x0, y0, x1, y1, ts)
+        if (lv >= 0 && host.showRoofs) drawRoofs(canvas, w, x0, y0, x1, y1, ts)
         if (pixelMode) {
             canvas.restore()
             val bmp = lowBmp!!
@@ -1622,7 +1623,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
 
     private fun roofAt(w: World, tile: Int): Float {
         val r = w.tiles[tile].room
-        return if (r < 0) 0f else roofAlpha[r] ?: 1f
+        return if (r < 0 || !host.showRoofs) 0f else roofAlpha[r] ?: 1f
     }
 
     /** Bunting and a glowing bonfire marking where the celebration is held. */

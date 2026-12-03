@@ -17,7 +17,7 @@ enum class Icon {
     PAUSE, PLAY, FF, FFF, WALL, STONE_WALL, DOOR, FLOOR, BED, TABLE, STOOL, TORCH, STOVE, HEARTH, ROOM, CHECK, HEART, CROSS, PERSON,
     ORE, IRON, SAND, GLASS, GRAIN, TOBACCO, FLAX, CLOTH, ALE, CIGAR, CIGARETTE,
     WORKBENCH, FORGE, KILN, LOOM, BREWERY, RACK, FIELD, SHOVEL, ITEM, ORDERS,
-    MEAT, HIDE, LEATHER, FUR, TANRACK, BOW, TOY, GAME, MUSIC, HUNT, STAIRS, LADDER, DIG_DOWN, LEVEL_UP, LEVEL_DOWN, COLONY, FLASK, LEAF, BULB, CRATE;
+    MEAT, HIDE, LEATHER, FUR, TANRACK, BOW, TOY, GAME, MUSIC, HUNT, STAIRS, LADDER, DIG_DOWN, LEVEL_UP, LEVEL_DOWN, COLONY, FLASK, LEAF, BULB, CRATE, ROOF;
 
     companion object {
         fun forStructure(s: Structure): Icon = when (s) {
@@ -256,6 +256,11 @@ object Icons {
                 path.reset(); path.moveTo(X(10f), Y(20f)); path.lineTo(X(4f), Y(20f)); path.lineTo(X(4f), Y(4f)); path.lineTo(X(20f), Y(4f)); path.lineTo(X(20f), Y(20f)); path.lineTo(X(14f), Y(20f))
                 c.drawPath(path, p)
                 fill(0x66C4925C); r.set(X(6f), Y(6f), X(18f), Y(18f)); c.drawRect(r, p)
+            }
+            Icon.ROOF -> {
+                stroke(color, sw * 1.4f)
+                path.reset(); path.moveTo(X(2.5f), Y(13f)); path.lineTo(X(12f), Y(5f)); path.lineTo(X(21.5f), Y(13f)); c.drawPath(path, p)
+                path.reset(); path.moveTo(X(6f), Y(12f)); path.lineTo(X(6f), Y(19f)); path.lineTo(X(18f), Y(19f)); path.lineTo(X(18f), Y(12f)); c.drawPath(path, p)
             }
             Icon.CHECK -> { stroke(color, sw * 1.2f); path.reset(); path.moveTo(X(5f), Y(12.5f)); path.lineTo(X(10f), Y(17.5f)); path.lineTo(X(19f), Y(7f)); c.drawPath(path, p) }
             Icon.HEART -> {

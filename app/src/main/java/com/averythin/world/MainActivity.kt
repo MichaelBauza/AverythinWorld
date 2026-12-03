@@ -92,6 +92,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     override var fieldCrop = Crop.GRAIN
     override var followId = -1
     override var viewLevel = 0
+    override var showRoofs = false
     override val gameSpeed: Int get() = speed
     override var pixelArt = true
     override var frameAlpha = 0f
@@ -107,6 +108,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     private lateinit var portraits: PortraitStrip
     private lateinit var speedCtl: SpeedControl
     private lateinit var levelBox: LinearLayout
+    private lateinit var roofBtn: IconButton
     private lateinit var levelLabel: TextView
     private lateinit var levelSub: TextView
     private lateinit var banner: LinearLayout
@@ -389,7 +391,21 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         bottom.addView(fightPanel.root, spaced(8f))
         bottom.addView(buildDock(), lp(WRAP, WRAP).apply { gravity = Gravity.CENTER_HORIZONTAL })
         root.addView(bottom, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
-        root.addView(levelBox, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.END or Gravity.BOTTOM).apply { rightMargin = dpi(6f); bottomMargin = dpi(86f) })
+        // A quiet toggle for roofs, just above the level control. Off unless the player turns it on.
+        showRoofs = prefs.getBoolean("roofs", false)
+        roofBtn = IconButton(this, Icon.ROOF, "", false, 24f).apply {
+            tint = Palette.TEXT_DIM
+            setOnClickListener { showRoofs = !showRoofs; prefs.edit().putBoolean("roofs", showRoofs).apply(); updateRoofUi(); game.invalidate() }
+        }
+        val roofBox = LinearLayout(this).apply {
+            gravity = Gravity.CENTER; background = rounded(0x55101418, 14f)
+            setPadding(dpi(1f), dpi(1f), dpi(1f), dpi(1f)); addView(roofBtn)
+        }
+        updateRoofUi()
+        val levelCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        levelCol.addView(roofBox, lp(WRAP, WRAP).apply { bottomMargin = dpi(5f) })
+        levelCol.addView(levelBox, lp(WRAP, WRAP))
+        root.addView(levelCol, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.END or Gravity.BOTTOM).apply { rightMargin = dpi(6f); bottomMargin = dpi(86f) })
 
         newWorldCard = card(20f).apply { visibility = View.GONE }
         root.addView(newWorldCard, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER).apply { setMargins(dpi(20f), 0, dpi(20f), 0) })
@@ -793,6 +809,13 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     override fun onLevelChanged() {
         updateLevelUi()
         if (this::game.isInitialized) game.invalidate()
+    }
+
+    private fun updateRoofUi() {
+        if (!this::roofBtn.isInitialized) return
+        roofBtn.tint = if (showRoofs) Palette.ACCENT else Palette.TEXT_DIM
+        (roofBtn.parent as? View)?.alpha = if (showRoofs) 0.9f else 0.55f
+        roofBtn.invalidate()
     }
 
     private fun updateLevelUi() {
