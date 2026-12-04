@@ -785,11 +785,11 @@ object Beasts {
         }
         // Find a free tile for the body.
         var spot = a.tile
-        if (world.tiles[spot].carcass != null || !world.tiles[spot].passable) {
+        if (world.tiles[spot].carcass != null || world.tiles[spot].corpse != 0 || !world.tiles[spot].passable) {
             search@ for (r in 1..4) for (y in a.tileY - r..a.tileY + r) for (x in a.tileX - r..a.tileX + r) {
                 if (!inMap(x, y) || max(kotlin.math.abs(x - a.tileX), kotlin.math.abs(y - a.tileY)) != r) continue
                 val t = world.tile(x, y)
-                if (t.passable && t.carcass == null) { spot = idx(x, y); break@search }
+                if (t.passable && t.carcass == null && t.corpse == 0) { spot = idx(x, y); break@search }
             }
         }
         val how = when {

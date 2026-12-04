@@ -54,13 +54,13 @@ object Care {
     fun layBody(w: World, p: Person) {
         p.deathTick = w.tick
         var i = p.tile
-        if (w.tiles[i].corpse != 0) {
+        if (w.tiles[i].corpse != 0 || w.tiles[i].carcass != null) {
             var found = -1
             loop@ for (r in 1..4) for (dy in -r..r) for (dx in -r..r) {
                 val x = p.tileX + dx; val y = p.tileY + dy
                 if (!inMap(x, y) || maxOf(abs(dx), abs(dy)) != r) continue
                 val j = idx(x, y, p.z)
-                if (w.tiles[j].passable && w.tiles[j].corpse == 0) { found = j; break@loop }
+                if (w.tiles[j].passable && w.tiles[j].corpse == 0 && w.tiles[j].carcass == null) { found = j; break@loop }
             }
             if (found >= 0) i = found
         }
@@ -70,12 +70,12 @@ object Care {
     fun dropBody(w: World, p: Person) {
         if (p.carryBody == 0) return
         var i = p.tile
-        if (w.tiles[i].corpse != 0) {
+        if (w.tiles[i].corpse != 0 || w.tiles[i].carcass != null) {
             loop@ for (r in 1..4) for (dy in -r..r) for (dx in -r..r) {
                 val x = p.tileX + dx; val y = p.tileY + dy
                 if (!inMap(x, y) || maxOf(abs(dx), abs(dy)) != r) continue
                 val j = idx(x, y, p.z)
-                if (w.tiles[j].passable && w.tiles[j].corpse == 0) { i = j; break@loop }
+                if (w.tiles[j].passable && w.tiles[j].corpse == 0 && w.tiles[j].carcass == null) { i = j; break@loop }
             }
         }
         w.tiles[i].corpse = p.carryBody

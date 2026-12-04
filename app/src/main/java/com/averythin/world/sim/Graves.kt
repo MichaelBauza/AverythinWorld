@@ -114,12 +114,12 @@ object Graves {
     fun dropCarcass(w: World, p: Person) {
         val c = p.carryCarcass ?: return
         var i = p.tile
-        if (w.tiles[i].carcass != null) {
+        if (w.tiles[i].carcass != null || w.tiles[i].corpse != 0) {
             loop@ for (r in 1..4) for (dy in -r..r) for (dx in -r..r) {
                 val x = p.tileX + dx; val y = p.tileY + dy
                 if (!inMap(x, y) || max(abs(dx), abs(dy)) != r) continue
                 val j = idx(x, y, p.z)
-                if (w.tiles[j].passable && w.tiles[j].carcass == null) { i = j; break@loop }
+                if (w.tiles[j].passable && w.tiles[j].carcass == null && w.tiles[j].corpse == 0) { i = j; break@loop }
             }
         }
         w.tiles[i].carcass = c

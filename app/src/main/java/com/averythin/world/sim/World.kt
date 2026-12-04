@@ -451,7 +451,10 @@ class World(val seed: Long) : Serializable {
             val t = tile(x, y)
             if (t.terrain == Terrain.GRASS && t.feature == Feature.NONE && t.structure == null && t.blueprint == null &&
                 !t.floored && !t.stockpile && t.itemCount == 0 && t.room < 0 && treesAround(x, y, 1) > 0 &&
-                hypot((x - campX).toFloat(), (y - campY).toFloat()) > 6f && people.none { it.tileX == x && it.tileY == y }) {
+                hypot((x - campX).toFloat(), (y - campY).toFloat()) > 6f && t.crop == null && t.carcass == null && t.corpse == 0 && t.thing < 0 && t.zone == 0 && t.designation == Designation.NONE &&
+                graves?.containsKey(idx(x, y, 0)) != true &&
+                people.none { kotlin.math.abs(it.x - (x + 0.5f)) < 1.6f && kotlin.math.abs(it.y - (y + 0.5f)) < 1.6f } &&
+                animals.none { kotlin.math.abs(it.x - (x + 0.5f)) < 1.2f && kotlin.math.abs(it.y - (y + 0.5f)) < 1.2f }) {
                 t.feature = Feature.TREE; sprouted++
             }
         }
