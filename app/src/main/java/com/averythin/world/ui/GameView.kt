@@ -364,7 +364,10 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                 if (risky.isNotEmpty()) { host.onFloodRisk(risky, d); return }
                 if (worst >= 1 && n > 0) host.onToast(Levels.riskText(worst))
             }
-            Tool.DIG -> tiles.forEach { if (w.designate(it, Designation.DIG)) n++ }
+            Tool.DIG -> {
+                tiles.forEach { if (w.designate(it, Designation.DIG)) n++ }
+                if (n == 0 && tiles.isNotEmpty()) { host.onToast("Dig sand only works on bare sand. To dig a hole or stairs down, use Dig down."); return }
+            }
             Tool.FIELD -> {
                 tiles.forEach { if (w.setField(it, host.fieldCrop)) n++ }
                 if (n > 0) host.onToast("Laid out $n ${host.fieldCrop.label.lowercase()} plot" + (if (n > 1) "s" else ""))
