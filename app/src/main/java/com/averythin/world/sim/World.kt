@@ -647,6 +647,16 @@ class World(val seed: Long) : Serializable {
 
     // ------------------------------------------------------------ player orders
 
+    /** True when something here is out of place and could be carried: loose goods, a thing, a body or a carcass. */
+    fun haulPending(i: Int): Boolean {
+        val t = tiles[i]
+        if (t.blueprint != null) return false
+        return (t.itemCount > 0 && t.itemMisplaced()) ||
+            (t.thing >= 0 && (!t.stockpile || !t.takesThings()) && things[t.thing]?.let { it.placed || it.owner >= 0 } == false) ||
+            (t.corpse != 0 && t.zone != ZoneType.MORGUE.ordinal) ||
+            (t.carcass?.let { !t.stockpile && Decay.carcassStage(this, it) < 2 } == true)
+    }
+
     fun designate(i: Int, d: Designation): Boolean {
         val t = tiles[i]
         val ok = when (d) {
@@ -657,6 +667,7 @@ class World(val seed: Long) : Serializable {
             Designation.DIG -> t.terrain == Terrain.SAND && t.feature == Feature.NONE && t.structure == null && t.blueprint == null && t.crop == null
             Designation.DECONSTRUCT -> t.structure != null || t.floored
             Designation.GRAVE -> Graves.canMark(this, i)
+            Designation.HAUL -> haulPending(i)
             Designation.NONE -> true
         }
         if (ok) t.designation = d

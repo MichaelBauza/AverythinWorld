@@ -665,7 +665,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         when (tray) {
             Tray.ORDERS -> {
                 trayTitle.text = "Work orders"
-                for (t in listOf(Tool.CHOP, Tool.HARVEST, Tool.MINE, Tool.DIG, Tool.DIG_DOWN, Tool.GRAVE)) toolBtn(t, t.label.removeSuffix(" sand"))
+                for (t in listOf(Tool.CHOP, Tool.HARVEST, Tool.MINE, Tool.DIG, Tool.DIG_DOWN, Tool.GRAVE, Tool.HAUL)) toolBtn(t, t.label.removeSuffix(" sand"))
                 for (c in Crop.values()) {
                     val active = tool == Tool.FIELD && fieldCrop == c
                     trayRow.addView(IconButton(this, Icon.forCrop(c), c.label, active, 46f).apply {

@@ -230,6 +230,10 @@ fun describeTile(w: World, i: Int): TileInfo {
         if (bare && t.thing < 0) { title = "${t.itemCount} ${t.item.label}".replaceFirstChar { it.uppercase() }; icon = Icon.forCarry(t.item) }
         lines.add("${t.itemCount} ${t.item.label}" + if (t.stockpile) " in storage" else " lying here (someone will carry it to storage)")
     }
+    if (w.haulPending(i) || t.designation == Designation.HAUL) {
+        if (t.designation == Designation.HAUL) { lines.add("Marked to be hauled first."); actions.add(TileAction("Cancel haul", Icon.CANCEL) { t.designation = Designation.NONE }) }
+        else actions.add(TileAction("Haul now", Icon.CRATE) { w.designate(i, Designation.HAUL) })
+    }
     if (t.stockpile) {
         lines.add("Part of a storage area.")
         actions.add(TileAction("Remove storage", Icon.ZONE_OFF) { w.setStockpile(i, false) })

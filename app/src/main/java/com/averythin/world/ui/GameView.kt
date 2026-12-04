@@ -76,6 +76,7 @@ enum class Tool(val label: String, val icon: Icon, val hint: String) {
     HARVEST("Harvest", Icon.BASKET, "Drag over berry bushes to mark them for harvest."),
     MINE("Mine", Icon.PICK, "Drag over boulders, rock, ore and soil to mark them for mining. Tunnel into mountains or underground."),
     DIG("Dig sand", Icon.SHOVEL, "Drag over sand to have it dug up for glassmaking."),
+    HAUL("Haul", Icon.CRATE, "Drag over loose goods, bodies or carcasses to have them carried to storage first."),
     GRAVE("Dig grave", Icon.SPADE, "Drag over grass or dirt inside a cemetery zone to mark grave plots to dig."),
     DIG_DOWN("Dig down", Icon.DIG_DOWN, "Drag over floor or ground to dig stairs down to the level below. You are warned if water is near."),
     FIELD("Field", Icon.FIELD, "Drag over grass or dirt to lay out a field for the chosen crop."),
@@ -316,6 +317,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             Tool.MINE -> t.feature == Feature.BOULDER || (t.cell.mineable && t.structure == null)
             Tool.DIG_DOWN -> w.canDigDown(i) == null
             Tool.GRAVE -> Graves.canMark(w, i)
+            Tool.HAUL -> w.haulPending(i)
             Tool.DIG -> t.terrain == Terrain.SAND && t.cell == Cell.AIR && t.feature == Feature.NONE && t.structure == null && t.blueprint == null
             Tool.FIELD -> (t.terrain == Terrain.GRASS || t.terrain == Terrain.DIRT) && t.feature == Feature.NONE && t.structure == null &&
                 t.blueprint == null && !t.floored && t.itemCount == 0 && t.thing < 0
@@ -336,6 +338,10 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
         val w = host.world
         var n = 0
         when (host.tool) {
+            Tool.HAUL -> {
+                tiles.forEach { if (w.designate(it, Designation.HAUL)) n++ }
+                if (n == 0) { host.onToast("Nothing there needs hauling."); return }
+            }
             Tool.GRAVE -> {
                 tiles.forEach { if (w.designate(it, Designation.GRAVE)) n++ }
                 if (n == 0) { host.onToast("Graves go inside a cemetery zone, on open ground."); return }
@@ -729,12 +735,14 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                     Designation.DIG -> 0xFFE3D197.toInt()
                     Designation.DIG_DOWN -> 0xFFB58AF0.toInt()
                     Designation.GRAVE -> 0xFF8FB58A.toInt()
+                    Designation.HAUL -> 0xFFE8C46A.toInt()
                     else -> 0xFF9AD0FF.toInt()
                 }
                 rect.set(cx - ts * 0.42f, cy - ts * 0.42f, cx + ts * 0.42f, cy + ts * 0.42f)
                 canvas.drawRoundRect(rect, ts * 0.15f, ts * 0.15f, paint)
                 paint.style = Paint.Style.FILL
                 if (t.designation == Designation.DIG_DOWN) Icons.draw(canvas, Icon.DIG_DOWN, cx, cy, ts * 0.5f, 0xFFD9C2FF.toInt())
+                if (t.designation == Designation.HAUL) Icons.draw(canvas, Icon.CRATE, cx, cy, ts * 0.45f, 0xFFFFE9B0.toInt())
                 if (t.designation == Designation.GRAVE) Icons.draw(canvas, Icon.SPADE, cx, cy, ts * 0.5f, 0xFFCFE8CB.toInt())
             }
         }

@@ -46,7 +46,7 @@ enum class Feature(val label: String, val blocks: Boolean) {
 }
 
 enum class Designation(val label: String) {
-    NONE(""), CHOP("Chop"), HARVEST("Harvest"), MINE("Mine"), DECONSTRUCT("Remove"), DIG("Dig sand"), DIG_DOWN("Dig down"), GRAVE("Dig grave")
+    NONE(""), CHOP("Chop"), HARVEST("Harvest"), MINE("Mine"), DECONSTRUCT("Remove"), DIG("Dig sand"), DIG_DOWN("Dig down"), GRAVE("Dig grave"), HAUL("Haul")
 }
 
 /** What a farm plot grows. */

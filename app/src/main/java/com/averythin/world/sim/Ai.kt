@@ -607,6 +607,7 @@ object Ai {
             if (t.designation == Designation.NONE && t.blueprint == null && t.feature == Feature.NONE && t.structure == null && t.itemCount == 0 &&
                 t.crop == null && t.carcass == null && t.thing < 0 && t.terrain != Terrain.SAND && !t.grimy && t.corpse == 0 && !graveNeed.containsKey(i)) continue
             if (t.reservedBy >= 0 && t.reservedBy != p.id) continue
+            if (t.designation == Designation.HAUL && !world.haulPending(i)) { t.designation = Designation.NONE; continue }
             if (p.failedTargets.containsKey(i)) continue
             if (Atmosphere.foul(world, i) && t.fire <= 0) continue
             val dCamp = hypot((ix(i) - world.campX).toFloat(), (iy(i) - world.campY).toFloat())
@@ -655,6 +656,7 @@ object Ai {
             if (p.has(Quirk.IDLER)) sc -= 15f
             if (world.isNight && !p.has(Quirk.NIGHT_OWL)) sc -= 25f
             if (t.designation != Designation.NONE) sc += 10f
+            if (t.designation == Designation.HAUL && (type == ActionType.HAUL || type == ActionType.HAUL_CORPSE || type == ActionType.BURY || type == ActionType.HAUL_CARCASS)) sc += 45f
             val recipeHere = if (type == ActionType.CRAFT) benchBill[t.structure]?.recipe else null
             val skill = if (type == ActionType.CRAFT) Recipes.get(recipeHere ?: "")?.skill else type.skill
             if (skill != null) {
