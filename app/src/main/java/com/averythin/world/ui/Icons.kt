@@ -516,7 +516,11 @@ class IconButton(context: Context, var icon: Icon, var caption: String = "", var
     private val rr = RectF()
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val w = context.dpi(sizeDp + (if (caption.isNotEmpty()) 12f else 0f))
+        var w = context.dpi(sizeDp + (if (caption.isNotEmpty()) 12f else 0f))
+        if (Platform.desktop && caption.isNotEmpty()) {   // room for the whole word
+            txt.typeface = Fonts.caps; txt.textSize = context.dp(8.5f)
+            w = maxOf(w, (txt.measureText(caption.uppercase()) + context.dp(8f)).toInt())
+        }
         val h = context.dpi(sizeDp + (if (caption.isNotEmpty()) 14f else 0f))
         setMeasuredDimension(w, h)
     }

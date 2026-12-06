@@ -11,6 +11,10 @@ full body and injury simulation with medicine and surgery, autosave.
 Every push to `main` is built by GitHub Actions. Open the repo's **Releases → latest** on your phone and
 download `AverythinWorld.apk`. Builds share one signing key, so a new build installs over the old one and keeps your save.
 
+## Get the PC version
+`Build PC` in GitHub Actions makes `AverythinWorld.exe` for 64-bit Windows: one file, nothing to install. It unpacks itself to
+`%LOCALAPPDATA%\Averythin World`; saves are kept in `%APPDATA%\Averythin World`.
+
 ## Controls
 - Drag to pan, pinch to zoom.
 - Tap a person (or their name in the strip at the top) to inspect them.
@@ -21,3 +25,5 @@ download `AverythinWorld.apk`. Builds share one signing key, so a new build inst
 ## Code layout
 - `app/src/main/java/com/averythin/world/sim/` — the simulation, plain Kotlin with no Android code.
 - `app/src/main/java/com/averythin/world/ui/` and `MainActivity.kt` — Android rendering and panels.
+- `desktop/` — the PC version. It compiles the same game sources against a small stand-in for Android (`desktop/src/main/java/android`)
+  drawn with Java2D, so a new feature in the game reaches both. `SelfTest.kt` plays a script and takes pictures.

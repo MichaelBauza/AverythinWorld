@@ -1,0 +1,1 @@
+package android.content; public class ClipboardManager { public void setPrimaryClip(ClipData d) { java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.StringSelection(d.text), null); } }

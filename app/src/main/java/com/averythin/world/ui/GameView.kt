@@ -179,6 +179,10 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
             camX += (f.x - camX) * min(1f, dt * 5f)
             camY += (f.y - camY) * min(1f, dt * 5f)
             if (f.z != host.viewLevel) { host.viewLevel = f.z; host.onLevelChanged() }
+        } else if (keyX != 0f || keyY != 0f) {
+            val v = context.dp(620f) / tilePx * dt
+            camX += keyX * v; camY += keyY * v
+            clampCam()
         } else if (abs(velX) + abs(velY) > 0.05f) {
             camX += velX * dt; camY += velY * dt
             val decay = 0.02f.pow(dt)
@@ -188,6 +192,30 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
     }
 
     // ------------------------------------------------------------------ input
+
+    private var keyX = 0f
+    private var keyY = 0f
+
+    /** Which way held keys are pushing the camera, -1..1 each way. */
+    fun keyPan(x: Float, y: Float) { keyX = x; keyY = y; if (x != 0f || y != 0f) { host.followId = -1; velX = 0f; velY = 0f } }
+
+    /** Drag the map by a distance in pixels. */
+    fun panBy(dx: Float, dy: Float) { camX -= dx / tilePx; camY -= dy / tilePx; velX = 0f; velY = 0f; host.followId = -1; clampCam(); invalidate() }
+
+    /** Zoom while keeping the spot under (x, y) where it is. */
+    fun zoomAt(x: Float, y: Float, factor: Float) {
+        val wx = worldX(x); val wy = worldY(y)
+        zoom = (zoom * factor).coerceIn(0.45f, 3f)
+        if (host.followId < 0) { camX += wx - worldX(x); camY += wy - worldY(y); clampCam() }
+        invalidate()
+    }
+
+    /** Mouse wheel. */
+    override fun onGenericMotionEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked != MotionEvent.ACTION_SCROLL || !host.ready) return super.onGenericMotionEvent(e)
+        zoomAt(e.x, e.y, 1.12f.pow(e.getAxisValue(MotionEvent.AXIS_VSCROLL)))
+        return true
+    }
 
     private val scale = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         var lastFx = 0f; var lastFy = 0f

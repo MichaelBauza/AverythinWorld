@@ -1,0 +1,1 @@
+package android.content; public class ClipData { final String text; private ClipData(String t) { text = t; } public static ClipData newPlainText(CharSequence label, CharSequence t) { return new ClipData(t.toString()); } }

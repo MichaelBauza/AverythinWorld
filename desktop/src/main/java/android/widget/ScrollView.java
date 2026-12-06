@@ -1,0 +1,1 @@
+package android.widget; public class ScrollView extends Scroller { public static final int FOCUS_DOWN = 130; public static final int FOCUS_UP = 33; public ScrollView(android.content.Context c) { super(c, true); } @Override protected void onMeasure(int w, int h) { super.onMeasure(w, h); } }

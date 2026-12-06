@@ -76,7 +76,7 @@ class PixelDialog(private val ctx: Context) {
         dlg.setContentView(card)
         dlg.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setLayout((ctx.resources.displayMetrics.widthPixels * 0.9f).toInt(), WindowManager.LayoutParams.WRAP_CONTENT)
+            setLayout(if (Platform.desktop) ctx.dpi(460f) else (ctx.resources.displayMetrics.widthPixels * 0.9f).toInt(), WindowManager.LayoutParams.WRAP_CONTENT)
             setDimAmount(0.6f)
         }
         dlg.show()

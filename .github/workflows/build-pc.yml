@@ -1,0 +1,76 @@
+name: Build PC
+
+on:
+  push:
+    branches: [ main, pc-port ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The phone app shares these sources, so make sure it still builds. Publishing it stays with "Build APK".
+  phone-check:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - run: gradle :app:assembleDebug --stacktrace
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+
+      - name: Compile the game
+        run: gradle -p desktop appFiles --stacktrace
+
+      - name: Bundle it with its own Java runtime
+        run: |
+          jpackage --type app-image --name AverythinWorld --dest desktop/build/image --input desktop/build/app `
+            --main-jar game.jar --main-class com.averythin.desktop.MainKt --icon desktop/launcher/icon.ico `
+            --add-modules java.base,java.desktop --jlink-options "--strip-debug --no-header-files --no-man-pages" `
+            --app-version 1.0.0 --vendor "Averythin World" `
+            --java-options "-Xss8m" --java-options "-Xmx2g" --java-options "-Dsun.java2d.uiScale=1" --java-options "-Dsun.java2d.d3d=false"
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Make the single exe
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [IO.Compression.ZipFile]::CreateFromDirectory("$pwd/desktop/build/image/AverythinWorld", "$pwd/game.zip", 'Optimal', $false)
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /out:AverythinWorld.exe `
+            /win32icon:desktop\launcher\icon.ico /resource:game.zip,game.zip /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll desktop\launcher\Launcher.cs
+          if ($LASTEXITCODE) { exit 1 }
+          Get-Item AverythinWorld.exe | Select-Object Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with: { name: AverythinWorld-exe, path: AverythinWorld.exe, compression-level: 0 }
+
+      - name: Play it
+        timeout-minutes: 5
+        run: |
+          function Play($steps) {
+            $p = Start-Process .\AverythinWorld.exe -ArgumentList (@('--selftest', "$pwd\shots", '1000', '660', '1', '--') + $steps) -PassThru
+            if (-not $p.WaitForExit(120000)) { $p.Kill(); throw 'The game did not finish' }
+            if ($p.ExitCode -ne 0) { Get-Content "$env:APPDATA\Averythin World\crash.txt" -ErrorAction SilentlyContinue; throw "Exit code $($p.ExitCode)" }
+          }
+          Play @('shot:1-new', 'click:50', 'click:Create', 'wait:15000', 'shot:2-guide', 'click:Skip', 'wait:4000', 'shot:3-map', 'fps')
+          # A second run must find the world the first one saved.
+          Play @('wait:1000', 'mouse:500,620,1', 'key:61', 'wait:800', 'shot:4-person', 'type:27', 'type:27', 'wait:500', 'shot:5-menu', 'fps')
+          Get-Content shots\fps.txt
+          Get-ChildItem "$env:APPDATA\Averythin World"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pictures, path: shots }

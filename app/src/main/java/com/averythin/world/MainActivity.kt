@@ -63,6 +63,8 @@ import com.averythin.world.ui.CraftPanel
 import com.averythin.world.ui.ColonyPanel
 import com.averythin.world.ui.FightPanel
 import com.averythin.world.ui.PixelDialog
+import com.averythin.world.ui.Platform
+import android.view.KeyEvent
 import com.averythin.world.sim.Crop
 import com.averythin.world.sim.Designation
 import com.averythin.world.sim.StoreGroup
@@ -183,7 +185,14 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     private val manualFile by lazy { File(filesDir, "world8_manual.sav") }
     private val prefs by lazy { getSharedPreferences("averythin", Context.MODE_PRIVATE) }
 
-    companion object { const val TICKS_PER_SECOND = 10f }
+    companion object {
+        const val TICKS_PER_SECOND = 10f
+        /** On a PC the panels keep a readable width instead of stretching across the window. */
+        private const val PC_TOP_W = 720f
+        private const val PC_HUD_W = 470f
+        private const val PC_PANEL_W = 470f
+        private const val PC_TRAY_W = 820f
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -312,7 +321,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         hudBox.addView(ctl, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply {
             leftMargin = dpi(12f); rightMargin = dpi(12f); bottomMargin = dpi(9f)
         })
-        top.addView(hudBox, lp(MATCH, WRAP))
+        top.addView(hudBox, lp(if (Platform.desktop) dpi(PC_HUD_W) else MATCH, WRAP))
         val pScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         portraits = PortraitStrip(this) { p -> select(p); game.centerOn(p.x, p.y) }
         pScroll.addView(portraits)
@@ -343,7 +352,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         dropPanel.addView(dropHead, lp(MATCH, WRAP).apply { bottomMargin = dpi(8f) })
         dropPanel.addView(dropScroll, lp(MATCH, WRAP))
         // Notifications on the left half, recent battles on the right half.
-        val half = (resources.displayMetrics.widthPixels - dpi(16f) - dpi(6f)) / 2
+        val half = ((if (Platform.desktop) dpi(PC_TOP_W) else resources.displayMetrics.widthPixels) - dpi(16f) - dpi(6f)) / 2
         val leftCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         leftCol.addView(banner, lp(MATCH, WRAP))
         leftCol.addView(dropPanel, lp(MATCH, WRAP).apply { topMargin = dpi(4f) })
@@ -359,7 +368,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         noteRow.addView(battleBar, LinearLayout.LayoutParams(half, WRAP).apply { leftMargin = dpi(6f) })
         top.addView(noteRow, lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
         updateBanner()
-        root.addView(top, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
+        root.addView(top, FrameLayout.LayoutParams(if (Platform.desktop) dpi(PC_TOP_W) else MATCH, WRAP, Gravity.TOP or Gravity.START))
 
         // ---------- level control, right edge
         levelBox = LinearLayout(this).apply {
@@ -382,7 +391,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         tileCard = card().apply { visibility = View.GONE }
         bottom.addView(tileCard, spaced(8f))
         buildTray()
-        bottom.addView(trayBox, spaced(8f))
+        if (!Platform.desktop) bottom.addView(trayBox, spaced(8f))
         buildSheet()
         bottom.addView(sheet, spaced(8f))
         chronicle = ChroniclePanel(this, { world }, { chronicle.root.visibility = View.GONE; if (selectedId >= 0) sheet.visibility = View.VISIBLE }, { showNewWorld() })
@@ -396,8 +405,17 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         bottom.addView(colony.root, spaced(8f))
         fightPanel = FightPanel(this, { world }, { if (selectedId >= 0) sheet.visibility = View.VISIBLE }, { p -> goTo(p) })
         bottom.addView(fightPanel.root, spaced(8f))
-        bottom.addView(buildDock(), lp(WRAP, WRAP).apply { gravity = Gravity.CENTER_HORIZONTAL })
-        root.addView(bottom, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
+        if (Platform.desktop) {
+            // PC: tools and dock in the middle, people and panels down the right-hand side, so the map stays clear.
+            val mid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dpi(8f)) }
+            mid.addView(trayBox, lp(dpi(PC_TRAY_W), WRAP).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dpi(8f) })
+            mid.addView(buildDock(), lp(WRAP, WRAP).apply { gravity = Gravity.CENTER_HORIZONTAL })
+            root.addView(bottom, FrameLayout.LayoutParams(dpi(PC_PANEL_W), WRAP, Gravity.BOTTOM or Gravity.END).apply { rightMargin = dpi(40f); bottomMargin = dpi(72f) })
+            root.addView(mid, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+        } else {
+            bottom.addView(buildDock(), lp(WRAP, WRAP).apply { gravity = Gravity.CENTER_HORIZONTAL })
+            root.addView(bottom, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
+        }
         // A quiet toggle for roofs, just above the level control. Off unless the player turns it on.
         showRoofs = prefs.getBoolean("roofs", false)
         roofBtn = IconButton(this, Icon.ROOF, "", false, 24f).apply {
@@ -425,9 +443,9 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         root.addView(levelCol, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.END or Gravity.BOTTOM).apply { rightMargin = dpi(6f); bottomMargin = dpi(86f) })
 
         newWorldCard = card(20f).apply { visibility = View.GONE }
-        root.addView(newWorldCard, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER).apply { setMargins(dpi(20f), 0, dpi(20f), 0) })
+        root.addView(newWorldCard, FrameLayout.LayoutParams(if (Platform.desktop) dpi(520f) else MATCH, WRAP, Gravity.CENTER).apply { setMargins(dpi(20f), 0, dpi(20f), 0) })
         guide = card(20f).apply { visibility = View.GONE }
-        root.addView(guide, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER).apply { setMargins(dpi(24f), 0, dpi(24f), 0) })
+        root.addView(guide, FrameLayout.LayoutParams(if (Platform.desktop) dpi(520f) else MATCH, WRAP, Gravity.CENTER).apply { setMargins(dpi(24f), 0, dpi(24f), 0) })
 
         menu = FrameLayout(this).apply {
             visibility = View.GONE
@@ -437,7 +455,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         }
         menuCard = card(20f)
         val menuScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(menuCard, lp(MATCH, WRAP)) }
-        menu.addView(menuScroll, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER).apply { setMargins(dpi(20f), dpi(24f), dpi(20f), dpi(24f)) })
+        menu.addView(menuScroll, FrameLayout.LayoutParams(if (Platform.desktop) dpi(480f) else MATCH, WRAP, Gravity.CENTER).apply { setMargins(dpi(20f), dpi(24f), dpi(20f), dpi(24f)) })
         root.addView(menu, FrameLayout.LayoutParams(MATCH, MATCH))
 
         setContentView(root)
@@ -680,7 +698,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
                     })
                 }
                 for (t in listOf(Tool.UNFIELD, Tool.REMOVE, Tool.CANCEL)) toolBtn(t, if (t == Tool.UNFIELD) "Plough" else t.label)
-                trayHint.text = (if (tool == Tool.FIELD) "Drag to lay out ${fieldCrop.label.lowercase()} plots on grass or dirt. Sown in spring and summer, harvested when ripe." else tool.hint) + " Two fingers move the map."
+                trayHint.text = (if (tool == Tool.FIELD) "Drag to lay out ${fieldCrop.label.lowercase()} plots on grass or dirt. Sown in spring and summer, harvested when ripe." else tool.hint) + (if (Platform.desktop) " Right-drag moves the map." else " Two fingers move the map.")
             }
             Tray.BUILD -> {
                 trayTitle.text = "Build"
@@ -872,12 +890,13 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
 
     // ================================================================== guide
 
-    private val guideSteps = listOf(
+    private val guideSteps = listOfNotNull(
+        if (Platform.desktop) "Mouse and keyboard" to "Left-drag moves the map, and so does right-drag while a tool is in hand. The wheel zooms. Right-click puts a tool away or closes a panel.\n\nWASD or arrows: move the map\nSpace: pause   ·   1, 2, 3: speed\nPage Up / Page Down: change level   ·   Home: back to camp\nTab: next person   ·   F: follow them\nJ work   ·   B build   ·   T storage   ·   C craft   ·   P colony   ·   L chronicle\nR roofs   ·   G gas   ·   F5 save   ·   F11 full screen   ·   Esc menu" else null,
         "Welcome to Averythin World" to "Your settlers have left their old home to make a new one. Each has a real past from this world's history, plus needs, feelings, memories, friends and dreams. You guide them; they decide how to live.",
         "The world remembers" to "Everything that happens is written into history: fights blow by blow, injuries and their causes, loves, deaths. Open the Chronicle to read it, see the map, and learn about other colonies, which live on without you.",
         "Meet your people" to "Tap a portrait at the top, or a person on the map, to see what they think and feel. Tap their card for health, mind, skills, relationships and memories.",
         "Schedules and orders" to "In a person's Work tab: set a priority for each job (1 first, – never), paint their day into Work, Free and Sleep hours, or tap a job under Do now to force them onto it. The 💭 button toggles thought bubbles over their heads.",
-        "Light, shadow and roofs" to "The sun and moon cast shadows that swing across the day. Fires, hearths, busy benches and torches light the night, and walls, trees and people block their light. Rooms closed in by walls and doors are roofed automatically; tap a roof or select someone inside to lift it. Press the ☰ button (or Back) for the pause menu: save, load and sound.",
+        "Light, shadow and roofs" to "The sun and moon cast shadows that swing across the day. Fires, hearths, busy benches and torches light the night, and walls, trees and people block their light. Rooms closed in by walls and doors are roofed automatically; tap a roof or select someone inside to lift it. Press the ☰ button (or ${if (Platform.desktop) "Esc" else "Back"}) for the pause menu: save, load and sound.",
         "Give them direction" to "With someone selected, tap a tree, bush, boulder or building plan to send them there. Or open Work and mark jobs that anyone can pick up.",
         "Make things" to "Lay out fields, dig sand and mine ore. Build a crafting table, forge, kiln, loom, brewery or curing rack, then tap it to choose what to make there (toys, games and instruments too), or open Craft to see every order. Every tool, garment and ornament is made by someone, and remembers who.",
         "Build a home" to "Open Build and drag out a Room. Then add beds, a table and a stove. Rooms keep out the rain and hold heat, and nice rooms lift spirits.",
@@ -1336,6 +1355,76 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         if (!force && key == lastBuiltFor && touching) return
         lastBuiltFor = key
         inspector.build(content, world, p, tab)
+    }
+
+    // ================================================================== mouse and keyboard (PC)
+
+    private val heldKeys = HashSet<Int>()
+
+    /** Right- or middle-drag: move the map whatever tool is in hand. */
+    fun mousePan(dx: Float, dy: Float) { if (ready && !menuOpen) game.panBy(dx, dy) }
+
+    /** Right-click: put the tool away or close whatever is open, but never open the menu. */
+    fun mouseCancel() {
+        val open = menuOpen || listOf(guide, newWorldCard, caravan.root, craft.root, colony.root, chronicle.root, tileCard, sheet).any { it.visibility == View.VISIBLE } || tray != Tray.NONE
+        if (fightPanel.open) { hideFight(); if (selectedId >= 0) sheet.visibility = View.VISIBLE }
+        else if (open && (ready || newWorldCard.visibility != View.VISIBLE)) onBackPressed()
+    }
+
+    /** Forget held keys, when the window loses the keyboard. */
+    fun releaseKeys() { heldKeys.clear(); game.keyPan(0f, 0f) }
+
+    private fun updateKeyPan() {
+        fun held(a: Int, b: Int) = if (a in heldKeys || b in heldKeys) 1f else 0f
+        game.keyPan(held(KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_DPAD_RIGHT) - held(KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_DPAD_LEFT),
+            held(KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_DPAD_DOWN) - held(KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_DPAD_UP))
+    }
+
+    private fun setSpeed(s: Int) { speed = s; speedCtl.speed = s; speedCtl.invalidate() }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if (!Platform.desktop) return super.onKeyUp(keyCode, event)
+        if (heldKeys.remove(keyCode)) updateKeyPan()
+        return true
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (!Platform.desktop) return super.onKeyDown(keyCode, event)
+        if (keyCode == KeyEvent.KEYCODE_ESCAPE) { if (ready || newWorldCard.visibility != View.VISIBLE) onBackPressed(); return true }
+        if (!ready || menuOpen || newWorldCard.visibility == View.VISIBLE) return true
+        when (keyCode) {
+            KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> { heldKeys.add(keyCode); updateKeyPan(); return true }
+            KeyEvent.KEYCODE_PAGE_UP -> { stepLevel(1); return true }
+            KeyEvent.KEYCODE_PAGE_DOWN -> { stepLevel(-1); return true }
+            KeyEvent.KEYCODE_EQUALS -> { game.zoomAt(game.width / 2f, game.height / 2f, 1.15f); return true }
+            KeyEvent.KEYCODE_MINUS -> { game.zoomAt(game.width / 2f, game.height / 2f, 1f / 1.15f); return true }
+        }
+        if ((event?.repeatCount ?: 0) > 0) return true
+        when (keyCode) {
+            KeyEvent.KEYCODE_SPACE -> if (speed > 0) { speedBeforeMenu = speed; setSpeed(0) } else setSpeed(speedBeforeMenu.coerceAtLeast(1))
+            KeyEvent.KEYCODE_1 -> setSpeed(1)
+            KeyEvent.KEYCODE_2 -> setSpeed(2)
+            KeyEvent.KEYCODE_3 -> setSpeed(4)
+            KeyEvent.KEYCODE_MOVE_HOME -> { followId = -1; setLevel(0); game.centerOn(world.campX + 0.5f, world.campY + 0.5f) }
+            KeyEvent.KEYCODE_TAB -> if (world.people.isNotEmpty()) {
+                val n = world.people.size; val at = world.people.indexOfFirst { it.id == selectedId }
+                val p = world.people[if (event?.isShiftPressed == true) (if (at <= 0) n - 1 else at - 1) else (at + 1) % n]
+                if (followId >= 0) followId = p.id
+                select(p); game.centerOn(p.x, p.y)
+            }
+            KeyEvent.KEYCODE_F -> if (selectedId >= 0) { followId = if (followId == selectedId) -1 else selectedId; sheetFollow.active = followId >= 0; sheetFollow.invalidate() }
+            KeyEvent.KEYCODE_J -> openTray(if (tray == Tray.ORDERS) Tray.NONE else Tray.ORDERS)
+            KeyEvent.KEYCODE_B -> openTray(if (tray == Tray.BUILD) Tray.NONE else Tray.BUILD)
+            KeyEvent.KEYCODE_T -> openTray(if (tray == Tray.STORAGE) Tray.NONE else Tray.STORAGE)
+            KeyEvent.KEYCODE_C -> toggleCraft()
+            KeyEvent.KEYCODE_P -> toggleColony()
+            KeyEvent.KEYCODE_L -> toggleLog()
+            KeyEvent.KEYCODE_R -> roofBtn.performClick()
+            KeyEvent.KEYCODE_G -> gasBtn.performClick()
+            KeyEvent.KEYCODE_F5 -> { doManualSave(); toast(menuNote, if (menuNote == "Game saved.") Palette.GOOD else Palette.BAD) }
+        }
+        return true
     }
 
     @Deprecated("Deprecated in Java")
