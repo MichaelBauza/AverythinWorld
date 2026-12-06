@@ -67,7 +67,8 @@ enum class ActionType(val label: String, val skill: Skill?) {
     DIG_GRAVE("Digging a grave", Skill.MINING),
     BURY("Burying the dead", null),
     TEND_GRAVE("Tending a grave", null),
-    HAUL_CARCASS("Hauling a carcass", null)
+    HAUL_CARCASS("Hauling a carcass", null),
+    CARAVAN("Getting the caravan ready", null)
 }
 
 class Action(
@@ -155,6 +156,7 @@ class Person(
     var failedTargets = HashMap<Int, Long>()
     var lastName = ""
     var figureId = -1
+    var caravan = 0                       // id of the caravan they are gathering for or travelling with; 0 = none
     val knows = HashSet<Int>()          // history events this person knows about
     val talks = ArrayList<String>()     // recent conversations, newest last
     var lastHurtBy = -1

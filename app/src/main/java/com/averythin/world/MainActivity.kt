@@ -100,6 +100,8 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
 
     private enum class Tray { NONE, ORDERS, BUILD, STORAGE }
     private lateinit var craft: CraftPanel
+    private lateinit var caravan: com.averythin.world.ui.CaravanPanel
+    private lateinit var caravanBtn: IconButton
     private lateinit var colony: ColonyPanel
     private lateinit var fightPanel: FightPanel
     private var tray = Tray.NONE
@@ -387,6 +389,9 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         bottom.addView(chronicle.root, spaced(8f))
         craft = CraftPanel(this, { world }, { toggleCraft() }, { i -> toggleCraft(); game.centerOn(ix(i) + 0.5f, iy(i) + 0.5f); onTileTapped(i) })
         bottom.addView(craft.root, spaced(8f))
+        caravan = com.averythin.world.ui.CaravanPanel(this, { world }, { caravan.root.visibility = View.GONE; if (selectedId >= 0) sheet.visibility = View.VISIBLE },
+            { i -> game.centerOn(ix(i) + 0.5f, iy(i) + 0.5f) }, { msg -> toast(msg, Palette.TEXT) })
+        bottom.addView(caravan.root, spaced(8f))
         colony = ColonyPanel(this, { world }, { toggleColony() }, { p -> toggleColony(); select(p) })
         bottom.addView(colony.root, spaced(8f))
         fightPanel = FightPanel(this, { world }, { if (selectedId >= 0) sheet.visibility = View.VISIBLE }, { p -> goTo(p) })
@@ -613,6 +618,8 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         dock.addView(IconButton(this, Icon.WORKBENCH, "Craft").apply { setOnClickListener { toggleCraft() } })
         dockButtons = mapOf(Tray.ORDERS to orders, Tray.BUILD to build, Tray.STORAGE to storage)
         dock.addView(IconButton(this, Icon.COLONY, "Colony").apply { setOnClickListener { toggleColony() } })
+        caravanBtn = IconButton(this, Icon.CART, "Caravan").apply { visibility = View.GONE; setOnClickListener { toggleCaravan() } }
+        dock.addView(caravanBtn)
         dock.addView(IconButton(this, Icon.LOG, "Chronicle").apply { setOnClickListener { toggleLog() } })
         return dock
     }
@@ -636,7 +643,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         tray = t
         tileCard.visibility = View.GONE
         chronicle.root.visibility = View.GONE
-        if (::craft.isInitialized) craft.root.visibility = View.GONE
+        if (::craft.isInitialized) craft.root.visibility = View.GONE; if (::caravan.isInitialized) caravan.root.visibility = View.GONE
         if (::colony.isInitialized) colony.root.visibility = View.GONE; hideFight()
         tool = when (t) {
             Tray.NONE -> Tool.SELECT
@@ -790,19 +797,25 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
 
     private fun toggleColony() {
         val show = colony.root.visibility != View.VISIBLE
-        if (show) { openTray(Tray.NONE); craft.root.visibility = View.GONE; sheet.visibility = View.GONE; tileCard.visibility = View.GONE; chronicle.root.visibility = View.GONE; colony.show() }
+        if (show) { openTray(Tray.NONE); craft.root.visibility = View.GONE; caravan.root.visibility = View.GONE; sheet.visibility = View.GONE; tileCard.visibility = View.GONE; chronicle.root.visibility = View.GONE; colony.show() }
         else { colony.root.visibility = View.GONE; hideFight(); if (selectedId >= 0) sheet.visibility = View.VISIBLE }
+    }
+
+    private fun toggleCaravan() {
+        val show = caravan.root.visibility != View.VISIBLE
+        if (show) { openTray(Tray.NONE); craft.root.visibility = View.GONE; colony.root.visibility = View.GONE; hideFight(); sheet.visibility = View.GONE; tileCard.visibility = View.GONE; chronicle.root.visibility = View.GONE; caravan.show() }
+        else { caravan.root.visibility = View.GONE; if (selectedId >= 0) sheet.visibility = View.VISIBLE }
     }
 
     private fun toggleCraft() {
         val show = craft.root.visibility != View.VISIBLE
-        if (show) { openTray(Tray.NONE); colony.root.visibility = View.GONE; hideFight(); sheet.visibility = View.GONE; tileCard.visibility = View.GONE; chronicle.root.visibility = View.GONE; craft.show() }
+        if (show) { openTray(Tray.NONE); colony.root.visibility = View.GONE; caravan.root.visibility = View.GONE; hideFight(); sheet.visibility = View.GONE; tileCard.visibility = View.GONE; chronicle.root.visibility = View.GONE; craft.show() }
         else { craft.root.visibility = View.GONE; if (selectedId >= 0) sheet.visibility = View.VISIBLE }
     }
 
     private fun toggleLog() {
         val show = chronicle.root.visibility != View.VISIBLE
-        if (show) { openTray(Tray.NONE); craft.root.visibility = View.GONE; colony.root.visibility = View.GONE; hideFight(); sheet.visibility = View.GONE; tileCard.visibility = View.GONE; chronicle.show() }
+        if (show) { openTray(Tray.NONE); craft.root.visibility = View.GONE; caravan.root.visibility = View.GONE; colony.root.visibility = View.GONE; hideFight(); sheet.visibility = View.GONE; tileCard.visibility = View.GONE; chronicle.show() }
         else { chronicle.root.visibility = View.GONE; if (selectedId >= 0) sheet.visibility = View.VISIBLE }
     }
 
@@ -938,6 +951,13 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         val beast = world.animalAt(i)
         if (picker != null && beast != null) { showAnimalActs(picker, beast); return }
         val st = world.tiles[i].structure
+        if (st == Structure.CART && world.tiles[i].blueprint == null) {
+            openTray(Tray.NONE); sheet.visibility = View.GONE; tileCard.visibility = View.GONE; chronicle.root.visibility = View.GONE
+            craft.root.visibility = View.GONE; colony.root.visibility = View.GONE
+            com.averythin.world.sim.Caravans.sync(world)
+            caravan.show(i)
+            return
+        }
         if (st != null && st.isBench && world.tiles[i].blueprint == null) {
             openTray(Tray.NONE); sheet.visibility = View.GONE; tileCard.visibility = View.GONE; chronicle.root.visibility = View.GONE
             craft.showBench(st)
@@ -1168,7 +1188,9 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         refreshSheet(false)
         chronicle.refresh(false)
         craft.refresh(false)
+        caravan.refresh(false)
         colony.refresh(false)
+        caravanBtn.visibility = if (world.caravans?.isNotEmpty() == true) View.VISIBLE else View.GONE
         if (::fightPanel.isInitialized) fightPanel.refresh()
     }
 
@@ -1202,7 +1224,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         openTray(Tray.NONE)
         sheet.visibility = View.GONE; tileCard.visibility = View.GONE; chronicle.root.visibility = View.GONE
         colony.root.visibility = View.GONE
-        if (::craft.isInitialized) craft.root.visibility = View.GONE
+        if (::craft.isInitialized) craft.root.visibility = View.GONE; if (::caravan.isInitialized) caravan.root.visibility = View.GONE
         fightPanel.show(id)
     }
 
@@ -1323,6 +1345,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
             menuOpen -> closeMenu()
             guide.visibility == View.VISIBLE -> showGuide(guideSteps.size)
             newWorldCard.visibility == View.VISIBLE && ready -> newWorldCard.visibility = View.GONE
+            caravan.root.visibility == View.VISIBLE -> toggleCaravan()
             craft.root.visibility == View.VISIBLE -> toggleCraft()
             colony.root.visibility == View.VISIBLE -> toggleColony()
             chronicle.root.visibility == View.VISIBLE -> toggleLog()

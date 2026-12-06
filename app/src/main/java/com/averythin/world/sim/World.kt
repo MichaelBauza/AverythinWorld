@@ -159,6 +159,8 @@ class World(val seed: Long) : Serializable {
     var spoiledToday = 0
     var lastGasLog = 0L
     var graves: HashMap<Int, Grave>? = null
+    var caravans: ArrayList<Caravan>? = null
+    var caravanSeq = 0
     var ghosts: ArrayList<Ghost>? = null
     var festival: Party? = null
     var weddingList: ArrayList<WeddingPlan>? = null
@@ -289,6 +291,7 @@ class World(val seed: Long) : Serializable {
         Roles.hourly(this)
         Care.hourly(this)
         Graves.hourly(this)
+        Caravans.hourly(this)
         Levels.unstick(this)
         Care.woundWatch(this)
         Notices.stockWatch(this)

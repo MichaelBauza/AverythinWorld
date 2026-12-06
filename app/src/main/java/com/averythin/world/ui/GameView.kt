@@ -18,6 +18,7 @@ import android.view.View
 import com.averythin.world.sim.AState
 import com.averythin.world.sim.ActionType
 import com.averythin.world.sim.Graves
+import com.averythin.world.sim.Caravans
 import com.averythin.world.sim.Decay
 import com.averythin.world.sim.Animal
 import com.averythin.world.sim.Cell
@@ -1431,6 +1432,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
                 Icons.draw(c, if (up) Icon.LEVEL_UP else Icon.LEVEL_DOWN, cx + h * 0.0f, cy, ts * 0.38f, 0xCCFFFFFF.toInt())
             }
             Structure.CHIMNEY -> drawChimney(c, w, i, cx, cy, ts, now)
+            Structure.CART -> drawCart(c, w, i, cx, cy, ts)
             Structure.CRATE -> { if (!ThingArt.draw(c, pa, paint, "CRATE", cx, cy, ts * 0.85f)) Icons.draw(c, Icon.forStructure(s), cx, cy, ts * 0.95f, Color.WHITE) }
             Structure.BED -> {
                 val owner = w.person(w.tiles[i].owner)
@@ -1529,6 +1531,34 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
     }
 
     /** A stone chimney: courses of grey stone laid in mortar. The top tile shows the capped, sooty flue; the lower one the stack through the room. */
+    /** A parked cart: planks, two wheels, a pole to pull it by, and a heap of goods when it is loaded. */
+    private fun drawCart(c: Canvas, w: World, i: Int, cx: Float, cy: Float, ts: Float) {
+        val l = cx - ts / 2f; val tp = cy - ts / 2f
+        val np = pa.grid(ts)
+        val a = np / 8f
+        fun g(v: Float) = (v * a).toInt()
+        val wood = 0xFF8C5C35.toInt(); val dark = 0xFF5A3A20.toInt(); val light = 0xFFB07A45.toInt()
+        // Wheels, behind the bed.
+        pa.px(c, l, tp, g(1.2f), g(5.6f), 0xFF2E2118.toInt(), g(1.6f), g(2f))
+        pa.px(c, l, tp, g(5.2f), g(5.6f), 0xFF2E2118.toInt(), g(1.6f), g(2f))
+        pa.px(c, l, tp, g(1.4f), g(5.9f), 0xFF7A5430.toInt(), max(1, g(1.2f)), max(1, g(1.4f)))
+        pa.px(c, l, tp, g(5.4f), g(5.9f), 0xFF7A5430.toInt(), max(1, g(1.2f)), max(1, g(1.4f)))
+        // The bed and its side rail.
+        pa.px(c, l, tp, g(0.8f), g(2.6f), dark, g(6.4f), g(3.2f))
+        pa.px(c, l, tp, g(1f), g(2.8f), wood, g(6f), g(2.8f))
+        pa.px(c, l, tp, g(1f), g(2.8f), light, g(6f), max(1, g(0.5f)))
+        pa.px(c, l, tp, g(1f), g(4.4f), dark, g(6f), max(1, g(0.4f)))
+        // The pole it is pulled by.
+        pa.px(c, l, tp, g(7f), g(4f), dark, max(1, g(1f)), max(1, g(0.5f)))
+        val loaded = Caravans.at(w, i)?.loaded ?: 0
+        if (loaded > 0) {
+            val h = (1 + (loaded * 3f / Caravans.CAPACITY)).coerceAtMost(3.6f)
+            pa.px(c, l, tp, g(1.6f), g(2.6f - h), 0xFFC9B27C.toInt(), g(2.4f), g(h))
+            pa.px(c, l, tp, g(4.2f), g(2.6f - h * 0.7f), 0xFFA88A55.toInt(), g(2.2f), g(h * 0.7f))
+            pa.px(c, l, tp, g(1.6f), g(2.6f - h), 0xFFE0CF9F.toInt(), g(2.4f), max(1, g(0.4f)))
+        }
+    }
+
     private fun drawChimney(c: Canvas, w: World, i: Int, cx: Float, cy: Float, ts: Float, now: Long) {
         val l = cx - ts / 2f; val tp = cy - ts / 2f
         val np = pa.grid(ts)

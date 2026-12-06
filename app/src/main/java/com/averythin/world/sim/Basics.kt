@@ -98,9 +98,10 @@ enum class Structure(
     DRUG_STATION("Drug station", 5, 3, 160, true, 0f, false, "Presses and steeps raw plants into potent, valuable doses. Needs Pharmacology research."),
     LAMP("Lamp", 2, 4, 70, false, 0.5f, false, "A steady electric light that burns all night without fuel. Needs Electricity research."),
     CHIMNEY("Chimney", 0, 6, 120, true, 0.2f, false, "A stone flue through the ceiling. Smoke and foul air rise up it to the space above, and fresh air drifts down. Needs open space overhead: dig the rock out first."),
-    MASON_BENCH("Stone craft table", 2, 8, 150, true, 0f, false, "Cuts stone into tombstones and grave borders.");
+    MASON_BENCH("Stone craft table", 2, 8, 150, true, 0f, false, "Cuts stone into tombstones and grave borders."),
+    CART("Caravan cart", 12, 0, 160, true, 0f, false, "A sturdy cart. Tap it to plan a caravan: who goes, where, and what rides in the cart.");
 
-    val isBench: Boolean get() = ordinal >= WORKBENCH.ordinal && this != CHIMNEY
+    val isBench: Boolean get() = ordinal >= WORKBENCH.ordinal && this != CHIMNEY && this != CART
 }
 
 class Tile(var terrain: Terrain) : Serializable {

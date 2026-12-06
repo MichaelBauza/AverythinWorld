@@ -17,7 +17,7 @@ enum class Icon {
     PAUSE, PLAY, FF, FFF, WALL, STONE_WALL, DOOR, FLOOR, BED, TABLE, STOOL, TORCH, STOVE, HEARTH, ROOM, CHECK, HEART, CROSS, PERSON,
     ORE, IRON, SAND, GLASS, GRAIN, TOBACCO, FLAX, CLOTH, ALE, CIGAR, CIGARETTE,
     WORKBENCH, FORGE, KILN, LOOM, BREWERY, RACK, FIELD, SHOVEL, ITEM, ORDERS,
-    MEAT, HIDE, LEATHER, FUR, TANRACK, BOW, TOY, GAME, MUSIC, HUNT, STAIRS, LADDER, DIG_DOWN, LEVEL_UP, LEVEL_DOWN, COLONY, FLASK, LEAF, BULB, CRATE, ROOF, CHIMNEY, AIR, TOMBSTONE, GRAVE_CROSS, FLOWER, GRAVE_BORDER, MASON, SPADE;
+    MEAT, HIDE, LEATHER, FUR, TANRACK, BOW, TOY, GAME, MUSIC, HUNT, STAIRS, LADDER, DIG_DOWN, LEVEL_UP, LEVEL_DOWN, COLONY, FLASK, LEAF, BULB, CRATE, ROOF, CHIMNEY, AIR, TOMBSTONE, GRAVE_CROSS, FLOWER, GRAVE_BORDER, MASON, SPADE, CART;
 
     companion object {
         fun forStructure(s: Structure): Icon = when (s) {
@@ -46,6 +46,7 @@ enum class Icon {
             Structure.LAMP -> BULB
             Structure.CHIMNEY -> CHIMNEY
             Structure.MASON_BENCH -> MASON
+            Structure.CART -> CART
         }
         fun forCarry(k: CarryKind): Icon = when (k) {
             CarryKind.FOOD -> BERRY; CarryKind.WOOD -> WOOD; CarryKind.STONE -> STONE; CarryKind.MEAL -> MEAL
@@ -449,6 +450,11 @@ object Icons {
             Icon.SPADE -> {
                 stroke(color, sw); c.drawLine(X(12f), Y(2f), X(12f), Y(14f), p); c.drawLine(X(9f), Y(3f), X(15f), Y(3f), p)
                 fill(color); path.reset(); path.moveTo(X(7f), Y(14f)); path.lineTo(X(17f), Y(14f)); path.lineTo(X(12f), Y(22f)); path.close(); c.drawPath(path, p)
+            }
+            Icon.CART -> {
+                fill(color); r.set(X(3f), Y(8f), X(18f), Y(14f)); c.drawRect(r, p)
+                stroke(color, sw); c.drawLine(X(18f), Y(10f), X(22f), Y(7f), p)
+                c.drawCircle(X(7f), Y(18f), 3f * u, p); c.drawCircle(X(15f), Y(18f), 3f * u, p)
             }
             Icon.CHIMNEY -> {
                 fill(color)

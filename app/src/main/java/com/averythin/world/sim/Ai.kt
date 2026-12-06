@@ -110,7 +110,7 @@ object Ai {
     private fun isWakeHour(world: World, p: Person): Boolean = !isSleepHour(world, p)
 
     private val keepDoing = setOf(ActionType.EAT_STORE, ActionType.EAT_BUSH, ActionType.TREAT, ActionType.LABOUR, ActionType.TEND_CHILD,
-        ActionType.DRINK_WATER, ActionType.DELIVER, ActionType.WASH, ActionType.SLEEP, ActionType.BEING_TREATED, ActionType.FESTIVAL, ActionType.EAT_PACK, ActionType.TALK, ActionType.DETAINED, ActionType.THERAPY, ActionType.HYSTERIA, ActionType.ENFORCE, ActionType.PASSED_OUT, ActionType.RECOVER, ActionType.CARRY, ActionType.INTERVENE, ActionType.EVACUATE, ActionType.BURY, ActionType.HAUL_CARCASS)
+        ActionType.DRINK_WATER, ActionType.DELIVER, ActionType.WASH, ActionType.SLEEP, ActionType.BEING_TREATED, ActionType.FESTIVAL, ActionType.EAT_PACK, ActionType.TALK, ActionType.DETAINED, ActionType.THERAPY, ActionType.HYSTERIA, ActionType.ENFORCE, ActionType.PASSED_OUT, ActionType.RECOVER, ActionType.CARRY, ActionType.INTERVENE, ActionType.EVACUATE, ActionType.BURY, ActionType.HAUL_CARCASS, ActionType.CARAVAN)
 
     private fun sleepTick(world: World, p: Person) {
         val e = p.need(Need.ENERGY)
@@ -233,6 +233,7 @@ object Ai {
         }
 
         if (p.carry != CarryKind.NONE || p.carryThing >= 0) opts.add(Option(95f, "deliver") { Action(ActionType.DELIVER) })
+        if (p.caravan != 0) Caravans.gatherAction(world, p)?.let { ga -> opts.add(Option(130f, "caravan") { ga }) }
 
         if (h < 0.6f) {
             val sc = sq(1 - h) * 110f * (if (p.has(Quirk.GLUTTON)) 1.15f else 1f) + (if (h < 0.15f) 60f else 0f)
@@ -908,6 +909,11 @@ object Ai {
             ActionType.BURY -> bury(world, p, a)
             ActionType.TEND_GRAVE -> tendGrave(world, p, a)
             ActionType.HAUL_CARCASS -> haulCarcass(world, p, a)
+            ActionType.CARAVAN -> {
+                val cv = Caravans.of(world, p)
+                if (cv == null || cv.state != CState.GATHERING) { p.caravan = 0; world.cancelAction(p) }
+                else if (walkTo(world, p, a, a.target, true)) cv.ready.add(p.id)
+            }
             ActionType.INTERVENE -> stepIn(world, p, a)
         }
     }

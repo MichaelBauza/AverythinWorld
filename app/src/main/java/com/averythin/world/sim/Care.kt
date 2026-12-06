@@ -49,7 +49,7 @@ object Care {
 
     // ---------------------------------------------------------------- the dead
 
-    fun anyPerson(w: World, id: Int): Person? = w.person(id) ?: w.dead.firstOrNull { it.id == id }
+    fun anyPerson(w: World, id: Int): Person? = w.person(id) ?: w.dead.firstOrNull { it.id == id } ?: Caravans.awayPerson(w, id)
 
     fun layBody(w: World, p: Person) {
         p.deathTick = w.tick
