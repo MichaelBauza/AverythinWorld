@@ -62,6 +62,16 @@ public final class TextRuns {
         for (Run r : line(t, f).runs) { g.setFont(r.font); g.drawString(r.text, x + r.x, y); }
     }
 
+    /** Which font draws each symbol, or "MISSING": the build's self-test checks this on Windows. */
+    public static String check(String symbols, Typeface t) {
+        StringBuilder b = new StringBuilder();
+        symbols.codePoints().forEach(cp -> {
+            Font f = t.font.canDisplay(cp) ? t.font : fallback(cp, t.font);
+            b.append(String.format("U+%04X %s%n", cp, f.canDisplay(cp) ? f.getFontName() : "MISSING"));
+        });
+        return b.toString();
+    }
+
     public static float ascent(Font f) { return f.getLineMetrics("Ag", FRC).getAscent(); }
     public static float descent(Font f) { java.awt.font.LineMetrics m = f.getLineMetrics("Ag", FRC); return m.getDescent() + m.getLeading(); }
 }

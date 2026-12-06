@@ -55,6 +55,7 @@ class SelfTest(private val dir: File, val w: Int, val h: Int, val density: Float
             "pan" -> { val (x, y, x2, y2) = n(); robot { o -> mouseMove(o.x + x.toInt(), o.y + y.toInt()); val m = java.awt.event.InputEvent.BUTTON3_DOWN_MASK; delay(60); mousePress(m); for (k in 1..10) { mouseMove(o.x + (x + (x2 - x) * k / 10).toInt(), o.y + (y + (y2 - y) * k / 10).toInt()); delay(20) }; mouseRelease(m) }; until += 600_000_000L }
             "type" -> { robot { keyPress(arg.toInt()); delay(60); keyRelease(arg.toInt()) }; until += 400_000_000L }
             "size" -> { val (x, y) = n(); d.setSize(x.toInt(), y.toInt()); until += 600_000_000L }
+            "fonts" -> { dir.mkdirs(); File(dir, "fonts.txt").writeText(android.graphics.TextRuns.check("·—…×♥•–✓−💭☰★▾”“✶✝▼▶▴▲→°", com.averythin.world.ui.Fonts.bold)) }
             "fps" -> { println("SELFTEST fps ${d.fps}"); dir.mkdirs(); File(dir, "fps.txt").appendText("${d.fps} at ${s.w}x${s.h}\n") }
             "quit" -> app.finish()
         }
