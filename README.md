@@ -25,5 +25,5 @@ download `AverythinWorld.apk`. Builds share one signing key, so a new build inst
 ## Code layout
 - `app/src/main/java/com/averythin/world/sim/` — the simulation, plain Kotlin with no Android code.
 - `app/src/main/java/com/averythin/world/ui/` and `MainActivity.kt` — Android rendering and panels.
-- `desktop/` — the PC version. It compiles the same game sources against a small stand-in for Android (`desktop/src/main/java/android`)
+- `desktop/` — the PC version. It compiles the same game sources against a small stand-in for Android (`desktop/src/android/java/android`)
   drawn with Java2D, so a new feature in the game reaches both. `SelfTest.kt` plays a script and takes pictures.

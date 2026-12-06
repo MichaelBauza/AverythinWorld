@@ -65,7 +65,7 @@ jobs:
             if (-not $p.WaitForExit(120000)) { $p.Kill(); throw 'The game did not finish' }
             if ($p.ExitCode -ne 0) { Get-Content "$env:APPDATA\Averythin World\crash.txt" -ErrorAction SilentlyContinue; throw "Exit code $($p.ExitCode)" }
           }
-          Play @('shot:1-new', 'click:50', 'click:Create', 'wait:15000', 'shot:2-guide', 'click:Skip', 'wait:4000', 'shot:3-map', 'fps')
+          Play @('shot:1-new', 'click:Create', 'wait:20000', 'shot:2-guide', 'click:Skip', 'wait:4000', 'shot:3-map', 'fps')
           # A second run must find the world the first one saved.
           Play @('wait:1000', 'mouse:500,620,1', 'key:61', 'wait:800', 'shot:4-person', 'type:27', 'type:27', 'wait:500', 'shot:5-menu', 'fps')
           Get-Content shots\fps.txt
