@@ -13,16 +13,23 @@ public class Dialog {
     private final Window win = new Window();
     private View content;
     private FrameLayout sheet;
+    private boolean cancelable = true;
+    private Runnable gone;
     public Dialog(Context c) { ctx = c; }
     public boolean requestWindowFeature(int f) { return true; }
     public Window getWindow() { return win; }
+    public void setCancelable(boolean c) { cancelable = c; }
+    /** Called once the pop-up has closed, however that happened. */
+    public void onGone(Runnable r) { gone = r; }
+    /** Esc, a right-click or a click outside. */
+    void cancel() { if (cancelable) dismiss(); }
     public void setContentView(View v) { content = v; }
     public boolean isShowing() { return sheet != null; }
     public void show() {
         if (sheet != null) return;
         sheet = new FrameLayout(ctx);
         sheet.setBackgroundColor(((int) (win.dim * 255)) << 24);
-        sheet.setOnClickListener(v -> dismiss());
+        sheet.setOnClickListener(v -> cancel());
         sheet.addView(content, new FrameLayout.LayoutParams(win.width, win.height, Gravity.CENTER));
         ((Activity) ctx).pushDialog(this, sheet);
     }
@@ -30,5 +37,6 @@ public class Dialog {
         if (sheet == null) return;
         ((Activity) ctx).popDialog(this, sheet);
         sheet.removeAllViews(); sheet = null;
+        if (gone != null) gone.run();
     }
 }

@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+# One at a time, so versions are published in order.
+concurrency:
+  group: build-pc
+
 jobs:
   # The phone app shares these sources, so make sure it still builds. Publishing it stays with "Build APK".
   phone-check:
@@ -23,6 +27,8 @@ jobs:
 
   windows:
     runs-on: windows-latest
+    permissions:
+      contents: write     # to publish the finished exe
     defaults:
       run:
         shell: pwsh
@@ -40,38 +46,98 @@ jobs:
         run: |
           jpackage --type app-image --name AverythinWorld --dest desktop/build/image --input desktop/build/app `
             --main-jar game.jar --main-class com.averythin.desktop.MainKt --icon desktop/launcher/icon.ico `
-            --add-modules java.base,java.desktop --jlink-options "--strip-debug --no-header-files --no-man-pages" `
-            --app-version 1.0.0 --vendor "Averythin World" `
+            --add-modules "java.base,java.desktop,jdk.crypto.ec" --jlink-options "--strip-debug --no-header-files --no-man-pages" `
+            --app-version 1.0.0 --vendor "Averythin World" --java-options "-Daverythin.build=${{ github.run_number }}" `
             --java-options "-Xss8m" --java-options "-Xmx2g" --java-options "-Dsun.java2d.uiScale=1" --java-options "-Dsun.java2d.d3d=false"
           if ($LASTEXITCODE) { exit 1 }
 
       - name: Make the single exe
         run: |
+          @'
           Add-Type -AssemblyName System.IO.Compression.FileSystem
-          [IO.Compression.ZipFile]::CreateFromDirectory("$pwd/desktop/build/image/AverythinWorld", "$pwd/game.zip", 'Optimal', $false)
-          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /out:AverythinWorld.exe `
-            /win32icon:desktop\launcher\icon.ico /resource:game.zip,game.zip /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll desktop\launcher\Launcher.cs
-          if ($LASTEXITCODE) { exit 1 }
+          function Pack($image, $out) {
+            Remove-Item game.zip -ErrorAction SilentlyContinue
+            [IO.Compression.ZipFile]::CreateFromDirectory("$pwd/$image", "$pwd/game.zip", 'Optimal', $false)
+            & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ "/out:$out" `
+              /win32icon:desktop\launcher\icon.ico /resource:game.zip,game.zip /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll desktop\launcher\Launcher.cs
+            if ($LASTEXITCODE) { throw 'The launcher did not compile' }
+          }
+          function Describe($exe, $name, $build) {
+            $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+            "build=$build`nfile=$name`nsize=$((Get-Item $exe).Length)`nsha256=$hash`n`n" + (Get-Content desktop/WHATS_NEW.txt -Raw)
+          }
+          function Play($exe, $steps) {
+            $p = Start-Process $exe -ArgumentList (@('--selftest', "$pwd\shots", '1000', '660', '1', '--') + $steps) -PassThru
+            if (-not $p.WaitForExit(150000)) { $p.Kill(); throw 'The game did not finish' }
+            if ($p.ExitCode -ne 0) { Get-Content "$env:APPDATA\Averythin World\crash.txt" -ErrorAction SilentlyContinue; throw "Exit code $($p.ExitCode)" }
+          }
+          '@ | Set-Content tools.ps1
+          . ./tools.ps1
+          Pack desktop/build/image/AverythinWorld AverythinWorld.exe
           Get-Item AverythinWorld.exe | Select-Object Name, Length
 
       - uses: actions/upload-artifact@v4
         with: { name: AverythinWorld-exe, path: AverythinWorld.exe, compression-level: 0 }
 
       - name: Play it
-        timeout-minutes: 5
+        timeout-minutes: 6
         run: |
-          function Play($steps) {
-            $p = Start-Process .\AverythinWorld.exe -ArgumentList (@('--selftest', "$pwd\shots", '1000', '660', '1', '--') + $steps) -PassThru
-            if (-not $p.WaitForExit(120000)) { $p.Kill(); throw 'The game did not finish' }
-            if ($p.ExitCode -ne 0) { Get-Content "$env:APPDATA\Averythin World\crash.txt" -ErrorAction SilentlyContinue; throw "Exit code $($p.ExitCode)" }
-          }
-          Play @('shot:1-new', 'click:Create', 'wait:20000', 'shot:2-guide', 'click:Skip', 'wait:4000', 'shot:3-map', 'fps')
+          . ./tools.ps1
+          Play .\AverythinWorld.exe @('shot:1-new', 'click:Create', 'wait:20000', 'shot:2-guide', 'click:Skip', 'wait:4000', 'shot:3-map', 'fps')
           # A second run must find the world the first one saved.
-          Play @('wait:1000', 'mouse:500,620,1', 'key:61', 'wait:800', 'shot:4-person', 'type:27', 'type:27', 'wait:500', 'shot:5-menu', 'fps', 'fonts')
-          Get-Content shots\fps.txt, shots\fonts.txt
+          Play .\AverythinWorld.exe @('wait:1000', 'mouse:500,620,1', 'key:61', 'wait:800', 'shot:4-person', 'type:27', 'type:27', 'wait:500', 'shot:5-menu', 'fps', 'fonts', 'https')
+          Get-Content shots\fps.txt, shots\fonts.txt, shots\https.txt
           if (Select-String -Quiet MISSING shots\fonts.txt) { throw 'A symbol has no font' }
-          Get-ChildItem "$env:APPDATA\Averythin World"
+          if (Select-String -Quiet FAILED shots\https.txt) { throw 'The game cannot reach GitHub' }
+
+      - name: Update it
+        timeout-minutes: 8
+        run: |
+          # Two practice copies, versions 1 and 2, that look for updates on this machine. Version 1 must turn itself into version 2.
+          . ./tools.ps1
+          foreach ($n in 1, 2) {
+            Copy-Item -Recurse desktop/build/image/AverythinWorld "practice$n"
+            $cfg = "practice$n/app/AverythinWorld.cfg"
+            (Get-Content $cfg) -replace '-Daverythin\.build=\d+', "-Daverythin.build=$n" | Set-Content $cfg
+            Add-Content $cfg 'java-options=-Daverythin.update=http://127.0.0.1:8099'
+            Pack "practice$n" "practice$n.exe"
+          }
+          New-Item -ItemType Directory site, play | Out-Null
+          Copy-Item practice2.exe site/two.exe
+          Describe practice2.exe two.exe 2 | Set-Content site/version.txt
+          Copy-Item practice1.exe 'play/My Game.exe'
+          $web = Start-Process python -ArgumentList '-m', 'http.server', '8099', '--bind', '127.0.0.1', '--directory', 'site' -PassThru
+          Start-Sleep 2
+          try { Play 'play\My Game.exe' @('wait:4000', 'shot:6-update', 'update', 'wait:6000') } finally { Stop-Process $web }
+          Get-Content shots\update.txt; Get-ChildItem play
+          if ((Get-FileHash 'play/My Game.exe').Hash -ne (Get-FileHash practice2.exe).Hash) { throw 'The exe was not replaced' }
+          if ((Get-Content shots\update.txt) -join '|' -ne 'build 1 offered True|build 2 offered False') { throw 'Unexpected update steps' }
+          if ((Get-ChildItem play).Count -ne 1) { throw 'The update left files behind' }
 
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: pictures, path: shots }
+
+      - name: Publish for the game's updater
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/pc-port'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          . ./tools.ps1
+          $build = ${{ github.run_number }}
+          gh release view pc --json assets 2>$null | Set-Content assets.json
+          if ($LASTEXITCODE) {
+            gh release create pc --target $env:GITHUB_SHA --latest=false --title 'Averythin World for Windows' --notes 'Download AverythinWorld.exe and double-click it. It updates itself after that.'
+            if ($LASTEXITCODE) { throw 'Could not create the release' }
+            $have = @()
+          } else { $have = @((Get-Content assets.json -Raw | ConvertFrom-Json).assets.name) }
+          $old = @($have | Where-Object { $_ -match '^AverythinWorld-(\d+)\.exe$' } | Sort-Object { [int]($_ -replace '\D') } -Descending)
+          if ($old.Count -and [int]($old[0] -replace '\D') -gt $build) { 'A newer version is already out.'; exit 0 }
+          # The numbered exe goes up before version.txt points at it, and the previous one stays for anyone halfway through a download.
+          $name = "AverythinWorld-$build.exe"
+          Copy-Item AverythinWorld.exe $name
+          Describe $name $name $build | Set-Content version.txt
+          foreach ($f in $name, 'AverythinWorld.exe', 'version.txt') { gh release upload pc $f --clobber; if ($LASTEXITCODE) { throw "Could not upload $f" } }
+          $old | Where-Object { $_ -ne $name } | Select-Object -Skip 1 | ForEach-Object { gh release delete-asset pc $_ --yes }
+          Get-Content version.txt
+          exit 0

@@ -61,6 +61,8 @@ class Desktop(private val test: SelfTest?) {
     private val fixed = HashMap<View, Float>()     // scroll areas sized as a share of the window's height
     private var lastH = 0
     var fps = 0f
+    private var updater: Updater? = null
+    private var exitCode = 0
 
     fun origin(): Point = canvas.locationOnScreen
     fun setSize(w: Int, h: Int) = frame.setSize(w, h)
@@ -100,6 +102,8 @@ class Desktop(private val test: SelfTest?) {
         game = find(app.screen()) ?: error("The map is missing")
         View.live = game
         app.resume()
+        updater = Updater.create(app, test != null) { exitCode = Updater.RESTART; app.finish() }
+        updater?.check()
         loop()
     }
 
@@ -257,7 +261,7 @@ class Desktop(private val test: SelfTest?) {
         }
         if (!asleep) app.pause()      // saves the world
         frame.dispose()
-        exitProcess(0)
+        exitProcess(exitCode)
     }
 
     companion object {
@@ -299,7 +303,7 @@ fun main(args: Array<String>) {
             val text = Log.getStackTraceString(t)
             try { File(dir, "crash.txt").writeText(text.take(4000)) } catch (_: Throwable) { }
             System.err.println(text)
-            if (test == null) JOptionPane.showMessageDialog(null, "The game stopped because of an error. Your last autosave is safe.\n\n" + text.lines().take(12).joinToString("\n"), "Averythin World", JOptionPane.ERROR_MESSAGE)
+            if (test == null) JOptionPane.showMessageDialog(null, "The game stopped because of an error. Your last autosave is safe.\n\n" + text.lines().take(12).joinToString("\n") + "\n\nThe newest version is always at ${Updater.PAGE}", "Averythin World", JOptionPane.ERROR_MESSAGE)
             exitProcess(2)
         }
     }, "game", 512L shl 20).start()

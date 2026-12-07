@@ -55,6 +55,10 @@ class SelfTest(private val dir: File, val w: Int, val h: Int, val density: Float
             "pan" -> { val (x, y, x2, y2) = n(); robot { o -> mouseMove(o.x + x.toInt(), o.y + y.toInt()); val m = java.awt.event.InputEvent.BUTTON3_DOWN_MASK; delay(60); mousePress(m); for (k in 1..10) { mouseMove(o.x + (x + (x2 - x) * k / 10).toInt(), o.y + (y + (y2 - y) * k / 10).toInt()); delay(20) }; mouseRelease(m) }; until += 600_000_000L }
             "type" -> { robot { keyPress(arg.toInt()); delay(60); keyRelease(arg.toInt()) }; until += 400_000_000L }
             "size" -> { val (x, y) = n(); d.setSize(x.toInt(), y.toInt()); until += 600_000_000L }
+            // Says yes to an update if one is offered, and notes which version this was.
+            "update" -> { val p = find(root, "Update now", 0f, 0f); dir.mkdirs(); File(dir, "update.txt").appendText("build ${Updater.BUILD} offered ${p != null}\n"); if (p != null) { touch(MotionEvent.ACTION_DOWN, p.first, p.second); touch(MotionEvent.ACTION_UP, p.first, p.second); until += 60_000_000_000L } }
+            // Proves the bundled runtime can talk to GitHub.
+            "https" -> { dir.mkdirs(); File(dir, "https.txt").writeText(try { "ok ${(java.net.URI("https://github.com/").toURL().openConnection() as java.net.HttpURLConnection).responseCode}" } catch (e: Exception) { "FAILED $e" }) }
             "fonts" -> { dir.mkdirs(); File(dir, "fonts.txt").writeText(android.graphics.TextRuns.check("·—…×♥•–✓−💭☰★▾”“✶✝▼▶▴▲→°", com.averythin.world.ui.Fonts.bold)) }
             "fps" -> { println("SELFTEST fps ${d.fps}"); dir.mkdirs(); File(dir, "fps.txt").appendText("${d.fps} at ${s.w}x${s.h}\n") }
             "quit" -> app.finish()

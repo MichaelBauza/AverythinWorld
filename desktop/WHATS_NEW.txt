@@ -1,0 +1,3 @@
+- The game now checks for new versions and updates itself
+- Notifications moved to the top right
+- Clicking a portrait opens that person's tabs straight away

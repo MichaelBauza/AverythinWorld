@@ -12,7 +12,9 @@ Every push to `main` is built by GitHub Actions. Open the repo's **Releases → 
 download `AverythinWorld.apk`. Builds share one signing key, so a new build installs over the old one and keeps your save.
 
 ## Get the PC version
-`Build PC` in GitHub Actions makes `AverythinWorld.exe` for 64-bit Windows: one file, nothing to install. It unpacks itself to
+Download `AverythinWorld.exe` from the [`pc` release](https://github.com/MichaelBauza/AverythinWorld/releases/tag/pc) (64-bit Windows, one file, nothing to
+install). Each start it looks there for a newer version and offers to update itself. `Build PC` publishes every build that passes its tests;
+write what changed in `desktop/WHATS_NEW.txt`, which the update pop-up shows. The exe unpacks itself to
 `%LOCALAPPDATA%\Averythin World`; saves are kept in `%APPDATA%\Averythin World`.
 
 ## Controls

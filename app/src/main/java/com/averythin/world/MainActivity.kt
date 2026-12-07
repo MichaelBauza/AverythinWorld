@@ -1391,6 +1391,14 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         else if (open && (ready || newWorldCard.visibility != View.VISIBLE)) onBackPressed()
     }
 
+    private var heldSpeed = 0
+
+    /** Stop time while the PC version asks about an update, then carry on as before. */
+    fun holdTime(hold: Boolean) {
+        if (hold) { if (speed > 0 && !menuOpen) { heldSpeed = speed; setSpeed(0) } }
+        else if (heldSpeed > 0) { if (speed == 0 && !menuOpen) setSpeed(heldSpeed); heldSpeed = 0 }
+    }
+
     /** Forget held keys, when the window loses the keyboard. */
     fun releaseKeys() { heldKeys.clear(); game.keyPan(0f, 0f) }
 

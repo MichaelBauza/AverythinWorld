@@ -34,5 +34,5 @@ public class Activity extends Context {
     void popDialog(Dialog d, View sheet) { dialogs.remove(d); screen().removeView(sheet); }
     public boolean hasDialog() { return !dialogs.isEmpty(); }
     /** Close the top pop-up if there is one. */
-    public boolean closeDialog() { if (dialogs.isEmpty()) return false; dialogs.get(dialogs.size() - 1).dismiss(); return true; }
+    public boolean closeDialog() { if (dialogs.isEmpty()) return false; dialogs.get(dialogs.size() - 1).cancel(); return true; }
 }
