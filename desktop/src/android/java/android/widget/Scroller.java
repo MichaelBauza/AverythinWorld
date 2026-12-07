@@ -14,7 +14,9 @@ abstract class Scroller extends FrameLayout {
     private boolean drag, barDrag;
     private final Paint bar = new Paint();
 
-    Scroller(Context c, boolean vert) { super(c); this.vert = vert; }
+    private final int gutter;     // room on the right for the bar, so it never covers the text
+
+    Scroller(Context c, boolean vert) { super(c); this.vert = vert; gutter = vert ? Math.round(9 * Resources.METRICS.density) : 0; }
 
     private View kid() { return kids.isEmpty() ? null : kids.get(0); }
     private int range() { View k = kid(); return k == null ? 0 : Math.max(0, vert ? k.getHeight() + padT + padB - getHeight() : k.getWidth() + padL + padR - getWidth()); }
@@ -32,8 +34,8 @@ abstract class Scroller extends FrameLayout {
         if (k == null) { setMeasuredDimension(resolveSize(0, w), resolveSize(0, h)); return; }
         MarginLayoutParams p = lp(k);
         int free = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
-        k.measure(vert ? childSpec(w, padL + padR, p.width) : free, vert ? free : childSpec(h, padT + padB, p.height));
-        setMeasuredDimension(resolveSize(k.getMeasuredWidth() + padL + padR, w), resolveSize(k.getMeasuredHeight() + padT + padB, h));
+        k.measure(vert ? childSpec(w, padL + padR + gutter, p.width) : free, vert ? free : childSpec(h, padT + padB, p.height));
+        setMeasuredDimension(resolveSize(k.getMeasuredWidth() + padL + padR + gutter, w), resolveSize(k.getMeasuredHeight() + padT + padB, h));
     }
     @Override protected void onLayout(boolean ch, int l, int t, int r, int b) {
         if (kid() != null) place(kid(), padL, padT);

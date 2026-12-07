@@ -325,7 +325,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         })
         top.addView(hudBox, lp(if (Platform.desktop) hud.snugWidth() else MATCH, WRAP))
         val pScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-        portraits = PortraitStrip(this) { p -> select(p); game.centerOn(p.x, p.y) }
+        portraits = PortraitStrip(this) { p -> pickPortrait(p) }
         pScroll.addView(portraits)
         top.addView(pScroll, lp(MATCH, WRAP).apply { topMargin = dpi(4f) })
 
@@ -1139,6 +1139,13 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         if (dropPanel.visibility == View.VISIBLE) rebuildDrop()
     }
 
+    /** A click on a portrait (or the Tab key). On a PC there is room to go straight to the tabs. */
+    private fun pickPortrait(p: Person) {
+        select(p)
+        if (Platform.desktop && !sheetOpen) setSheetOpen(true)
+        game.centerOn(p.x, p.y)
+    }
+
     private fun select(p: Person?) {
         selectedId = p?.id ?: -1
         if (p != null && p.z != viewLevel) { viewLevel = p.z; onLevelChanged() }
@@ -1424,7 +1431,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
                 val n = world.people.size; val at = world.people.indexOfFirst { it.id == selectedId }
                 val p = world.people[if (event?.isShiftPressed == true) (if (at <= 0) n - 1 else at - 1) else (at + 1) % n]
                 if (followId >= 0) followId = p.id
-                select(p); game.centerOn(p.x, p.y)
+                pickPortrait(p)
             }
             KeyEvent.KEYCODE_F -> if (selectedId >= 0) { followId = if (followId == selectedId) -1 else selectedId; sheetFollow.active = followId >= 0; sheetFollow.invalidate() }
             KeyEvent.KEYCODE_J -> openTray(if (tray == Tray.ORDERS) Tray.NONE else Tray.ORDERS)

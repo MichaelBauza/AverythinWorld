@@ -64,9 +64,9 @@ class Inspector(
 
     private fun barRow(into: LinearLayout, name: String, value: Float, color: Int, right: String = "", centered: Boolean = false) {
         val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        row.addView(ctx.label(name, 13f), lp(ctx.dpi(92f), WRAP))
+        row.addView(ctx.label(name, 13f), lp(ctx.dpi(if (Platform.desktop) 112f else 92f), WRAP))
         row.addView(BarView(ctx, value, color, centered), lp(0, WRAP, 1f))
-        row.addView(ctx.label(right, 12f, Palette.TEXT_DIM).apply { gravity = Gravity.END }, lp(ctx.dpi(48f), WRAP))
+        row.addView(ctx.label(right, 12f, Palette.TEXT_DIM).apply { gravity = Gravity.END }, lp(ctx.dpi(if (Platform.desktop) 84f else 48f), WRAP))
         into.add(row, 5f)
     }
 
