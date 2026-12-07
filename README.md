@@ -9,7 +9,7 @@ full body and injury simulation with medicine and surgery, autosave.
 
 ## Get the APK
 Every push to `main` is built by GitHub Actions. Open the repo's **Releases → latest** on your phone and
-download `AverythinWorld.apk`. Builds share one signing key, so a new build installs over the old one and keeps your save.
+download `AverythinWorld.apk`. Every build is signed with the same private key (see `tools/sign-apk.sh`), so a new build installs over the old one and keeps your save.
 
 ## Get the PC version
 Download `AverythinWorld.exe` from the [`pc` release](https://github.com/MichaelBauza/AverythinWorld/releases/tag/pc) (64-bit Windows, one file, nothing to
