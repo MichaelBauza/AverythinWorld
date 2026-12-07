@@ -1,2 +1,2 @@
-- New Update window in the pause menu: check for updates, see when you last checked, and watch the progress
-- Saving and loading moved to their own Save / Load window
+- New main menu with an animated pixel sky (sunny, sunset or storm): Continue, New game, Load game and Exit
+- Pause menu has a Main menu button to go back to it

@@ -121,6 +121,8 @@ interface GameHost {
     fun onPersonTapped(p: Person?)
     fun onTileTapped(i: Int)
     fun onToast(text: String)
+    /** What to paint when there is no world yet: the main menu's sky. */
+    fun drawBackdrop(c: Canvas, w: Int, h: Int)
 }
 
 class GameView(context: Context, private val host: GameHost) : View(context) {
@@ -581,7 +583,7 @@ class GameView(context: Context, private val host: GameHost) : View(context) {
     }
 
     override fun onDraw(screen: Canvas) {
-        if (!host.ready) { screen.drawColor(0xFF1A1E23.toInt()); return }
+        if (!host.ready) { host.drawBackdrop(screen, width, height); invalidate(); return }
         val w = host.world
         val ts = tilePx
         // The world itself is drawn small and scaled up without smoothing, so every pixel is a crisp block.

@@ -83,9 +83,9 @@ jobs:
         timeout-minutes: 6
         run: |
           . ./tools.ps1
-          Play .\AverythinWorld.exe @('shot:1-new', 'click:Create', 'wait:20000', 'shot:2-guide', 'click:Skip', 'wait:4000', 'shot:3-map', 'fps')
+          Play .\AverythinWorld.exe @('wait:800', 'shot:0-menu', 'click:New game', 'wait:400', 'shot:1-new', 'click:Create', 'wait:20000', 'shot:2-guide', 'click:Skip', 'wait:4000', 'shot:3-map', 'fps')
           # A second run must find the world the first one saved.
-          Play .\AverythinWorld.exe @('wait:1000', 'mouse:500,620,1', 'key:61', 'wait:800', 'shot:4-person', 'type:27', 'type:27', 'wait:500', 'shot:5-menu', 'fps', 'fonts', 'https')
+          Play .\AverythinWorld.exe @('wait:1000', 'shot:0-menu2', 'click:Continue', 'wait:3000', 'mouse:500,620,1', 'key:61', 'wait:800', 'shot:4-person', 'type:27', 'type:27', 'wait:500', 'shot:5-menu', 'fps', 'fonts', 'https')
           Get-Content shots\fps.txt, shots\fonts.txt, shots\https.txt
           if (Select-String -Quiet MISSING shots\fonts.txt) { throw 'A symbol has no font' }
           if (Select-String -Quiet FAILED shots\https.txt) { throw 'The game cannot reach GitHub' }

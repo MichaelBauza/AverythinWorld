@@ -83,6 +83,8 @@ import com.averythin.world.ui.lp
 import com.averythin.world.ui.rounded
 import com.averythin.world.ui.pixelButton
 import com.averythin.world.ui.caps
+import com.averythin.world.ui.MainMenu
+import com.averythin.world.ui.SkyScene
 import java.io.File
 
 class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
@@ -156,6 +158,10 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     private lateinit var contentScroll: ScrollView
     private lateinit var chronicle: ChroniclePanel
     private lateinit var newWorldCard: LinearLayout
+    private lateinit var chrome: FrameLayout          // every in-game control; hidden while the main menu is up
+    private lateinit var mainMenu: MainMenu
+    private var sky: SkyScene? = null
+    private var creating = false                      // a new world is being simulated; Back must wait
     private lateinit var dockButtons: Map<Tray, IconButton>
     private lateinit var dockSelect: IconButton
     private lateinit var guide: LinearLayout
@@ -213,8 +219,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         window.navigationBarColor = 0xFF14171B.toInt()
         inspector = Inspector(this, onRefresh = { lastBuiltFor = ""; refreshSheet(true) }, onExile = { p -> askExile(p) }) { p, proc, part -> world.planProcedure(p, proc, part); lastBuiltFor = "" }
         buildUi()
-        val saved = SaveGame.load(saveFile)
-        if (saved != null) installWorld(saved, false) else showNewWorld()
+        showMainMenu()
         // If the last run crashed, show what went wrong so it can be fixed.
         if (crashFile.exists()) {
             val trace = try { crashFile.readText() } catch (_: Throwable) { "" }
@@ -234,6 +239,11 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     private fun installWorld(w: World, fresh: Boolean) {
         world = w
         ready = true
+        creating = false
+        chrome.visibility = View.VISIBLE
+        mainMenu.visibility = View.GONE
+        sky = null
+        Platform.updates?.onChange = null
         seenLog = w.logCount
         selectedId = -1; followId = -1; viewLevel = 0
         hud.bind(w); portraits.bind(w); portraits.selectedId = -1
@@ -269,7 +279,9 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         val status = label("", 12.5f, Palette.TEXT_DIM)
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
         if (ready) actions.addView(chip("Keep current world") { newWorldCard.visibility = View.GONE }, lp(WRAP, WRAP).apply { rightMargin = dpi(8f) })
+        else if (mainShowing()) actions.addView(chip("Back") { newWorldCard.visibility = View.GONE }, lp(WRAP, WRAP).apply { rightMargin = dpi(8f) })
         actions.addView(chip("Create world", true) {
+            creating = true
             actions.visibility = View.GONE; row.visibility = View.GONE
             status.text = "Simulating $historyYears years of history…"
             val years = historyYears
@@ -449,6 +461,19 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         // Added after the panels and level control so the opened list drops over them.
         if (Platform.desktop) root.addView(leftCol, FrameLayout.LayoutParams(half, WRAP, Gravity.TOP or Gravity.END).apply { topMargin = dpi(8f); rightMargin = dpi(8f) })
 
+        // All the in-game controls go into one layer so the main menu can hide them at once.
+        chrome = FrameLayout(this)
+        for (v in (1 until root.childCount).map { root.getChildAt(it) }) { root.removeView(v); chrome.addView(v, v.layoutParams) }
+        root.addView(chrome, FrameLayout.LayoutParams(MATCH, MATCH))
+        mainMenu = MainMenu(this, Platform.desktop, object : MainMenu.Actions {
+            override fun onContinue() { sound.play(SoundEngine.FX_TICK); continueGame() }
+            override fun onNewGame() { sound.play(SoundEngine.FX_TICK); showNewWorld() }
+            override fun onLoad() { sound.play(SoundEngine.FX_TICK); showLoadList() }
+            override fun onExit() { exitGame() }
+            override fun onUpdate() { sound.play(SoundEngine.FX_TICK); openUpdates() }
+        })
+        root.addView(mainMenu, FrameLayout.LayoutParams(MATCH, MATCH))
+
         newWorldCard = card(20f).apply { visibility = View.GONE }
         root.addView(newWorldCard, FrameLayout.LayoutParams(if (Platform.desktop) dpi(520f) else MATCH, WRAP, Gravity.CENTER).apply { setMargins(dpi(20f), 0, dpi(20f), 0) })
         guide = card(20f).apply { visibility = View.GONE }
@@ -466,6 +491,76 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         root.addView(menu, FrameLayout.LayoutParams(MATCH, MATCH))
 
         setContentView(root)
+    }
+
+    // ================================================================== main menu
+
+    private fun mainShowing() = ::mainMenu.isInitialized && mainMenu.visibility == View.VISIBLE
+
+    override fun drawBackdrop(c: android.graphics.Canvas, w: Int, h: Int) {
+        val s = sky ?: SkyScene.random(System.getProperty("averythin.sky") ?: prefs.getString("sky_test", null)).also { sky = it }
+        s.draw(c, w, h)
+    }
+
+    private fun newestSave(): File? = listOf(saveFile, manualFile).filter { it.exists() }.maxByOrNull { it.lastModified() }
+
+    private fun refreshMainMenu(keepSelection: Boolean = false) {
+        val newest = newestSave()
+        val info = when (newest) { saveFile -> prefs.getString("info_auto", null); manualFile -> prefs.getString("info_manual", null); else -> null }
+        val u = Platform.updates
+        val availableNow = u?.state == GameUpdates.State.AVAILABLE
+        mainMenu.refresh(newest != null, info, u?.version ?: 0, u?.let { if (availableNow) "Update ready: version ${it.newVersion}" else "Update" }, availableNow, keepSelection)
+    }
+
+    /** The menu's Update chip follows what the updater finds. */
+    private fun hookMainMenuUpdates() {
+        Platform.updates?.onChange = { if (mainShowing() && !menuOpen) refreshMainMenu(true) }
+    }
+
+    /** The updater exists now (the PC creates it after the window): show its Update button on the main menu. */
+    fun updatesReady() { if (mainShowing() && !menuOpen) { hookMainMenuUpdates(); refreshMainMenu(true) } }
+
+    private fun showMainMenu() {
+        sky = null
+        chrome.visibility = View.GONE
+        guide.visibility = View.GONE; newWorldCard.visibility = View.GONE
+        menu.visibility = View.GONE; menuOpen = false
+        mainMenu.visibility = View.VISIBLE
+        refreshMainMenu()
+        hookMainMenuUpdates()
+        game.invalidate()
+    }
+
+    private fun cantOpen() { PixelDialog(this).title("Can't open that save").message("The saved game couldn't be read.").positive("OK").show() }
+
+    private fun continueGame() {
+        val newest = newestSave() ?: return
+        val w = SaveGame.load(newest) ?: listOf(saveFile, manualFile).filter { it != newest && it.exists() }.firstNotNullOfOrNull { SaveGame.load(it) }
+        if (w == null) cantOpen() else installWorld(w, false)
+    }
+
+    private fun showLoadList() {
+        val opts = ArrayList<Pair<String, File>>()
+        if (manualFile.exists()) opts.add("Manual save" + (prefs.getString("info_manual", null)?.let { "  ·  $it" } ?: "") to manualFile)
+        if (saveFile.exists()) opts.add("Autosave" + (prefs.getString("info_auto", null)?.let { "  ·  $it" } ?: "") to saveFile)
+        if (opts.isEmpty()) { PixelDialog(this).title("Load game").message("There are no saved games yet.").positive("OK").show(); return }
+        PixelDialog(this).title("Load game").items(opts.map { it.first }) { i ->
+            val w = SaveGame.load(opts[i].second)
+            if (w == null) cantOpen() else installWorld(w, false)
+        }.negative("Back").show()
+    }
+
+    private fun exitGame() { if (ready) save(); finish() }
+
+    /** Pause menu > Main menu: save, put the world away and go back to the first screen. */
+    private fun toMainMenu() {
+        if (!ready) return
+        save()
+        menuOpen = false; menu.visibility = View.GONE
+        speed = speedBeforeMenu; speedCtl.speed = speed; speedCtl.invalidate()
+        releaseKeys()
+        ready = false
+        showMainMenu()
     }
 
     // ================================================================== pause menu
@@ -487,6 +582,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         if (!menuOpen || updating()) return
         menuOpen = false
         menu.visibility = View.GONE
+        if (mainShowing()) { hookMainMenuUpdates(); refreshMainMenu(true); return }
         speed = speedBeforeMenu; speedCtl.speed = speed; speedCtl.invalidate()
     }
 
@@ -501,6 +597,12 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
 
     /** Opens the pause menu on the Update window (when it can be shown right now). */
     fun openUpdates() {
+        if (mainShowing()) {
+            if (!menuOpen) { menuOpen = true; confirmLoad = ""; menuNote = ""; menu.visibility = View.VISIBLE }
+            menuPage = MenuPage.UPDATES
+            rebuildMenu()
+            return
+        }
         if (!ready) return
         if (!menuOpen) openMenu()
         showPage(MenuPage.UPDATES)
@@ -510,7 +612,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     fun offerUpdate(tries: Int = 0) {
         val u = Platform.updates ?: return
         if (u.state != GameUpdates.State.AVAILABLE || showingUpdates()) return
-        if (!ready || menuOpen) { if (tries < 400) handler.postDelayed({ offerUpdate(tries + 1) }, 1500); return }
+        if ((!ready && !mainShowing()) || menuOpen || newWorldCard.visibility == View.VISIBLE) { if (tries < 400) handler.postDelayed({ offerUpdate(tries + 1) }, 1500); return }
         holdTime(true)
         val d = PixelDialog(this).title("A new version is ready")
             .message("You have version ${u.version}. Version ${u.newVersion} is out (${u.newSizeMb} MB).\n\n" + (if (u.notes.isEmpty()) "" else "What's new:\n${u.notes}\n\n") + "Your world is saved first and carries over.")
@@ -641,7 +743,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         val checking = u.state == GameUpdates.State.CHECKING
         menuCard.addView(chip(if (checking) "Checking…" else "Check for updates") { if (!checking) { sound.play(SoundEngine.FX_TICK); u.check() } }, lp(MATCH, WRAP).apply { topMargin = dpi(14f) })
         line("Last checked: ${u.lastChecked}", 11.5f, Palette.TEXT_DIM, 6f)
-        menuCard.addView(chip("Back") { showPage(MenuPage.MAIN) }, lp(MATCH, WRAP).apply { topMargin = dpi(16f) })
+        menuCard.addView(chip("Back") { if (mainShowing()) closeMenu() else showPage(MenuPage.MAIN) }, lp(MATCH, WRAP).apply { topMargin = dpi(16f) })
         u.onChange = { rebuildMenu() }
     }
 
@@ -694,6 +796,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
 
         val more = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         more.addView(chip("How to play") { closeMenu(); showGuide(0) }, lp(0, WRAP, 1f).apply { rightMargin = dpi(8f) })
+        more.addView(chip("Main menu") { sound.play(SoundEngine.FX_TICK); toMainMenu() }, lp(0, WRAP, 1f).apply { rightMargin = dpi(8f) })
         more.addView(chip("Quit") { save(); finish() }, lp(0, WRAP, 1f))
         menuCard.addView(more, lp(MATCH, WRAP).apply { topMargin = dpi(14f) })
     }
@@ -1493,6 +1596,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     fun mouseCancel() {
         val open = menuOpen || listOf(guide, newWorldCard, caravan.root, craft.root, colony.root, chronicle.root, tileCard, sheet).any { it.visibility == View.VISIBLE } || tray != Tray.NONE
         if (fightPanel.open) { hideFight(); if (selectedId >= 0) sheet.visibility = View.VISIBLE }
+        else if (mainShowing()) { if (menuOpen || (newWorldCard.visibility == View.VISIBLE && !creating)) onBackPressed() }
         else if (open && (ready || newWorldCard.visibility != View.VISIBLE)) onBackPressed()
     }
 
@@ -1523,7 +1627,19 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (!Platform.desktop) return super.onKeyDown(keyCode, event)
-        if (keyCode == KeyEvent.KEYCODE_ESCAPE) { if (ready || newWorldCard.visibility != View.VISIBLE) onBackPressed(); return true }
+        if (keyCode == KeyEvent.KEYCODE_ESCAPE) { if (ready || newWorldCard.visibility != View.VISIBLE || (mainShowing() && !creating)) onBackPressed(); return true }
+        if (mainShowing() && !menuOpen && newWorldCard.visibility != View.VISIBLE) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_W -> mainMenu.move(-1)
+                KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_S -> mainMenu.move(1)
+                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_SPACE -> mainMenu.activate()
+                KeyEvent.KEYCODE_C -> mainMenu.press("c")
+                KeyEvent.KEYCODE_N -> mainMenu.press("n")
+                KeyEvent.KEYCODE_L -> mainMenu.press("l")
+                KeyEvent.KEYCODE_X -> mainMenu.press("x")
+            }
+            return true
+        }
         if (!ready || menuOpen || newWorldCard.visibility == View.VISIBLE) return true
         when (keyCode) {
             KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
@@ -1564,6 +1680,11 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
         when {
+            mainShowing() -> when {
+                menuOpen -> closeMenu()
+                newWorldCard.visibility == View.VISIBLE -> if (!creating) newWorldCard.visibility = View.GONE
+                else -> if (!Platform.desktop) super.onBackPressed()
+            }
             menuOpen && menuPage != MenuPage.MAIN -> showPage(MenuPage.MAIN)
             menuOpen -> closeMenu()
             guide.visibility == View.VISIBLE -> showGuide(guideSteps.size)

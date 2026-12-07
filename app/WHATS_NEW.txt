@@ -1,1 +1,2 @@
-- The phone game can now update itself: pause menu > Update, then confirm Android's install screen
+- New main menu with an animated pixel sky (sunny, sunset or storm): Continue, New game, Load game and Exit
+- Pause menu has a Main menu button to go back to it

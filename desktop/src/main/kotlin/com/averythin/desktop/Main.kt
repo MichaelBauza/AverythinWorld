@@ -96,7 +96,7 @@ class Desktop(private val test: SelfTest?) {
         m.widthPixels = canvas.width.coerceAtLeast(640); m.heightPixels = canvas.height.coerceAtLeast(480)
         lastH = m.heightPixels
 
-        Platform.desktop = true
+        Platform.desktop = System.getProperty("averythin.phone") == null      // the property is only for previewing the phone layout on a PC
         app = MainActivity()
         app.create()
         game = find(app.screen()) ?: error("The map is missing")
@@ -104,6 +104,7 @@ class Desktop(private val test: SelfTest?) {
         app.resume()
         updater = Updater.create(app, test != null) { exitCode = Updater.RESTART; app.finish() }
         Platform.updates = updater
+        app.updatesReady()
         updater?.check(true)
         loop()
     }
@@ -275,6 +276,7 @@ class Desktop(private val test: SelfTest?) {
             put(java.awt.event.KeyEvent.VK_ESCAPE, KeyEvent.KEYCODE_ESCAPE); put(java.awt.event.KeyEvent.VK_HOME, KeyEvent.KEYCODE_MOVE_HOME)
             put(java.awt.event.KeyEvent.VK_PAGE_UP, KeyEvent.KEYCODE_PAGE_UP); put(java.awt.event.KeyEvent.VK_PAGE_DOWN, KeyEvent.KEYCODE_PAGE_DOWN)
             put(java.awt.event.KeyEvent.VK_F5, KeyEvent.KEYCODE_F5)
+            put(java.awt.event.KeyEvent.VK_ENTER, KeyEvent.KEYCODE_ENTER)
             put(java.awt.event.KeyEvent.VK_EQUALS, KeyEvent.KEYCODE_EQUALS); put(java.awt.event.KeyEvent.VK_ADD, KeyEvent.KEYCODE_EQUALS)
             put(java.awt.event.KeyEvent.VK_MINUS, KeyEvent.KEYCODE_MINUS); put(java.awt.event.KeyEvent.VK_SUBTRACT, KeyEvent.KEYCODE_MINUS)
         }
