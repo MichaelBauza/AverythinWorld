@@ -112,7 +112,9 @@ jobs:
           Get-Content shots\update.txt; Get-ChildItem play
           if ((Get-FileHash 'play/My Game.exe').Hash -ne (Get-FileHash practice2.exe).Hash) { throw 'The exe was not replaced' }
           if ((Get-Content shots\update.txt) -join '|' -ne 'build 1 offered True|build 2 offered False') { throw 'Unexpected update steps' }
-          if ((Get-ChildItem play).Count -ne 1) { throw 'The update left files behind' }
+          # The test keeps the old launcher open, so its file can only go at the next start.
+          Play 'play\My Game.exe' @('wait:1000')
+          if (@(Get-ChildItem play).Count -ne 1) { throw 'The update left files behind' }
 
       - uses: actions/upload-artifact@v4
         if: always()
