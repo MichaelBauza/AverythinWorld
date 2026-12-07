@@ -4,6 +4,7 @@ permissions: { contents: read }
 jobs:
   phone:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     strategy: { fail-fast: false, matrix: { api: [ 24, 28, 34 ] } }
     steps:
       - uses: actions/checkout@v4
@@ -22,9 +23,11 @@ jobs:
           cat > t.py <<'PY'
           import re, subprocess, sys, xml.etree.ElementTree as ET
           # tap the first on-screen button whose text matches
-          def sh(*a): return subprocess.run(["adb","shell",*a],capture_output=True,text=True).stdout
+          def sh(*a):
+              try: return subprocess.run(["adb","shell",*a],capture_output=True,text=True,timeout=25).stdout
+              except Exception: return ""
           sh("uiautomator","dump","/sdcard/ui.xml")
-          x=subprocess.run(["adb","shell","cat","/sdcard/ui.xml"],capture_output=True,text=True).stdout
+          x=sh("cat","/sdcard/ui.xml")
           try: root=ET.fromstring(x[x.index("<?xml"):])
           except Exception: print("no ui"); sys.exit(1)
           for n in root.iter("node"):
@@ -35,9 +38,10 @@ jobs:
           print("texts:", [ (n.get("text") or "") for n in root.iter("node") if n.get("text")][:20]); sys.exit(1)
           PY
           cat > t.sh <<'S'
+          set -x
           P=com.averythin.world
           ver() { adb shell dumpsys package $P | grep -o 'versionCode=[0-9]*' | head -1; }
-          start_server() { pkill -f "http.server 8099" || true; (cd srv && python3 -m http.server 8099 >/dev/null 2>&1 &); sleep 2; }
+          start_server() { pkill -f "http.server 8099" || true; (cd srv && python3 -m http.server 8099 </dev/null >/dev/null 2>&1 &); sleep 2; }
           prep() { # fresh old install, pointed at the test server, update on its own
             adb uninstall $P >/dev/null 2>&1
             adb install old.apk || exit 1
@@ -48,14 +52,14 @@ jobs:
           start_server
           echo "=== 1: a damaged download must change nothing"
           cp bad.txt srv/version.txt; prep
-          adb shell am start -W -n $P/.MainActivity; sleep 20
+          timeout 90 adb shell am start -W -n $P/.MainActivity; sleep 20
           adb logcat -d -s AverythinUpdate:I
           adb logcat -d -s AverythinUpdate:I | grep -q "FAILED The download arrived damaged" && echo "RESULT damaged file refused" || { echo "RESULT damaged file NOT caught"; exit 1; }
           [ "$(ver)" = "versionCode=1" ] && echo "RESULT still version 1" || { echo "RESULT version changed"; exit 1; }
           echo "=== 2: a good update installs and keeps the world"
           cp good.txt srv/version.txt
           adb shell am force-stop $P; adb logcat -c
-          adb shell am start -W -n $P/.MainActivity
+          timeout 90 adb shell am start -W -n $P/.MainActivity
           ok=0
           for i in $(seq 1 40); do
             sleep 3
