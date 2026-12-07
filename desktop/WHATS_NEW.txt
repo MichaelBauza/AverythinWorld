@@ -1,2 +1,1 @@
-- New main menu with an animated pixel sky (sunny, sunset or storm): Continue, New game, Load game and Exit
-- Pause menu has a Main menu button to go back to it
+- Sulking now lasts only a few hours; afterwards people get back to work and can't sulk again for a day

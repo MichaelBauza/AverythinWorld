@@ -135,6 +135,8 @@ class Person(
     var sleptByFire = false
     var sulking = false
     var lowMoodTicks = 0
+    var sulkUntil = 0L                // a sulk ends by this tick whatever the mood
+    var sulkCalmUntil = 0L            // no new sulk can start before this tick
     var companyMood = 0f              // what the people around them do to their mood right now
     var hostileUntil = 0L             // looking for trouble until this tick
     var hystericUntil = 0L            // fallen apart until this tick
@@ -400,11 +402,14 @@ class Person(
 
         // Breakdowns: a long stretch of misery makes them sulk.
         val threshold = -45f + 10f * personality.neuroticism - (if (counselledUntil > world.tick) 18f else 0f)
+        // A sulk lasts only a few hours; afterwards they are back to normal for a day before another can set in.
         if (age < 10) { sulking = false; lowMoodTicks = 0 }
         else if (!sulking) {
-            if (mood < threshold) lowMoodTicks += 10 else lowMoodTicks = max(0, lowMoodTicks - 20)
+            if (world.tick < sulkCalmUntil) lowMoodTicks = 0
+            else if (mood < threshold) lowMoodTicks += 10 else lowMoodTicks = max(0, lowMoodTicks - 20)
             if (lowMoodTicks > 120) {
                 sulking = true
+                sulkUntil = world.tick + (3L + (id % 3)).toLong() * TICKS_PER_HOUR
                 world.log("$name has had enough and is sulking.", LogKind.SOCIAL)
                 world.chronicle("$name, worn down by misery, withdrew from everyone for a while.", 1, listOf(this), 6f)
                 world.cancelAction(this)
@@ -413,6 +418,11 @@ class Person(
             sulking = false
             lowMoodTicks = 0
             world.log("$name is feeling better and stops sulking.")
+        } else if (world.tick >= sulkUntil) {
+            sulking = false
+            lowMoodTicks = 0
+            sulkCalmUntil = world.tick + TICKS_PER_DAY.toLong()
+            world.log("$name has sulked enough and gets back to things.")
         }
     }
 
