@@ -17,7 +17,7 @@ android {
 
     signingConfigs {
         getByName("debug") {
-            // Fixed debug key so each new build installs over the last one (keeps your save).
+            // The original key, which is public. Published builds are re-signed with the private one by tools/sign-apk.sh.
             storeFile = file("debug.keystore")
             storePassword = "android"
             keyAlias = "androiddebugkey"
