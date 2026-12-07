@@ -1460,7 +1460,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
             chronicle.root.visibility == View.VISIBLE -> toggleLog()
             tileCard.visibility == View.VISIBLE -> tileCard.visibility = View.GONE
             tray != Tray.NONE -> openTray(Tray.NONE)
-            sheetOpen -> setSheetOpen(false)
+            sheetOpen && !Platform.desktop -> setSheetOpen(false)     // a PC closes the panel in one go
             sheet.visibility == View.VISIBLE -> select(null)
             ready -> openMenu()
             else -> super.onBackPressed()
