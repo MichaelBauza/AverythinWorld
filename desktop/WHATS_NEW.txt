@@ -1,3 +1,2 @@
-- The game now checks for new versions and updates itself
-- Notifications moved to the top right
-- Clicking a portrait opens that person's tabs straight away
+- New Update window in the pause menu: check for updates, see when you last checked, and watch the progress
+- Saving and loading moved to their own Save / Load window

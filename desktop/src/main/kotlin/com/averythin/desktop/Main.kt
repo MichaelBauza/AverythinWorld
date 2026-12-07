@@ -103,7 +103,8 @@ class Desktop(private val test: SelfTest?) {
         View.live = game
         app.resume()
         updater = Updater.create(app, test != null) { exitCode = Updater.RESTART; app.finish() }
-        updater?.check()
+        Platform.updates = updater
+        updater?.check(true)
         loop()
     }
 

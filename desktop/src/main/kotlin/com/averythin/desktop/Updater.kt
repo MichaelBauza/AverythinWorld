@@ -7,6 +7,7 @@ import android.view.Gravity
 import android.widget.LinearLayout
 import com.averythin.world.MainActivity
 import com.averythin.world.ui.BarView
+import com.averythin.world.ui.GameUpdates
 import com.averythin.world.ui.PixelDialog
 import com.averythin.world.ui.Palette
 import com.averythin.world.ui.chip
@@ -20,23 +21,68 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.security.MessageDigest
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
 import kotlin.concurrent.thread
 
 /**
- * Looks on GitHub for a newer build each time the game starts, asks, and fetches it.
+ * Looks on GitHub for a newer build each time the game starts (and from the pause menu), asks, and fetches it.
  * The new exe is saved beside the current one as "<name>.new"; the launcher, which is waiting for the game to close, swaps them over.
  */
-class Updater private constructor(private val app: MainActivity, private val exe: File, private val restart: () -> Unit) {
+class Updater private constructor(private val app: MainActivity, private val exe: File, private val restart: () -> Unit) : GameUpdates {
     private class Release(val build: Int, val file: String, val size: Long, val sha256: String, val notes: String)
+    /** One download. Cancelling it and starting again must not let the first one finish the second. */
+    private class Job { @Volatile var cancelled = false }
 
     private val ui = Handler(Looper.getMainLooper())
-    @Volatile private var cancelled = false
+    private val prefs = app.getSharedPreferences("updates", 0)
+    private var found: Release? = null
+    private var job: Job? = null
 
-    fun check() {
+    override var state = GameUpdates.State.IDLE; private set
+    override var message = ""; private set
+    override var progress = 0f; private set
+    override val version get() = BUILD
+    override val newVersion get() = found?.build ?: 0
+    override val newSizeMb get() = ((found?.size ?: 0L) / 1_000_000L).toInt()
+    override val notes get() = found?.notes ?: ""
+    override var onChange: ((Boolean) -> Unit)? = null
+    private var onDialog: ((Boolean) -> Unit)? = null
+
+    override val lastChecked: String get() {
+        val t = prefs.getString("checked", null)?.toLongOrNull() ?: return "never"
+        val at = Instant.ofEpochMilli(t).atZone(ZoneId.systemDefault())
+        val day = when (ChronoUnit.DAYS.between(at.toLocalDate(), LocalDate.now())) {
+            0L -> "today"
+            1L -> "yesterday"
+            else -> at.format(DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.ENGLISH))
+        }
+        return "$day at " + at.format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH))
+    }
+
+    private fun change(s: GameUpdates.State, m: String = "") { state = s; message = m; onChange?.invoke(true); onDialog?.invoke(true) }
+    private fun step(m: String, p: Float) { message = m; progress = p; onChange?.invoke(false); onDialog?.invoke(false) }
+
+    override fun check() = check(false)
+
+    /** At start-up a failure is kept quiet, so people without a connection can just play. */
+    fun check(quiet: Boolean) {
+        if (state == GameUpdates.State.CHECKING || state == GameUpdates.State.WORKING) return
+        change(GameUpdates.State.CHECKING)
         thread(isDaemon = true, name = "update check") {
-            // No connection, or nothing published: say nothing and let people play.
             val r = try { open("version.txt").use { parse(String(it.readNBytes(64_000), Charsets.UTF_8)) } } catch (e: Exception) { null }
-            if (r != null && r.build > BUILD) ui.post { offer(r) }
+            ui.post {
+                if (r != null) prefs.edit().putString("checked", System.currentTimeMillis().toString()).apply()
+                when {
+                    r == null -> change(if (quiet && !app.showingUpdates()) GameUpdates.State.IDLE else GameUpdates.State.FAILED, "Couldn't reach GitHub. Check your internet connection and try again.")
+                    r.build <= BUILD -> change(GameUpdates.State.UP_TO_DATE)
+                    else -> { found = r; change(GameUpdates.State.AVAILABLE); if (quiet && !app.showingUpdates()) offer(r) }
+                }
+            }
         }
     }
 
@@ -63,15 +109,13 @@ class Updater private constructor(private val app: MainActivity, private val exe
 
     private fun offer(r: Release) {
         hold(PixelDialog(app).title("A new version is ready")
-            .message("You have version $BUILD. Version ${r.build} is out (${r.size / 1_000_000} MB).\n\n" + (if (r.notes.isEmpty()) "" else "What's new:\n${r.notes}\n\n") + "Your world is saved first and carries over.")
-            .negative("Not now").positive("Update now") { fetch(r) }.show())
+            .message("You have version $BUILD. Version ${r.build} is out ($newSizeMb MB).\n\n" + (if (r.notes.isEmpty()) "" else "What's new:\n${r.notes}\n\n") + "Your world is saved first and carries over.")
+            .negative("Not now").positive("Update now") { progressDialog(); update() }.show())
     }
 
-    private fun problem(why: String) { hold(PixelDialog(app).title("The update didn't work").message("$why\n\nNothing was changed, so you can keep playing this version.").positive("OK").show()) }
-
-    private fun fetch(r: Release) {
-        cancelled = false
-        val text = app.label("Downloading… 0%", 15f, Palette.TEXT, true)
+    /** The start-up pop-up's own progress window; the pause menu draws its own. */
+    private fun progressDialog() {
+        val text = app.label("Starting…", 15f, Palette.TEXT, true)
         val bar = BarView(app, 0f, Palette.GOOD)
         val card = LinearLayout(app).apply {
             orientation = LinearLayout.VERTICAL
@@ -80,46 +124,75 @@ class Updater private constructor(private val app: MainActivity, private val exe
             isClickable = true
             addView(text, LinearLayout.LayoutParams(-1, -2))
             addView(bar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = app.dpi(10f) })
+            addView(LinearLayout(app).apply { gravity = Gravity.END; addView(app.chip("Cancel", false) { cancel() }) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = app.dpi(12f) })
         }
         val d = Dialog(app)
-        card.addView(LinearLayout(app).apply { gravity = Gravity.END; addView(app.chip("Cancel", false) { cancelled = true; d.dismiss() }) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = app.dpi(12f) })
         d.setCancelable(false)
         d.setContentView(card)
-        d.window.setLayout(app.dpi(360f), -2)
+        d.window.setLayout(app.dpi(380f), -2)
         hold(d)
         d.show()
-        thread(isDaemon = true, name = "update download") {
-            val new = File(exe.path + ".new")
-            var why: String? = null
-            try {
-                val out = try { FileOutputStream(new) } catch (e: IOException) { null }
-                if (out == null) why = "Windows won't let the game change files in this folder:\n${exe.parent}\n\nMove ${exe.name} somewhere like your Desktop and try again."
-                else {
-                    val sum = MessageDigest.getInstance("SHA-256")
-                    var got = 0L; var shown = 0
-                    out.use { o ->
-                        open(r.file).use { i ->
-                            val buf = ByteArray(1 shl 16)
-                            while (!cancelled) {
-                                val n = i.read(buf)
-                                if (n < 0) break
-                                got += n
-                                if (got > r.size) break
-                                o.write(buf, 0, n); sum.update(buf, 0, n)
-                                val pct = (got * 100 / r.size).toInt()
-                                if (pct != shown) { shown = pct; ui.post { text.text = "Downloading… $pct%"; bar.value = pct / 100f; bar.invalidate() } }
-                            }
-                        }
-                    }
-                    if (!cancelled && (got != r.size || sum.digest().joinToString("") { "%02x".format(it) } != r.sha256)) why = "The download arrived damaged. Try again in a few minutes."
-                }
-            } catch (e: Exception) { why = "The download stopped: ${e.message ?: e.javaClass.simpleName}" }
-            ui.post {
-                // Decided here, on the game's own thread, so a last-moment Cancel always wins.
-                if (cancelled || why != null) { new.delete(); if (!cancelled) { d.dismiss(); problem(why!!) } }
-                else { text.text = "Restarting…"; restart() }
+        onDialog = { _ ->
+            if (state == GameUpdates.State.WORKING) { text.text = message; bar.value = progress; bar.invalidate() }
+            else {
+                onDialog = null
+                d.dismiss()
+                if (state == GameUpdates.State.FAILED) hold(PixelDialog(app).title("The update didn't work").message(message).positive("OK").show())
             }
         }
+    }
+
+    override fun cancel() {
+        val j = job ?: return
+        j.cancelled = true; job = null
+        change(GameUpdates.State.AVAILABLE)
+    }
+
+    override fun update() {
+        val r = found ?: return
+        if (state == GameUpdates.State.WORKING) return
+        val me = Job(); job = me
+        progress = 0f
+        change(GameUpdates.State.WORKING, "Starting…")
+        thread(isDaemon = true, name = "update download") {
+            val new = File(exe.path + ".new")
+            val why = try { download(r, new, me) } catch (e: Exception) { "The download stopped (${e.message ?: e.javaClass.simpleName})." }
+            ui.post {
+                // Decided here, on the game's own thread, so a last-moment Cancel always wins.
+                if (me.cancelled) { if (job == null) new.delete(); return@post }
+                if (why != null) { new.delete(); job = null; change(GameUpdates.State.FAILED, "$why\n\nNothing was changed, so you can keep playing this version."); return@post }
+                job = null
+                step("Saving your world and restarting…", 1f)
+                // A moment for that to be seen; saving holds the game still.
+                ui.postDelayed({ restart() }, 400)
+            }
+        }
+    }
+
+    /** Null when the new exe is safely on disk, otherwise what went wrong. */
+    private fun download(r: Release, to: File, me: Job): String? {
+        val out = try { FileOutputStream(to) } catch (e: IOException) {
+            return "Windows won't let the game change files in this folder:\n${exe.parent}\n\nMove ${exe.name} somewhere like your Desktop and try again."
+        }
+        val sum = MessageDigest.getInstance("SHA-256")
+        val mb = r.size / 1_000_000
+        var got = 0L; var shown = -1
+        out.use { o ->
+            open(r.file).use { i ->
+                val buf = ByteArray(1 shl 16)
+                while (!me.cancelled) {
+                    val n = i.read(buf)
+                    if (n < 0 || me.cancelled) break      // a retry may already be writing this file
+                    got += n
+                    if (got > r.size) break
+                    o.write(buf, 0, n); sum.update(buf, 0, n)
+                    val pct = (got * 100 / r.size).toInt()
+                    if (pct != shown) { shown = pct; val done = got / 1_000_000; ui.post { if (job === me) step("Downloading… $pct%  ($done of $mb MB)", pct / 100f) } }
+                }
+            }
+        }
+        if (me.cancelled) return null
+        return if (got == r.size && sum.digest().joinToString("") { "%02x".format(it) } == r.sha256) null else "The download arrived damaged. Try again in a few minutes."
     }
 
     companion object {

@@ -64,6 +64,7 @@ import com.averythin.world.ui.ColonyPanel
 import com.averythin.world.ui.FightPanel
 import com.averythin.world.ui.PixelDialog
 import com.averythin.world.ui.Platform
+import com.averythin.world.ui.GameUpdates
 import android.view.KeyEvent
 import com.averythin.world.sim.Crop
 import com.averythin.world.sim.Designation
@@ -164,6 +165,8 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     private lateinit var menuCard: LinearLayout
     private lateinit var sound: SoundEngine
     private var menuOpen = false
+    private enum class MenuPage { MAIN, SAVES, UPDATES }
+    private var menuPage = MenuPage.MAIN
     private var speedBeforeMenu = 1
     private var confirmLoad = ""
     private var menuNote = ""
@@ -474,17 +477,30 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         menuOpen = true
         speedBeforeMenu = speed
         speed = 0; speedCtl.speed = 0; speedCtl.invalidate()
-        confirmLoad = ""; menuNote = ""
+        confirmLoad = ""; menuNote = ""; menuPage = MenuPage.MAIN
         menu.visibility = View.VISIBLE
         rebuildMenu()
         sound.play(SoundEngine.FX_TICK)
     }
 
     private fun closeMenu() {
-        if (!menuOpen) return
+        if (!menuOpen || updating()) return
         menuOpen = false
         menu.visibility = View.GONE
         speed = speedBeforeMenu; speedCtl.speed = speed; speedCtl.invalidate()
+    }
+
+    /** An update is being fetched: the window stays up until it finishes or is cancelled. */
+    private fun updating() = menuPage == MenuPage.UPDATES && Platform.updates?.state == GameUpdates.State.WORKING
+
+    /** True while the Update window is in front, so the start-up pop-up needn't say the same thing. */
+    fun showingUpdates() = menuOpen && menuPage == MenuPage.UPDATES
+
+    private fun showPage(p: MenuPage) {
+        if (updating()) return
+        sound.play(SoundEngine.FX_TICK)
+        menuPage = p; confirmLoad = ""; menuNote = ""
+        rebuildMenu()
     }
 
     private fun doManualSave() {
@@ -530,18 +546,23 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
 
     private fun rebuildMenu() {
         menuCard.removeAllViews()
-        menuCard.addView(label("Paused", 20f, Palette.TEXT, true))
+        Platform.updates?.onChange = null
+        when (menuPage) {
+            MenuPage.MAIN -> buildMainPage()
+            MenuPage.SAVES -> buildSavesPage()
+            MenuPage.UPDATES -> buildUpdatesPage()
+        }
+    }
+
+    private fun buildSavesPage() {
+        menuCard.addView(label("Save / Load", 20f, Palette.TEXT, true))
         menuCard.addView(label(stamp() + " · " + timeString(world.tick), 12.5f, Palette.TEXT_DIM), lp(MATCH, WRAP).apply { topMargin = dpi(2f) })
-        menuCard.addView(chip("Resume", true) { sound.play(SoundEngine.FX_TICK); closeMenu() }, lp(MATCH, WRAP).apply { topMargin = dpi(12f) })
 
-        menuCard.addView(label("GAME", 12f, Palette.ACCENT, true), lp(MATCH, WRAP).apply { topMargin = dpi(14f) })
-        val saveRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        saveRow.addView(chip("Save game") { sound.play(SoundEngine.FX_TICK); doManualSave() }, lp(0, WRAP, 1f).apply { rightMargin = dpi(8f) })
-        saveRow.addView(chip("New world") { sound.play(SoundEngine.FX_TICK); closeMenu(); showNewWorld() }, lp(0, WRAP, 1f))
-        menuCard.addView(saveRow, lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
-        if (menuNote.isNotEmpty()) menuCard.addView(label(menuNote, 12.5f, Palette.GOOD), lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
+        menuCard.addView(label("SAVE", 12f, Palette.ACCENT, true), lp(MATCH, WRAP).apply { topMargin = dpi(14f) })
+        menuCard.addView(chip("Save game", true) { sound.play(SoundEngine.FX_TICK); doManualSave() }, lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
+        if (menuNote.isNotEmpty()) menuCard.addView(label(menuNote, 12.5f, if (menuNote == "Game saved.") Palette.GOOD else Palette.BAD), lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
 
-        menuCard.addView(label("LOAD", 12f, Palette.ACCENT, true), lp(MATCH, WRAP).apply { topMargin = dpi(12f) })
+        menuCard.addView(label("LOAD", 12f, Palette.ACCENT, true), lp(MATCH, WRAP).apply { topMargin = dpi(14f) })
         fun loadRow(key: String, title: String, file: File, info: String?) {
             if (!file.exists()) {
                 menuCard.addView(label("$title: nothing saved yet", 12.5f, Palette.TEXT_DIM), lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
@@ -560,6 +581,58 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         loadRow("manual", "manual save", manualFile, prefs.getString("info_manual", null))
         loadRow("auto", "autosave", saveFile, prefs.getString("info_auto", null))
         menuCard.addView(label("The game autosaves every minute and whenever you leave it.", 11.5f, Palette.TEXT_DIM), lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
+        menuCard.addView(chip("Back") { showPage(MenuPage.MAIN) }, lp(MATCH, WRAP).apply { topMargin = dpi(16f) })
+    }
+
+    private fun buildUpdatesPage() {
+        val u = Platform.updates ?: return
+        fun line(t: String, size: Float, color: Int, top: Float, bold: Boolean = false) =
+            label(t, size, color, bold).also { menuCard.addView(it, lp(MATCH, WRAP).apply { topMargin = dpi(top) }) }
+        line("Update", 20f, Palette.TEXT, 0f, true)
+        line("You have version ${u.version}", 12.5f, Palette.TEXT_DIM, 2f)
+
+        if (u.state == GameUpdates.State.WORKING) {
+            val text = line(u.message, 14f, Palette.TEXT, 16f, true)
+            val bar = BarView(this, u.progress, Palette.GOOD)
+            menuCard.addView(bar, lp(MATCH, WRAP).apply { topMargin = dpi(8f) })
+            line("The game saves your world, then closes and opens again by itself.", 11.5f, Palette.TEXT_DIM, 8f)
+            menuCard.addView(chip("Cancel") { u.cancel() }, lp(MATCH, WRAP).apply { topMargin = dpi(16f) })
+            // Only the bar and its label move, so the Cancel button stays put under the pointer.
+            u.onChange = { whole -> if (whole) rebuildMenu() else { text.text = u.message; bar.value = u.progress; bar.invalidate() } }
+            return
+        }
+        when (u.state) {
+            GameUpdates.State.AVAILABLE -> {
+                line("Version ${u.newVersion} is ready (${u.newSizeMb} MB)", 14f, Palette.GOOD, 16f, true)
+                if (u.notes.isNotEmpty()) line(u.notes, 12.5f, Palette.TEXT_DIM, 6f)
+                menuCard.addView(chip("Update now", true) { sound.play(SoundEngine.FX_TICK); u.update() }, lp(MATCH, WRAP).apply { topMargin = dpi(12f) })
+            }
+            GameUpdates.State.UP_TO_DATE -> line("You have the newest version.", 14f, Palette.GOOD, 16f, true)
+            GameUpdates.State.FAILED -> line(u.message, 13f, Palette.BAD, 16f)
+            else -> {}
+        }
+        val checking = u.state == GameUpdates.State.CHECKING
+        menuCard.addView(chip(if (checking) "Checking…" else "Check for updates") { if (!checking) { sound.play(SoundEngine.FX_TICK); u.check() } }, lp(MATCH, WRAP).apply { topMargin = dpi(14f) })
+        line("Last checked: ${u.lastChecked}", 11.5f, Palette.TEXT_DIM, 6f)
+        menuCard.addView(chip("Back") { showPage(MenuPage.MAIN) }, lp(MATCH, WRAP).apply { topMargin = dpi(16f) })
+        u.onChange = { rebuildMenu() }
+    }
+
+    private fun buildMainPage() {
+        menuCard.addView(label("Paused", 20f, Palette.TEXT, true))
+        menuCard.addView(label(stamp() + " · " + timeString(world.tick), 12.5f, Palette.TEXT_DIM), lp(MATCH, WRAP).apply { topMargin = dpi(2f) })
+        menuCard.addView(chip("Resume", true) { sound.play(SoundEngine.FX_TICK); closeMenu() }, lp(MATCH, WRAP).apply { topMargin = dpi(12f) })
+
+        menuCard.addView(label("GAME", 12f, Palette.ACCENT, true), lp(MATCH, WRAP).apply { topMargin = dpi(14f) })
+        val gameRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        gameRow.addView(chip("Save / Load") { showPage(MenuPage.SAVES) }, lp(0, WRAP, 1f).apply { rightMargin = dpi(8f) })
+        gameRow.addView(chip("New world") { sound.play(SoundEngine.FX_TICK); closeMenu(); showNewWorld() }, lp(0, WRAP, 1f))
+        menuCard.addView(gameRow, lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
+        Platform.updates?.let { u ->
+            val ready = u.state == GameUpdates.State.AVAILABLE
+            menuCard.addView(chip(if (ready) "Update  ·  version ${u.newVersion} is ready" else "Update", ready) { showPage(MenuPage.UPDATES) }, lp(MATCH, WRAP).apply { topMargin = dpi(8f) })
+        }
+        if (menuNote.isNotEmpty()) menuCard.addView(label(menuNote, 12.5f, Palette.GOOD), lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
 
         menuCard.addView(label("LOOK", 12f, Palette.ACCENT, true), lp(MATCH, WRAP).apply { topMargin = dpi(14f) })
         menuCard.addView(chip(if (pixelArt) "Pixel art is on" else "Pixel art is off — tap to turn on", pixelArt) {
@@ -1459,6 +1532,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
         when {
+            menuOpen && menuPage != MenuPage.MAIN -> showPage(MenuPage.MAIN)
             menuOpen -> closeMenu()
             guide.visibility == View.VISIBLE -> showGuide(guideSteps.size)
             newWorldCard.visibility == View.VISIBLE && ready -> newWorldCard.visibility = View.GONE
