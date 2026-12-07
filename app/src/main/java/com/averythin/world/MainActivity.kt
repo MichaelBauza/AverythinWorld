@@ -554,15 +554,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         }
     }
 
-    private fun buildSavesPage() {
-        menuCard.addView(label("Save / Load", 20f, Palette.TEXT, true))
-        menuCard.addView(label(stamp() + " · " + timeString(world.tick), 12.5f, Palette.TEXT_DIM), lp(MATCH, WRAP).apply { topMargin = dpi(2f) })
-
-        menuCard.addView(label("SAVE", 12f, Palette.ACCENT, true), lp(MATCH, WRAP).apply { topMargin = dpi(14f) })
-        menuCard.addView(chip("Save game", true) { sound.play(SoundEngine.FX_TICK); doManualSave() }, lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
-        if (menuNote.isNotEmpty()) menuCard.addView(label(menuNote, 12.5f, if (menuNote == "Game saved.") Palette.GOOD else Palette.BAD), lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
-
-        menuCard.addView(label("LOAD", 12f, Palette.ACCENT, true), lp(MATCH, WRAP).apply { topMargin = dpi(14f) })
+    private fun addLoadRows() {
         fun loadRow(key: String, title: String, file: File, info: String?) {
             if (!file.exists()) {
                 menuCard.addView(label("$title: nothing saved yet", 12.5f, Palette.TEXT_DIM), lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
@@ -581,6 +573,18 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         loadRow("manual", "manual save", manualFile, prefs.getString("info_manual", null))
         loadRow("auto", "autosave", saveFile, prefs.getString("info_auto", null))
         menuCard.addView(label("The game autosaves every minute and whenever you leave it.", 11.5f, Palette.TEXT_DIM), lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
+    }
+
+    private fun buildSavesPage() {
+        menuCard.addView(label("Save / Load", 20f, Palette.TEXT, true))
+        menuCard.addView(label(stamp() + " · " + timeString(world.tick), 12.5f, Palette.TEXT_DIM), lp(MATCH, WRAP).apply { topMargin = dpi(2f) })
+
+        menuCard.addView(label("SAVE", 12f, Palette.ACCENT, true), lp(MATCH, WRAP).apply { topMargin = dpi(14f) })
+        menuCard.addView(chip("Save game", true) { sound.play(SoundEngine.FX_TICK); doManualSave() }, lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
+        if (menuNote.isNotEmpty()) menuCard.addView(label(menuNote, 12.5f, if (menuNote == "Game saved.") Palette.GOOD else Palette.BAD), lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
+
+        menuCard.addView(label("LOAD", 12f, Palette.ACCENT, true), lp(MATCH, WRAP).apply { topMargin = dpi(14f) })
+        addLoadRows()
         menuCard.addView(chip("Back") { showPage(MenuPage.MAIN) }, lp(MATCH, WRAP).apply { topMargin = dpi(16f) })
     }
 
@@ -625,7 +629,8 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
 
         menuCard.addView(label("GAME", 12f, Palette.ACCENT, true), lp(MATCH, WRAP).apply { topMargin = dpi(14f) })
         val gameRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        gameRow.addView(chip("Save / Load") { showPage(MenuPage.SAVES) }, lp(0, WRAP, 1f).apply { rightMargin = dpi(8f) })
+        if (Platform.desktop) gameRow.addView(chip("Save / Load") { showPage(MenuPage.SAVES) }, lp(0, WRAP, 1f).apply { rightMargin = dpi(8f) })
+        else gameRow.addView(chip("Save game") { sound.play(SoundEngine.FX_TICK); doManualSave() }, lp(0, WRAP, 1f).apply { rightMargin = dpi(8f) })
         gameRow.addView(chip("New world") { sound.play(SoundEngine.FX_TICK); closeMenu(); showNewWorld() }, lp(0, WRAP, 1f))
         menuCard.addView(gameRow, lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
         Platform.updates?.let { u ->
@@ -633,6 +638,10 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
             menuCard.addView(chip(if (ready) "Update  ·  version ${u.newVersion} is ready" else "Update", ready) { showPage(MenuPage.UPDATES) }, lp(MATCH, WRAP).apply { topMargin = dpi(8f) })
         }
         if (menuNote.isNotEmpty()) menuCard.addView(label(menuNote, 12.5f, Palette.GOOD), lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
+        if (!Platform.desktop) {
+            menuCard.addView(label("LOAD", 12f, Palette.ACCENT, true), lp(MATCH, WRAP).apply { topMargin = dpi(12f) })
+            addLoadRows()
+        }
 
         menuCard.addView(label("LOOK", 12f, Palette.ACCENT, true), lp(MATCH, WRAP).apply { topMargin = dpi(14f) })
         menuCard.addView(chip(if (pixelArt) "Pixel art is on" else "Pixel art is off — tap to turn on", pixelArt) {
