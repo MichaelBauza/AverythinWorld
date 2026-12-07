@@ -33,7 +33,7 @@ class Fight(val a: Int, val b: Int, var ticksLeft: Int, val reason: String = "")
     companion object { private const val serialVersionUID = 4L }
 }
 
-class World(val seed: Long) : Serializable {
+class World(val seed: Long, realmIn: Realm? = null) : Serializable {
     companion object Gen {
         private const val serialVersionUID = 8L
         /** Simulate [historyYears] of world history, then found the player's colony with people from it. */
@@ -43,9 +43,20 @@ class World(val seed: Long) : Serializable {
             w.generate()
             return w
         }
+
+        /** A new colony in the same world: the history, the other colonies and the map of regions carry on; only the settlers and the ground they settle are new. */
+        fun nextColony(old: World): World {
+            val realm = old.realm
+            Settlers.leave(old)
+            realm.historyYears = old.year
+            realm.year = old.year
+            val w = World(old.seed * 31L + realm.colonies.size, realm)
+            w.generate()
+            return w
+        }
     }
 
-    val realm = Realm(seed)
+    val realm: Realm = realmIn ?: Realm(seed)
     @Transient private var floaterList: ArrayList<Floater>? = null
     val floaters: ArrayList<Floater> get() = floaterList ?: ArrayList<Floater>().also { floaterList = it }
 

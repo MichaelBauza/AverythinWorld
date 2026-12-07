@@ -123,6 +123,7 @@ class HEvent(
 // ==================================================================== the realm
 
 class Realm(val seed: Long) : Serializable {
+    companion object { private const val serialVersionUID = -8879444507911541579L }   // what saves made before this was written down carry
     val w = 36
     val h = 24
     val rng = Random(seed xor 0x5EEDL)

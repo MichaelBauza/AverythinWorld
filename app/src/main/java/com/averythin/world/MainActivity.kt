@@ -193,6 +193,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
 
     private val saveFile by lazy { File(filesDir, "world8.sav") }
     private val manualFile by lazy { File(filesDir, "world8_manual.sav") }
+    private val previousFile by lazy { File(filesDir, "world8_previous.sav") }      // the colony you left when founding a new one
     private val prefs by lazy { getSharedPreferences("averythin", Context.MODE_PRIVATE) }
 
     companion object {
@@ -543,6 +544,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         val opts = ArrayList<Pair<String, File>>()
         if (manualFile.exists()) opts.add("Manual save" + (prefs.getString("info_manual", null)?.let { "  ·  $it" } ?: "") to manualFile)
         if (saveFile.exists()) opts.add("Autosave" + (prefs.getString("info_auto", null)?.let { "  ·  $it" } ?: "") to saveFile)
+        if (previousFile.exists()) opts.add("Previous colony" + (prefs.getString("info_prev", null)?.let { "  ·  $it" } ?: "") to previousFile)
         if (opts.isEmpty()) { PixelDialog(this).title("Load game").message("There are no saved games yet.").positive("OK").show(); return }
         PixelDialog(this).title("Load game").items(opts.map { it.first }) { i ->
             val w = SaveGame.load(opts[i].second)
@@ -551,6 +553,33 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     }
 
     private fun exitGame() { if (ready) save(); finish() }
+
+    /** Pause menu > New colony: keep this colony as the previous save, then found another in the same world. */
+    private fun startNewColony() {
+        if (!ready || creating) return
+        val old = world
+        try { SaveGame.save(old, previousFile); prefs.edit().putString("info_prev", stamp()).apply() }
+        catch (_: Exception) { menuNote = "Couldn't keep a copy of this colony, so nothing was changed."; confirmLoad = ""; rebuildMenu(); return }
+        confirmLoad = ""
+        menuOpen = false; menu.visibility = View.GONE
+        creating = true
+        newWorldCard.removeAllViews()
+        newWorldCard.visibility = View.VISIBLE
+        newWorldCard.addView(label("A new colony", 20f, Palette.TEXT, true))
+        newWorldCard.addView(label("Settlers set out from the world's colonies to found a new one…", 13.5f, Palette.TEXT_DIM), lp(MATCH, WRAP).apply { topMargin = dpi(8f) })
+        Thread {
+            val w = try { World.nextColony(old) } catch (e: Throwable) { null }
+            handler.post {
+                if (w == null) {
+                    // The world was touched on the way, so go back to the copy kept just now.
+                    val back = SaveGame.load(previousFile)
+                    if (back != null) installWorld(back, false) else { creating = false; newWorldCard.visibility = View.GONE }
+                    speed = speedBeforeMenu; speedCtl.speed = speed; speedCtl.invalidate()
+                    toast("A new colony couldn't be founded. Your colony carries on.", Palette.BAD)
+                } else { speed = speedBeforeMenu; installWorld(w, true) }
+            }
+        }.start()
+    }
 
     /** Pause menu > Main menu: save, put the world away and go back to the first screen. */
     private fun toMainMenu() {
@@ -696,6 +725,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         }
         loadRow("manual", "manual save", manualFile, prefs.getString("info_manual", null))
         loadRow("auto", "autosave", saveFile, prefs.getString("info_auto", null))
+        if (previousFile.exists()) loadRow("prev", "previous colony", previousFile, prefs.getString("info_prev", null))
         menuCard.addView(label("The game autosaves every minute and whenever you leave it.", 11.5f, Palette.TEXT_DIM), lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
     }
 
@@ -793,6 +823,17 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         menuCard.addView(volumeRow("Music", { sound.music }, { sound.music = it }), lp(MATCH, WRAP))
         menuCard.addView(volumeRow("Ambience", { sound.ambience }, { sound.ambience = it }), lp(MATCH, WRAP))
         menuCard.addView(volumeRow("Effects", { sound.effects }, { sound.effects = it }, SoundEngine.FX_CHOP), lp(MATCH, WRAP))
+
+        menuCard.addView(label("COLONY", 12f, Palette.ACCENT, true), lp(MATCH, WRAP).apply { topMargin = dpi(14f) })
+        val confirming = confirmLoad == "colony"
+        menuCard.addView(chip(if (confirming) "Tap again — leave this colony and found a new one" else "New colony in this world", confirming) {
+            sound.play(SoundEngine.FX_TICK)
+            if (confirmLoad == "colony") startNewColony() else {
+                confirmLoad = "colony"; rebuildMenu()
+                handler.postDelayed({ if (confirmLoad == "colony") { confirmLoad = ""; if (menuOpen) rebuildMenu() } }, 4000)
+            }
+        }, lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
+        menuCard.addView(label("The world and its history carry on. Your people stay behind, and a new group of settlers founds a colony in free land. This colony is kept under Load as the previous colony.", 11.5f, Palette.TEXT_DIM), lp(MATCH, WRAP).apply { topMargin = dpi(4f) })
 
         val more = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         more.addView(chip("How to play") { closeMenu(); showGuide(0) }, lp(0, WRAP, 1f).apply { rightMargin = dpi(8f) })

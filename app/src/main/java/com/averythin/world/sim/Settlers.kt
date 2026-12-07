@@ -3,6 +3,19 @@ package com.averythin.world.sim
 /** Chooses the player's founders from people who really lived through the generated history. */
 object Settlers {
 
+    /** The player's colony is left behind: it goes on as one of the world's colonies, or is recorded as lost if no one is left. */
+    fun leave(old: World) {
+        val realm = old.realm
+        for (f in realm.figures) f.personId = -1
+        val col = realm.colony(realm.playerColony) ?: return
+        col.player = false
+        if (col.alive && col.members.none { realm.fig(it)?.alive == true }) {
+            col.fell = old.year; col.fate = "abandoned when its last settler was gone"
+            realm.regions[col.region].colony = -1; realm.regions[col.region].ruins.add(col.id)
+            realm.record(old.year, old.dayOfYear, HType.ABANDONED, colony = col.id, note = "when its last settler was gone", importance = 3)
+        }
+    }
+
     fun found(world: World) {
         val realm = world.realm
         val rng = world.rng
@@ -44,7 +57,8 @@ object Settlers {
         val home = realm.regions.filter { it.biome.land && it.colony < 0 && it.biome != Biome.MOUNTAINS && it.biome != Biome.TUNDRA &&
             (near < 0 || realm.regionDist(it.index, near) in 2f..6f) }
             .maxByOrNull { it.biome.fertility + rng.nextFloat() * 0.4f }
-            ?: realm.regions.filter { it.biome.land && it.colony < 0 }.maxByOrNull { it.biome.fertility }!!
+            ?: realm.regions.filter { it.biome.land && it.colony < 0 }.maxByOrNull { it.biome.fertility }
+            ?: realm.regions.filter { it.biome.land }.maxByOrNull { it.biome.fertility + rng.nextFloat() * 0.4f }!!
         val col = HColony(realm.colonies.size, Lore.colonyName(rng, realm.colonies.map { it.name }), home.index, year, origin?.id ?: -1)
         col.player = true
         realm.colonies.add(col)
