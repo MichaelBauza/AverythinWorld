@@ -39,6 +39,7 @@ jobs:
           PY
           cat > t.sh <<'S'
           set -x
+          trap 'pkill -f "http.server 8099"' EXIT
           P=com.averythin.world
           ver() { adb shell dumpsys package $P | grep -o 'versionCode=[0-9]*' | head -1; }
           start_server() { pkill -f "http.server 8099" || true; (cd srv && python3 -m http.server 8099 </dev/null >/dev/null 2>&1 &); sleep 2; }

@@ -128,7 +128,7 @@ class ApkUpdater(private val app: Application) : GameUpdates {
         if (state == GameUpdates.State.CHECKING || state == GameUpdates.State.WORKING) return
         change(GameUpdates.State.CHECKING)
         thread(isDaemon = true, name = "update check") {
-            val r = try { open("version.txt").use { parse(it.bufferedReader(Charsets.UTF_8).readText().take(64_000)) } } catch (e: Exception) { null }
+            val r = try { open("version.txt").use { parse(it.bufferedReader(Charsets.UTF_8).readText().take(64_000)) } } catch (e: Exception) { Log.w("AverythinUpdate", "check failed: $e"); null }
             ui.post {
                 if (r != null) prefs.edit().putString("checked", System.currentTimeMillis().toString()).apply()
                 when {
