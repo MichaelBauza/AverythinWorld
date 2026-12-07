@@ -1,5 +1,6 @@
 package com.averythin.desktop
 
+import com.averythin.world.ui.Platform
 import android.graphics.Surface
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -29,6 +30,7 @@ class SelfTest(private val dir: File, val w: Int, val h: Int, val density: Float
 
     /** Real mouse and keyboard events, sent through the window system. */
     private fun robot(run: java.awt.Robot.(java.awt.Point) -> Unit) { val o = origin(); Thread { java.awt.Robot().run(o) }.start() }
+    private var updateSince = 0L
     private var origin: () -> java.awt.Point = { java.awt.Point() }
 
     fun tick(d: Desktop, app: MainActivity, s: Surface) {
@@ -56,7 +58,18 @@ class SelfTest(private val dir: File, val w: Int, val h: Int, val density: Float
             "type" -> { robot { keyPress(arg.toInt()); delay(60); keyRelease(arg.toInt()) }; until += 400_000_000L }
             "size" -> { val (x, y) = n(); d.setSize(x.toInt(), y.toInt()); until += 600_000_000L }
             // Says yes to an update if one is offered, and notes which version this was.
-            "update" -> { val p = find(root, "Update now", 0f, 0f); dir.mkdirs(); File(dir, "update.txt").appendText("build ${Updater.BUILD} offered ${p != null}\n"); if (p != null) { touch(MotionEvent.ACTION_DOWN, p.first, p.second); touch(MotionEvent.ACTION_UP, p.first, p.second); until += 60_000_000_000L } }
+            "update" -> {
+                val p = find(root, "Update now", 0f, 0f)
+                if (p == null && updateSince == 0L) updateSince = System.nanoTime()
+                // A slow machine may still be looking for the update: keep trying for a while before saying there was none.
+                if (p == null && System.nanoTime() - updateSince < 20_000_000_000L) { i--; until = System.nanoTime() + 300_000_000L }
+                else {
+                    updateSince = 0L
+                    System.err.println("SELFTEST update state ${Platform.updates?.state} ${Platform.updates?.message}")
+                    dir.mkdirs(); File(dir, "update.txt").appendText("build ${Updater.BUILD} offered ${p != null}\n")
+                    if (p != null) { touch(MotionEvent.ACTION_DOWN, p.first, p.second); touch(MotionEvent.ACTION_UP, p.first, p.second); until += 60_000_000_000L }
+                }
+            }
             // Proves the bundled runtime can talk to GitHub.
             "https" -> { dir.mkdirs(); File(dir, "https.txt").writeText(try { "ok ${(java.net.URI("https://github.com/").toURL().openConnection() as java.net.HttpURLConnection).responseCode}" } catch (e: Exception) { "FAILED $e" }) }
             "fonts" -> { dir.mkdirs(); File(dir, "fonts.txt").writeText(android.graphics.TextRuns.check("·—…×♥•–✓−💭☰★▾”“✶✝▼▶▴▲→°", com.averythin.world.ui.Fonts.bold)) }
