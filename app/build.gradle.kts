@@ -11,8 +11,15 @@ android {
         applicationId = "com.averythin.world"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0-stage1"
+        // The build server numbers every build, so each APK counts as newer than the one before. Local builds are 1.
+        val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionCode = build
+        versionName = "0.1.$build"
+    }
+
+    sourceSets {
+        // Code that only exists on the phone (the PC version doesn't compile this folder).
+        getByName("main") { java.srcDir("src/phone/java") }
     }
 
     signingConfigs {

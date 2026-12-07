@@ -21,6 +21,8 @@ interface GameUpdates {
     val progress: Float
     /** When the last check finished, in plain words. */
     val lastChecked: String
+    /** What the Update window says under the progress bar, about what happens when it finishes. */
+    val workingNote: String get() = "The game saves your world, then closes and opens again by itself."
     fun check()
     fun update()
     fun cancel()

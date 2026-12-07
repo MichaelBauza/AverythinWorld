@@ -1,6 +1,7 @@
 package android.app;
 
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.res.Resources;
 import android.view.Gravity;
 import android.view.View;
@@ -8,16 +9,18 @@ import android.view.Window;
 import android.widget.FrameLayout;
 
 /** A pop-up: a dimmed sheet over the whole window with the content in the middle. Clicking outside closes it. */
-public class Dialog {
+public class Dialog implements DialogInterface {
     private final Context ctx;
     private final Window win = new Window();
     private View content;
     private FrameLayout sheet;
     private boolean cancelable = true;
     private Runnable gone;
+    private DialogInterface.OnDismissListener dismissListener;
     public Dialog(Context c) { ctx = c; }
     public boolean requestWindowFeature(int f) { return true; }
     public Window getWindow() { return win; }
+    public void setOnDismissListener(DialogInterface.OnDismissListener l) { dismissListener = l; }
     public void setCancelable(boolean c) { cancelable = c; }
     /** Called once the pop-up has closed, however that happened. */
     public void onGone(Runnable r) { gone = r; }
@@ -38,5 +41,6 @@ public class Dialog {
         ((Activity) ctx).popDialog(this, sheet);
         sheet.removeAllViews(); sheet = null;
         if (gone != null) gone.run();
+        if (dismissListener != null) dismissListener.onDismiss(this);
     }
 }

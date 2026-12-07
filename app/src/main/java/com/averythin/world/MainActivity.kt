@@ -496,6 +496,28 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     /** True while the Update window is in front, so the start-up pop-up needn't say the same thing. */
     fun showingUpdates() = menuOpen && menuPage == MenuPage.UPDATES
 
+    /** Saves right away, for an update that is about to replace the game. */
+    fun saveNow() { if (ready) save() }
+
+    /** Opens the pause menu on the Update window (when it can be shown right now). */
+    fun openUpdates() {
+        if (!ready) return
+        if (!menuOpen) openMenu()
+        showPage(MenuPage.UPDATES)
+    }
+
+    /** The phone's start-up pop-up about a newer version; waits until the world has loaded. */
+    fun offerUpdate(tries: Int = 0) {
+        val u = Platform.updates ?: return
+        if (u.state != GameUpdates.State.AVAILABLE || showingUpdates()) return
+        if (!ready || menuOpen) { if (tries < 400) handler.postDelayed({ offerUpdate(tries + 1) }, 1500); return }
+        holdTime(true)
+        val d = PixelDialog(this).title("A new version is ready")
+            .message("You have version ${u.version}. Version ${u.newVersion} is out (${u.newSizeMb} MB).\n\n" + (if (u.notes.isEmpty()) "" else "What's new:\n${u.notes}\n\n") + "Your world is saved first and carries over.")
+            .negative("Not now").positive("Update now") { openUpdates(); u.update() }.show()
+        d.setOnDismissListener { holdTime(false) }
+    }
+
     private fun showPage(p: MenuPage) {
         if (updating()) return
         sound.play(SoundEngine.FX_TICK)
@@ -599,7 +621,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
             val text = line(u.message, 14f, Palette.TEXT, 16f, true)
             val bar = BarView(this, u.progress, Palette.GOOD)
             menuCard.addView(bar, lp(MATCH, WRAP).apply { topMargin = dpi(8f) })
-            line("The game saves your world, then closes and opens again by itself.", 11.5f, Palette.TEXT_DIM, 8f)
+            line(u.workingNote, 11.5f, Palette.TEXT_DIM, 8f)
             menuCard.addView(chip("Cancel") { u.cancel() }, lp(MATCH, WRAP).apply { topMargin = dpi(16f) })
             // Only the bar and its label move, so the Cancel button stays put under the pointer.
             u.onChange = { whole -> if (whole) rebuildMenu() else { text.text = u.message; bar.value = u.progress; bar.invalidate() } }
@@ -609,6 +631,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
             GameUpdates.State.AVAILABLE -> {
                 line("Version ${u.newVersion} is ready (${u.newSizeMb} MB)", 14f, Palette.GOOD, 16f, true)
                 if (u.notes.isNotEmpty()) line(u.notes, 12.5f, Palette.TEXT_DIM, 6f)
+                if (u.message.isNotEmpty()) line(u.message, 12.5f, Palette.BAD, 8f)
                 menuCard.addView(chip("Update now", true) { sound.play(SoundEngine.FX_TICK); u.update() }, lp(MATCH, WRAP).apply { topMargin = dpi(12f) })
             }
             GameUpdates.State.UP_TO_DATE -> line("You have the newest version.", 14f, Palette.GOOD, 16f, true)

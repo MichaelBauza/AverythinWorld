@@ -31,17 +31,31 @@ jobs:
           APK_KEY: ${{ secrets.APK_KEY }}
         run: tools/sign-apk.sh app/build/outputs/apk/debug/app-debug.apk AverythinWorld.apk
 
+      - name: Describe it for the game's updater
+        run: |
+          {
+            echo "build=${GITHUB_RUN_NUMBER}"
+            echo "file=AverythinWorld.apk"
+            echo "size=$(stat -c %s AverythinWorld.apk)"
+            echo "sha256=$(sha256sum AverythinWorld.apk | cut -d' ' -f1)"
+            echo
+            cat app/WHATS_NEW.txt
+          } > version.txt
+          cat version.txt
+
       - uses: actions/upload-artifact@v4
         with:
           name: AverythinWorld-apk
-          path: AverythinWorld.apk
+          path: |
+            AverythinWorld.apk
+            version.txt
 
       - name: Publish as the "latest" release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest AverythinWorld.apk \
+          gh release create latest AverythinWorld.apk version.txt \
             --title "Latest build (${GITHUB_SHA::7})" \
             --notes "Debug APK built from ${GITHUB_SHA}. Download AverythinWorld.apk on your phone and install it (Android 7.0+)." \
             --target "${GITHUB_SHA}"
