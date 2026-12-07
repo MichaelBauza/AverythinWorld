@@ -404,7 +404,7 @@ object Roles {
 
     fun option(w: World, p: Person): Pair<Float, Action>? {
         val b = w.board ?: return null
-        if (p.age < 13 || p.sulking || p.body.downed || p.body.manipulation < 0.3f || p.asleep) return null
+        if (p.age < 13 || p.body.downed || p.body.manipulation < 0.3f || p.asleep) return null
         val (role, helper) = roleOf(w, p) ?: return null
         when {
             role == Role.ORGANIZER && !helper -> {

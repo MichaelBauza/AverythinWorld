@@ -1,2 +1,1 @@
-- Sulking now lasts only a few hours; afterwards people get back to work and can't sulk again for a day
-- New colony: Pause menu > New colony in this world leaves your colony behind and founds a new one in the same world. Your old colony is kept under Load as the previous colony
+- Sulking only starts when someone's mood hits rock bottom (about 0% on the bar). Sulkers still work and obey orders, just slower, and keep to themselves

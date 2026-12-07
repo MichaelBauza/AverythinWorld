@@ -834,7 +834,7 @@ object Beasts {
 
     /** A hunting job for [p], or null. Score is comparable to other jobs. */
     fun huntChoice(world: World, p: Person, forced: Boolean = false): Pair<Float, Action>? {
-        if (p.age < 16 || p.sulking || p.body.manipulation < 0.5f || p.body.moving < 0.6f || p.pregnancy != null) return null
+        if (p.age < 16 || p.body.manipulation < 0.5f || p.body.moving < 0.6f || p.pregnancy != null) return null
         val bow = Gear.bow(world, p)
         val weapon = Gear.weapon(world, p)
         if (bow == null && weapon == null) return null

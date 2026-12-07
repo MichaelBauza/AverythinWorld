@@ -4,7 +4,7 @@ object Medicine {
 
     fun canDo(doc: Person, proc: Procedure): Boolean =
         doc.skill(Skill.MEDICINE).level >= proc.minSkill && doc.body.manipulation > 0.3f && doc.body.sight > 0.2f &&
-            !doc.body.downed && !doc.asleep && !doc.sulking
+            !doc.body.downed && !doc.asleep
 
     /** The procedure this healer would do on their own for [patient], if any. */
     fun autoProcedure(doc: Person, patient: Person): Pair<Procedure, BodyPart?>? {

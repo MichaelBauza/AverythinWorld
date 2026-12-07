@@ -339,7 +339,7 @@ object Interact {
 
     private fun willing(world: World, p: Person): Boolean {
         if (p.body.downed || p.asleep && p.need(Need.ENERGY) < 0.3f) return false
-        if (p.sulking && world.rng.nextFloat() < 0.5f) { p.say(world, "Not now."); return false }
+        if (p.sulking && world.rng.nextFloat() < 0.15f) { p.say(world, "Not now."); return false }
         return true
     }
 

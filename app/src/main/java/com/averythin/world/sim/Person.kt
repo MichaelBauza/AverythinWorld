@@ -401,7 +401,8 @@ class Person(
         }
 
         // Breakdowns: a long stretch of misery makes them sulk.
-        val threshold = -45f + 10f * personality.neuroticism - (if (counselledUntil > world.tick) 18f else 0f)
+        // Only the very bottom of the mood scale (about 0% on the bar) does it; counselling makes it harder.
+        val threshold = -92f + 6f * personality.neuroticism - (if (counselledUntil > world.tick) 8f else 0f)
         // A sulk lasts only a few hours; afterwards they are back to normal for a day before another can set in.
         if (age < 10) { sulking = false; lowMoodTicks = 0 }
         else if (!sulking) {
@@ -414,7 +415,7 @@ class Person(
                 world.chronicle("$name, worn down by misery, withdrew from everyone for a while.", 1, listOf(this), 6f)
                 world.cancelAction(this)
             }
-        } else if (mood > -25f) {
+        } else if (mood > -65f) {
             sulking = false
             lowMoodTicks = 0
             world.log("$name is feeling better and stops sulking.")

@@ -413,7 +413,7 @@ class Inspector(
             line(into, q.label, Palette.TEXT, 14f).typeface = Fonts.bold
             line(into, q.desc, Palette.TEXT_DIM, 12f, 0f)
         }
-        if (p.sulking) { header(into, "STATE"); line(into, "Sulking: ignores work and orders until their mood recovers.", Palette.BAD) }
+        if (p.sulking) { header(into, "STATE"); line(into, "Sulking: their mood is at rock bottom. They still work, but slowly, and keep to themselves.", Palette.BAD) }
     }
 
     private fun skills(into: LinearLayout, p: Person) {

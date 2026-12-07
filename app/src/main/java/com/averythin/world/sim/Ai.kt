@@ -166,10 +166,8 @@ object Ai {
             a.type != ActionType.EAT_BUSH && Medicine.canDo(p, Procedure.TEND) && p.routine.level(WorkType.MEDICINE) > 0 && emergency(world, p) != null) return true
         if (a.type != ActionType.INTERVENE && a.type != ActionType.CARRY && a.type != ActionType.RECOVER && a.type != ActionType.TREAT && a.type != ActionType.LABOUR && (world.tick + p.id) % 20 == 0L) {
             if (world.fights.isNotEmpty() && Combat.interveneTarget(world, p) != null) return true
-            if (Care.rescueTarget(world, p) != null && !p.sulking && p.age >= 14) return true
+            if (Care.rescueTarget(world, p) != null && p.age >= 14) return true
         }
-        if (p.sulking && a.type in setOf(ActionType.HARVEST, ActionType.CHOP, ActionType.MINE, ActionType.BUILD,
-                ActionType.DECONSTRUCT, ActionType.HAUL, ActionType.COOK, ActionType.CRAFT, ActionType.SOW, ActionType.REAP, ActionType.DIG, ActionType.DECORATE, ActionType.RESEARCH, ActionType.CLEAN)) return true
         return false
     }
 
@@ -198,7 +196,7 @@ object Ai {
         val o = p.order
         if (o != null) {
             p.order = null
-            val obey = 0.8f + 0.2f * per.conscientiousness + p.mood / 150f - (if (p.sulking) 0.9f else 0f)
+            val obey = 0.8f + 0.2f * per.conscientiousness + p.mood / 150f - (if (p.sulking) 0.25f else 0f)
             if (rng.nextFloat() < obey) {
                 val act = orderAction(world, p, o)
                 if (act != null) { p.action = act; p.say(world, "On it!"); return }
@@ -294,7 +292,7 @@ object Ai {
         }
 
         val hl = p.routine.level(WorkType.HUNTING)
-        if (p.age >= 16 && !p.sulking && hl > 0) Beasts.huntChoice(world, p)?.let { hh -> opts.add(Option(hh.first + (3 - hl) * 12f, "hunt") { hh.second }) }
+        if (p.age >= 16 && hl > 0) Beasts.huntChoice(world, p)?.let { hh -> opts.add(Option(hh.first + (3 - hl) * 12f, "hunt") { hh.second }) }
 
         // Healing others (or yourself).
         val ml = p.routine.level(WorkType.MEDICINE)
@@ -327,15 +325,14 @@ object Ai {
         if (!p.body.dead && Care.severe(p) && p.age >= 3 && (world.tick - p.recoverEnd > 300L || p.body.blood < 0.5f || p.body.consciousness < 0.4f)) {
             opts.add(Option(118f, "recover") { Action(ActionType.RECOVER, Care.bedFor(world, p)) })
         }
-        if (p.age >= 14 && !p.sulking && p.body.manipulation > 0.3f && p.body.moving > 0.5f && !p.body.downed)
+        if (p.age >= 14 && p.body.manipulation > 0.3f && p.body.moving > 0.5f && !p.body.downed)
             Care.rescueTarget(world, p)?.let { pt -> opts.add(Option(104f, "carry") { Action(ActionType.CARRY, person = pt.id) }) }
         Combat.interveneTarget(world, p)?.let { (sc, f) -> opts.add(Option(sc, "intervene") { Action(ActionType.INTERVENE, person = f.a) }) }
 
         if (p.sulking) {
-            // Even the sulking will fetch wood when the fire is dead and the camp is freezing.
-            val desperate = (!world.fireLit && world.wood < 2 && p.need(Need.WARMTH) < 0.45f) || (world.food < world.people.size * 2 && p.need(Need.HUNGER) < 0.7f)
-            opts.removeAll { (it.label == "work" && !desperate) || it.label == "social" }
-            opts.add(Option(50f, "sulk") { Action(ActionType.SULK, randomNear(world, world.campX, world.campY, 6, 11)) })
+            // They keep to themselves, but the work still gets done, only slower (see dur and moveStep).
+            opts.removeAll { it.label == "social" }
+            opts.add(Option(12f, "sulk") { Action(ActionType.SULK, randomNear(world, world.campX, world.campY, 6, 11)) })
         }
 
         opts.add(Option(6f, "idle") { Action(ActionType.IDLE) })
@@ -935,6 +932,7 @@ object Ai {
         var d = base / (1f + 0.08f * p.skill(skill).level) / Gear.speed(world, p, skill) / Roles.speed(world, p, skill)
         if (p.has(Quirk.WORKHORSE)) d *= 0.8f
         if (p.has(Quirk.IDLER)) d *= 1.2f
+        if (p.sulking) d /= 0.6f                    // a sulk slows the work, it does not stop it
         if (p.tipsy(world)) d *= 1.25f
         d /= max(0.25f, p.body.manipulation)
         d /= Substances.workBoost(p)
