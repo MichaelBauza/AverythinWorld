@@ -122,6 +122,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     private lateinit var bannerCount: TextView
     private lateinit var dropPanel: LinearLayout
     private lateinit var battleBar: LinearLayout
+    private lateinit var hudBox: FrameLayout
     private var battleSig = ""
     private lateinit var dropList: LinearLayout
     private class Hist(val text: String, val color: Int, val tick: Long)
@@ -189,7 +190,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         const val TICKS_PER_SECOND = 10f
         /** On a PC the panels keep a readable width instead of stretching across the window. */
         private const val PC_TOP_W = 720f
-        private const val PC_HUD_W = 470f
+        private const val PC_NOTE_W = 350f
         private const val PC_PANEL_W = 470f
         private const val PC_TRAY_W = 820f
     }
@@ -233,6 +234,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         seenLog = w.logCount
         selectedId = -1; followId = -1; viewLevel = 0
         hud.bind(w); portraits.bind(w); portraits.selectedId = -1
+        fitHud(true)
         sheet.visibility = View.GONE
         game.centerOn(w.campX + 0.5f, w.campY + 0.5f)
         newWorldCard.visibility = View.GONE
@@ -296,7 +298,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         // ---------- top: time and speed bar, people, one notification at a time
         val top = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(8f), dpi(8f), dpi(8f), 0) }
         hud = HudView(this)
-        val hudBox = FrameLayout(this)
+        hudBox = FrameLayout(this)
         hudBox.addView(hud, FrameLayout.LayoutParams(MATCH, WRAP))
         // Time controls live in the lower strip of the top bar.
         val ctl = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -321,7 +323,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         hudBox.addView(ctl, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply {
             leftMargin = dpi(12f); rightMargin = dpi(12f); bottomMargin = dpi(9f)
         })
-        top.addView(hudBox, lp(if (Platform.desktop) dpi(PC_HUD_W) else MATCH, WRAP))
+        top.addView(hudBox, lp(if (Platform.desktop) hud.snugWidth() else MATCH, WRAP))
         val pScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         portraits = PortraitStrip(this) { p -> select(p); game.centerOn(p.x, p.y) }
         pScroll.addView(portraits)
@@ -351,8 +353,8 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         dropHead.addView(chip("Clear all", false) { clearNotifications() }, lp(WRAP, WRAP))
         dropPanel.addView(dropHead, lp(MATCH, WRAP).apply { bottomMargin = dpi(8f) })
         dropPanel.addView(dropScroll, lp(MATCH, WRAP))
-        // Notifications on the left half, recent battles on the right half.
-        val half = ((if (Platform.desktop) dpi(PC_TOP_W) else resources.displayMetrics.widthPixels) - dpi(16f) - dpi(6f)) / 2
+        // Notifications on the left half, recent battles on the right half. On a PC they sit in opposite top corners instead.
+        val half = if (Platform.desktop) dpi(PC_NOTE_W) else (resources.displayMetrics.widthPixels - dpi(16f) - dpi(6f)) / 2
         val leftCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         leftCol.addView(banner, lp(MATCH, WRAP))
         leftCol.addView(dropPanel, lp(MATCH, WRAP).apply { topMargin = dpi(4f) })
@@ -364,8 +366,8 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
             isClickable = true
         }
         val noteRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        noteRow.addView(leftCol, LinearLayout.LayoutParams(half, WRAP))
-        noteRow.addView(battleBar, LinearLayout.LayoutParams(half, WRAP).apply { leftMargin = dpi(6f) })
+        if (!Platform.desktop) noteRow.addView(leftCol, LinearLayout.LayoutParams(half, WRAP))
+        noteRow.addView(battleBar, LinearLayout.LayoutParams(half, WRAP).apply { if (!Platform.desktop) leftMargin = dpi(6f) })
         top.addView(noteRow, lp(MATCH, WRAP).apply { topMargin = dpi(6f) })
         updateBanner()
         root.addView(top, FrameLayout.LayoutParams(if (Platform.desktop) dpi(PC_TOP_W) else MATCH, WRAP, Gravity.TOP or Gravity.START))
@@ -441,6 +443,8 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
         levelCol.addView(roofBox, lp(WRAP, WRAP).apply { bottomMargin = dpi(5f) })
         levelCol.addView(levelBox, lp(WRAP, WRAP))
         root.addView(levelCol, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.END or Gravity.BOTTOM).apply { rightMargin = dpi(6f); bottomMargin = dpi(86f) })
+        // Added after the panels and level control so the opened list drops over them.
+        if (Platform.desktop) root.addView(leftCol, FrameLayout.LayoutParams(half, WRAP, Gravity.TOP or Gravity.END).apply { topMargin = dpi(8f); rightMargin = dpi(8f) })
 
         newWorldCard = card(20f).apply { visibility = View.GONE }
         root.addView(newWorldCard, FrameLayout.LayoutParams(if (Platform.desktop) dpi(520f) else MATCH, WRAP, Gravity.CENTER).apply { setMargins(dpi(20f), 0, dpi(20f), 0) })
@@ -1199,6 +1203,7 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
 
     private fun refreshUi() {
         hud.invalidate()
+        fitHud()
         updateLevelUi()
         refreshSound()
         portraits.invalidate()
@@ -1251,6 +1256,14 @@ class MainActivity : Activity(), GameHost, Choreographer.FrameCallback {
     private fun recentBattles(): List<com.averythin.world.sim.Fight> {
         val past = (world.pastFights ?: ArrayList()).filter { world.tick - it.endTick < 2 * TICKS_PER_DAY }
         return (world.fights + past).filter { !it.dismissed }.sortedByDescending { it.started }.take(6)
+    }
+
+    /** PC: keep the top bar as narrow as its contents. It grows at once but only shrinks for a real change, so it doesn't twitch. */
+    private fun fitHud(now: Boolean = false) {
+        if (!Platform.desktop || !::hudBox.isInitialized) return
+        val want = hud.snugWidth()
+        val p = hudBox.layoutParams
+        if (want > p.width || want < p.width - dpi(12f) || (now && want != p.width)) { p.width = want; hudBox.requestLayout() }
     }
 
     private fun refreshBattles() {

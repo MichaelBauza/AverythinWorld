@@ -32,6 +32,29 @@ class HudView(context: Context) : View(context) {
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), context.dpi(88f))
     }
 
+    private fun dateLine(w: World) = "Day ${w.tick / TICKS_PER_DAY + 1} · ${w.season.label} · ${w.temperature.toInt()}°"
+
+    private fun stock(w: World): List<Pair<Icon, Int>> {
+        val items = ArrayList<Pair<Icon, Int>>()
+        items.add(Icon.BERRY to w.berries)
+        if (w.meals > 0 || w.tiles.any { it.structure == Structure.STOVE }) items.add(Icon.MEAL to w.meals)
+        if (w.total(CarryKind.MEAT) > 0) items.add(Icon.MEAT to w.total(CarryKind.MEAT))
+        items.add(Icon.WOOD to w.wood)
+        items.add(Icon.STONE to w.stone)
+        return items
+    }
+
+    /** The width that puts the stock right beside the date, with nothing spare between them (PC). */
+    fun snugWidth(): Int {
+        val w = world ?: return context.dpi(290f)
+        val d = context.dp(1f)
+        big.textSize = 16 * d; small.textSize = 11 * d; num.textSize = 13 * d
+        val left = 48 * d + maxOf(big.measureText(timeString(w.tick)), small.measureText(dateLine(w)))
+        var right = 16 * d
+        for ((_, n) in stock(w)) right += num.measureText(n.toString()) + 31 * d
+        return (left + 4 * d + right).toInt()     // each item already carries a 10-unit space before it
+    }
+
     override fun onDraw(c: Canvas) {
         val w = world ?: return
         val d = context.dp(1f)
@@ -42,18 +65,12 @@ class HudView(context: Context) : View(context) {
         big.textSize = 16 * d
         c.drawText(timeString(w.tick), 48 * d, cy - 2 * d, big)
         small.textSize = 11 * d
-        c.drawText("Day ${w.tick / TICKS_PER_DAY + 1} · ${w.season.label} · ${w.temperature.toInt()}°", 48 * d, cy + 15 * d, small)
+        c.drawText(dateLine(w), 48 * d, cy + 15 * d, small)
 
         // Resources, right-aligned.
         num.textSize = 13 * d
-        val items = ArrayList<Pair<Icon, Int>>()
-        items.add(Icon.BERRY to w.berries)
-        if (w.meals > 0 || w.tiles.any { it.structure == Structure.STOVE }) items.add(Icon.MEAL to w.meals)
-        if (w.total(CarryKind.MEAT) > 0) items.add(Icon.MEAT to w.total(CarryKind.MEAT))
-        items.add(Icon.WOOD to w.wood)
-        items.add(Icon.STONE to w.stone)
         var x = width - 16 * d
-        for ((icon, n) in items.asReversed()) {
+        for ((icon, n) in stock(w).asReversed()) {
             val t = n.toString()
             val tw = num.measureText(t)
             x -= tw
